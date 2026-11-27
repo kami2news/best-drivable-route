@@ -5,7 +5,7 @@ export const W = (v) => [{ valueM: v, source: 'テスト', date: '2026-11-01' }]
 
 /** 標準のリンク: 幅 6 m（フリード級で狭路レベル 1）、30 km/h、直線・平坦、道路台帳の値（Confidence medium） */
 export const link = (id, from, to, extra = {}) => ({
-  id, from, to, name: id, roadClass: 'local', lengthM: 1000, speedKmh: 30,
+  id, from, to, name: id, roadClass: 'municipal', lengthM: 1000, speedKmh: 30,
   widths: W(6.0), curveRadiusM: 1000, gradePct: 0, ...extra,
 });
 

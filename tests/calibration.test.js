@@ -7,7 +7,7 @@ import { fork, W, route, via, metersFor } from './helpers.js';
 
 const V = DEFAULT_VEHICLE;
 const opts = (o = {}) => ({ ...DEFAULT_OPTIONS, ...o });
-const WIDE = { widths: W(9.0), roadClass: 'arterial' };
+const WIDE = { widths: W(9.0), roadClass: 'national' };
 const recommendedVia = (g, o) => via(route(planRoutes(g, ['A', 'B'], V, opts(o)), 'recommended'));
 
 /**
@@ -53,7 +53,7 @@ test('§46 幅員不明の細街路より、情報が十分な主要道路を優
   const unknown = { widths: [], residential: true, roadClass: 'residential' };
   assert.equal(recommendedVia(shortcut(2, unknown)), 'd');
   // 同じ道でも幅員が分かっていて広ければ近道を使う
-  assert.equal(recommendedVia(shortcut(2, { widths: W(7.0), roadClass: 'local' })), 'u');
+  assert.equal(recommendedVia(shortcut(2, { widths: W(7.0), roadClass: 'municipal' })), 'u');
 });
 
 // ---- §14.1 有料道路評価 ----------------------------------------------------

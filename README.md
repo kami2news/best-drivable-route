@@ -16,11 +16,13 @@ engine/            経路エンジン（依存なしの JavaScript、ブラウ�
   graph.js         道路グラフ、交差点での曲がり方の分類（左側通行）
   scoring.js       通行可否／Road Score／Intersection Score／幅員の不明・食い違いの扱い
   router.js        候補生成（おすすめ・速さ・走りやすさ）、推奨理由、案内の手順
+  schema.js        道路データの形式チェック（docs/data-model.md）
 data/sample-area.js  架空の検証用道路網
 app/               画面試作（KM1 準拠。検索 → 条件と候補 → 案内中 → 到着）
-tests/             検証ケースと、v0.9 の例を再現する校正テスト（32 件）
+tests/             検証ケース、v0.9 の例を再現する校正テスト、データ形式のテスト（34 件）
 tools/             1 ファイル化・画面の通し確認・アイコン抽出
-docs/              要件定義 v0.9（原本）、決定の記録、評価モデルの仕様案（N-04）、トレーサビリティ表（N-02）
+docs/              要件定義 v0.9（原本）、決定の記録、評価モデルの仕様案（N-04）、トレーサビリティ表（N-02）、
+                   道路データモデル、データ調査表（N-03）
 dist/navi-prototype.html  1 ファイルにまとめた画面試作（ダブルクリックで開ける）
 ```
 
@@ -55,9 +57,9 @@ python3 tools/smoke.py dist/navi-prototype.html shots/   # 画面の通し確認
 
 | 番号 | 状態 | 記録 |
 |---|---|---|
-| N-01 | 完了 | 要件定義 v0.9 の原本を受領・保存（`docs/requirements-v0.9.md`） |
+| N-01 | 完了 | 要件定義 v0.9 の原本を受領・保存（`docs/requirements-v0.9.md`）。Codex の過去の作業は探さず新しく作る（DEC-005） |
 | N-02 | 更新済み | `docs/traceability.md`（v0.9 の節ごと） |
-| N-03 | 未着手 | P1 で道路データの出典・ライセンスを調査 |
+| N-03 | 枠のみ | `docs/data-survey.md`（調査の列・候補・関門 G1 の基準案）。中身は P1 |
 | N-04 | 提案 v2 | `docs/score-spec-proposal.md`、承認待ち |
 | N-05 | 架空データで実施 | `tests/` |
 | N-06 | 試作済 | `app/`（Web） |

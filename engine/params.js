@@ -26,8 +26,11 @@ export const PARAMS = Object.freeze({
   },
 
   // ---- 幅員が不明なとき（v0.9 §46・§70 原則 2「安全側」） ----
-  // 道路種別ごとに「たぶんこれより狭くはない」ではなく「この程度に狭いかもしれない」レベルとみなす
-  unknownWidthLevel: { expressway: 0, arterial: 1, collector: 2, local: 3, residential: 3 },
+  // 道路種別（v0.9 §8 の 8 種）ごとに「この程度に狭いかもしれない」レベルとみなす
+  unknownWidthLevel: {
+    expressway: 0, motorway: 0, national: 1, major_local: 1,
+    prefectural: 2, municipal: 3, residential: 3, alley: 4,
+  },
 
   // ---- 物理的な通行可否（ハード）: どの出典でも全幅＋この値に足りなければ、端点でも通さない ----
   hard: { minClearanceM: 0.10 },

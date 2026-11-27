@@ -45,23 +45,23 @@ export const SAMPLE_AREA = {
       widths: [{ valueM: 4.5, source: SRC_LEDGER, date: D }], curveRadiusM: null, gradePct: 1 },
 
     // ---- 幹線道路（広いが信号が多い） ----
-    { id: 'L-S-m0', from: 'S', to: 'm0', name: '市道 西1号線', roadClass: 'collector', lengthM: 700, speedKmh: 40,
+    { id: 'L-S-m0', from: 'S', to: 'm0', name: '市道 西1号線', roadClass: 'prefectural', lengthM: 700, speedKmh: 40,
       widths: [{ valueM: 6.5, source: SRC_LEDGER, date: D }], curveRadiusM: 1000, gradePct: 1 },
-    { id: 'L-m0-m1', from: 'm0', to: 'm1', name: 'サンプル通り', roadClass: 'arterial', lengthM: 1200, speedKmh: 40,
+    { id: 'L-m0-m1', from: 'm0', to: 'm1', name: 'サンプル通り', roadClass: 'major_local', lengthM: 1200, speedKmh: 40,
       widths: [{ valueM: 12.0, source: SRC_LEDGER, date: D }], curveRadiusM: 1000, gradePct: 0 },
-    { id: 'L-m1-m2', from: 'm1', to: 'm2', name: 'サンプル通り', roadClass: 'arterial', lengthM: 1200, speedKmh: 40,
+    { id: 'L-m1-m2', from: 'm1', to: 'm2', name: 'サンプル通り', roadClass: 'major_local', lengthM: 1200, speedKmh: 40,
       widths: [{ valueM: 12.0, source: SRC_LEDGER, date: D }], curveRadiusM: 1000, gradePct: 0 },
-    { id: 'L-m2-m3', from: 'm2', to: 'm3', name: 'サンプル通り', roadClass: 'arterial', lengthM: 600, speedKmh: 40,
+    { id: 'L-m2-m3', from: 'm2', to: 'm3', name: 'サンプル通り', roadClass: 'major_local', lengthM: 600, speedKmh: 40,
       widths: [{ valueM: 12.0, source: SRC_LEDGER, date: D }], curveRadiusM: 1000, gradePct: 0 },
-    { id: 'L-m3-T', from: 'm3', to: 'T', name: '市道 東1号線', roadClass: 'collector', lengthM: 700, speedKmh: 40,
+    { id: 'L-m3-T', from: 'm3', to: 'T', name: '市道 東1号線', roadClass: 'prefectural', lengthM: 700, speedKmh: 40,
       widths: [{ valueM: 7.0, source: SRC_LEDGER, date: D }], curveRadiusM: 1000, gradePct: 0 },
     // 抜け道と幹線をつなぐ坂道（ガード下に高さ制限あり）
-    { id: 'L-r2-m1', from: 'r2', to: 'm1', name: '市道 中央線', roadClass: 'local', lengthM: 720, speedKmh: 30,
+    { id: 'L-r2-m1', from: 'r2', to: 'm1', name: '市道 中央線', roadClass: 'municipal', lengthM: 720, speedKmh: 30,
       widths: [{ valueM: 5.0, source: SRC_LEDGER, date: D }], curveRadiusM: null, gradePct: 9,
       restrictions: { maxHeightM: 2.1 } },
 
     // ---- 有料のバイパス（速いが料金がかかる） ----
-    { id: 'L-S-c0', from: 'S', to: 'c0', name: '県道 北町線', roadClass: 'collector', lengthM: 900, speedKmh: 40,
+    { id: 'L-S-c0', from: 'S', to: 'c0', name: '県道 北町線', roadClass: 'prefectural', lengthM: 900, speedKmh: 40,
       widths: [{ valueM: 7.0, source: SRC_LEDGER, date: D }], curveRadiusM: 45, gradePct: 2 },
     { id: 'L-c0-icA', from: 'c0', to: 'icA', name: '北IC 連絡路', roadClass: 'expressway', expressway: true, tollRoad: true, lengthM: 900, speedKmh: 30,
       widths: [{ valueM: 7.0, source: SRC_LEDGER, date: D }], curveRadiusM: 80, gradePct: 4 },
@@ -72,10 +72,10 @@ export const SAMPLE_AREA = {
     { id: 'L-icB-c3', from: 'icB', to: 'c3', name: '南IC 連絡路', roadClass: 'expressway', expressway: true, tollRoad: true, lengthM: 520, speedKmh: 40,
       toll: { cashYen: 400, etcYen: 330 },
       widths: [{ valueM: 7.0, source: SRC_LEDGER, date: D }], curveRadiusM: 80, gradePct: 4 },
-    { id: 'L-c3-T', from: 'c3', to: 'T', name: '県道 港線', roadClass: 'collector', lengthM: 700, speedKmh: 40,
+    { id: 'L-c3-T', from: 'c3', to: 'T', name: '県道 港線', roadClass: 'prefectural', lengthM: 700, speedKmh: 40,
       widths: [{ valueM: 7.5, source: SRC_LEDGER, date: D }], curveRadiusM: 1000, gradePct: 1 },
     // ETC 専用のスマート IC（ETC なしでは通れない）
-    { id: 'L-r1-sI', from: 'r1', to: 'sI', name: '市道 スマートIC線', roadClass: 'local', lengthM: 680, speedKmh: 40,
+    { id: 'L-r1-sI', from: 'r1', to: 'sI', name: '市道 スマートIC線', roadClass: 'municipal', lengthM: 680, speedKmh: 40,
       widths: [{ valueM: 5.5, source: SRC_LEDGER, date: D }], curveRadiusM: 1000, gradePct: 5 },
     { id: 'L-sI-smJ', from: 'sI', to: 'smJ', name: 'さくらスマートIC', roadClass: 'expressway', expressway: true, tollRoad: true, etcOnly: true, oneway: true,
       lengthM: 500, speedKmh: 40, widths: [{ valueM: 4.0, source: SRC_LEDGER, date: D }], curveRadiusM: 30, gradePct: 4 },

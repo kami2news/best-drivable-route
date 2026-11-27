@@ -1,0 +1,63 @@
+# 道路データモデル（Road Graph）
+
+状態：初版（2026-11-27）。v0.9 §26「独自道路 DB」の項目を、エンジンが読む形に決めたもの。
+形式チェック：`engine/schema.js` の `validateArea()`。実データを変換したら、エンジンに入れる前に必ず通す。
+
+## 基本の考え方
+
+- **ノード**＝交差点・道路の端・施設の入口。**リンク**＝ノードとノードの間の道路区間。
+- リンクは双方向が基本で、一方通行は `oneway: true`（from → to の向きだけ）。
+- **値が分からないときは `null` にする**（推測で埋めない）。エンジンは `null` を「不明」として安全側で扱う（v0.9 §46）。
+- **幅員は出典ごとに持つ**。出典どうしの食い違いを見つけるため、1 つにまとめない。
+- **Road Score は保存しない**。係数を変えるたびに作り直すので、エンジンがその場で計算する（キャッシュする場合は係数の版と一緒に保存）。
+- 単位はメートル・km/h・%・円。
+
+## v0.9 §26 との対応
+
+| v0.9 §26 | このモデル | 型・単位 | 備考 |
+|---|---|---|---|
+| road_id | `link.id` | 文字列 | 出典の ID とは別に振る。出典の ID は `sources` に残す |
+| geometry | `from`・`to`（ノード）＋`shape` | ノードは `x`・`y` | P0 は架空の平面座標（m）。実データの座標系は P1 で決める（未決） |
+| road_class | `roadClass` | 下の 8 種 | 幅員不明のときの安全側の推定だけに使い、機械的な優先には使わない（§8） |
+| lane_count | `laneCount` | 整数 | 片側ではなく合計 |
+| road_width | `widths[]` | `{valueM, source, date}` の配列 | 出典が複数なら全部 |
+| effective_width | `effectiveWidthM` | m | あれば `widths` より優先して狭路レベルを決める |
+| center_line | `centerLine` | true / false / null | |
+| sidewalk | `sidewalk` | none / one-side / both / null | |
+| speed_limit | `speedLimitKmh` | km/h | 規制速度。所要時間には別の `speedKmh`（実勢の推計）を使う |
+| gradient | `gradePct` | % | 区間内の最大の勾配。上り下りは符号 |
+| curvature | `curveRadiusM` | m | 区間内の最小の曲率半径。直線は大きな値（例 1000） |
+| visibility | `visibility` | good / normal / poor / very-poor / null | §8 の 4 段階。交差点はノードにも持つ |
+| intersection_complexity | `node.complexity` | simple / normal / complex / null | ノード側に持つ |
+| residential_level | `residential` | true / false | 初版は 2 値。段階が必要になったら増やす |
+| vehicle_restriction | `restrictions` | `{noEntry, maxWidthM, maxHeightM, maxLengthM}` | 法的な規制だけ。好みの回避は入れない |
+| road_score | （保存しない） | — | エンジンが計算 |
+| confidence | `confidence` | high / medium / low / null | null ならエンジンが幅員の状態から決める |
+| updated_at | `widths[].date` ほか各出典の日付 | YYYY-MM-DD | 項目ごとに鮮度が違うため、出典ごとに持つ |
+
+v0.9 §26 にない項目で持つもの：`name`（道路名、案内文用）、`lengthM`、`speedKmh`、`oneway`、`tollRoad`・`toll {cashYen, etcYen}`・`etcOnly`・`expressway`、`verified`（実走で確認済み）。
+
+## 道路種別（v0.9 §8 の 8 種）
+
+| 値 | 意味 | 幅員不明のときにみなす狭路レベル |
+|---|---|---|
+| expressway | 高速道路 | 0 |
+| motorway | 自動車専用道路 | 0 |
+| national | 国道 | 1 |
+| major_local | 主要地方道 | 1 |
+| prefectural | 都道府県道 | 2 |
+| municipal | 一般市道 | 3 |
+| residential | 生活道路 | 3 |
+| alley | 細街路 | 4 |
+
+## ノードの項目
+
+| 項目 | 型 | 備考 |
+|---|---|---|
+| `id` | 文字列 | |
+| `x`・`y` | 数値 | 座標 |
+| `name` | 文字列 / null | 交差点名。案内文（§18）に使う |
+| `city` | 文字列 | 市区町村。案内中の表示（§17）に使う |
+| `signal` | true / false / null | 信号の有無 |
+| `visibility` | 上と同じ 4 段階 / null | 交差点の見通し |
+| `complexity` | simple / normal / complex / null | 交差点の複雑さ |

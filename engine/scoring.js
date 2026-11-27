@@ -23,9 +23,12 @@ export function narrowLevelOf(widthM, oneway, vehicle, params = PARAMS) {
  * - unknown: データなし。道路種別ごとに「この程度に狭いかもしれない」レベルとみなす（安全側）
  */
 export function resolveWidth(link, vehicle, params = PARAMS) {
-  const values = (link.widths || []).map((w) => w.valueM).filter((v) => Number.isFinite(v));
+  // 有効幅員（路肩・常時の駐車などを除いた幅、v0.9 §26 effective_width）があればそれを優先する
+  const values = Number.isFinite(link.effectiveWidthM)
+    ? [link.effectiveWidthM]
+    : (link.widths || []).map((w) => w.valueM).filter((v) => Number.isFinite(v));
   if (values.length === 0) {
-    const level = params.unknownWidthLevel[link.roadClass] ?? 3;
+    const level = params.unknownWidthLevel[link.roadClass] ?? 4; // 種別も不明なら細街路と同じ扱い
     return { status: 'unknown', level, passLevel: null, values, widthM: null,
       note: `幅員不明（安全側に狭路レベル ${level} とみなす）` };
   }

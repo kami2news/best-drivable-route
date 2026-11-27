@@ -65,7 +65,7 @@ function mapSvg() {
   const pad = 300, padRight = 760; // 右側は地名の文字の分だけ広く取る
   const vb = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) - Math.min(...xs) + pad + padRight, Math.max(...ys) - Math.min(...ys) + pad * 2];
   const P = (id) => { const n = graph.node(id); return [n.x, -n.y]; };
-  const width = { expressway: 30, arterial: 34, collector: 24, local: 18, residential: 14 };
+  const width = { expressway: 30, motorway: 30, national: 34, major_local: 34, prefectural: 24, municipal: 18, residential: 14, alley: 10 };
   const roads = [...graph.links.values()].map((l) => {
     const [x1, y1] = P(l.from), [x2, y2] = P(l.to);
     const w = width[l.roadClass] || 16;

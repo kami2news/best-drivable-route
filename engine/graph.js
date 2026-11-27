@@ -1,0 +1,69 @@
+// 道路グラフ（Road Graph）
+// ノード＝交差点・地点、リンク＝道路の区間。リンクは双方向を基本とし、oneway なら from→to のみ。
+//
+// Link のおもな属性（null は「データなし」。推測で埋めない）
+//   lengthM, speedKmh, roadClass, name, oneway
+//   widths: [{valueM, source, date}]   幅員。複数の出典を持てる
+//   gradePct, curveRadiusM, residential, signalAt(ノード側)
+//   toll: {cashYen, etcYen}, expressway, tollRoad, etcOnly
+//   restrictions: {noEntry, maxWidthM, maxHeightM, maxLengthM}
+//   sources: 出典の説明（文字列の配列）
+
+/** @typedef {{id:string,name?:string,x:number,y:number,city?:string,signal?:boolean,visibility?:'good'|'poor'|null}} RoadNode */
+
+export class RoadGraph {
+  constructor({ nodes, links, meta = {} }) {
+    this.meta = meta;
+    this.nodes = new Map(nodes.map((n) => [n.id, n]));
+    this.links = new Map(links.map((l) => [l.id, l]));
+    /** @type {Map<string, Arc[]>} ノードから出る有向の弧 */
+    this.out = new Map();
+    for (const n of nodes) this.out.set(n.id, []);
+    for (const l of links) {
+      if (!this.nodes.has(l.from) || !this.nodes.has(l.to)) {
+        throw new Error(`リンク ${l.id} の端点が見つかりません。ノードの ID を確認してください。`);
+      }
+      this._addArc(l, l.from, l.to, 'f');
+      if (!l.oneway) this._addArc(l, l.to, l.from, 'r');
+    }
+  }
+
+  _addArc(link, from, to, dir) {
+    const arc = { id: `${link.id}:${dir}`, link, from, to, dir };
+    this.out.get(from).push(arc);
+  }
+
+  node(id) {
+    const n = this.nodes.get(id);
+    if (!n) throw new Error(`地点 ${id} が見つかりません。`);
+    return n;
+  }
+}
+
+/** @typedef {{id:string, link:object, from:string, to:string, dir:'f'|'r'}} Arc */
+
+/**
+ * 進入する弧 a から退出する弧 b への曲がり方を分類する（左側通行、y は北向きが正）。
+ * @returns {{maneuver:string, angleDeg:number}}
+ */
+export function classifyTurn(graph, a, b) {
+  const p = graph.node(a.from), q = graph.node(a.to), r = graph.node(b.to);
+  const h1 = Math.atan2(q.y - p.y, q.x - p.x);
+  const h2 = Math.atan2(r.y - q.y, r.x - q.x);
+  let d = ((h2 - h1) * 180) / Math.PI;
+  while (d > 180) d -= 360;
+  while (d <= -180) d += 360;
+  const abs = Math.abs(d);
+  const side = d > 0 ? 'left' : 'right';
+  let maneuver;
+  if (abs < 30) maneuver = 'straight';
+  else if (abs < 60) maneuver = `slight-${side}`;
+  else if (abs < 135) maneuver = side;
+  else maneuver = `sharp-${side}`;
+  return { maneuver, angleDeg: Math.round(d) };
+}
+
+export const MANEUVER_LABEL = {
+  straight: '直進', 'slight-left': '左方向', 'slight-right': '右方向',
+  left: '左折', right: '右折', 'sharp-left': '鋭角に左折', 'sharp-right': '鋭角に右折',
+};

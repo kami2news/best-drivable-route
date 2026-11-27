@@ -1,0 +1,163 @@
+// 通行可否（ハード）と快適性コスト（ソフト）を分けて評価する（v0.9 §8〜§13・§27・§46）
+import { PARAMS } from './params.js';
+
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+/** 幅員と車幅から狭路レベル 0〜5 を求める（v0.9 §11.1） */
+export function narrowLevelOf(widthM, oneway, vehicle, params = PARAMS) {
+  const n = params.narrow;
+  const m = widthM - vehicle.widthM;
+  const p = oneway ? Infinity : widthM - 2 * vehicle.widthM;
+  if (m < n.level5MaxSingleM) return 5;
+  if (m < n.level4MaxSingleM) return 4;
+  if (m < n.level3.single || p < n.level3.passing) return 3;
+  if (m < n.level2.single || p < n.level2.passing) return 2;
+  if (m < n.level1.single || p < n.level1.passing) return 1;
+  return 0;
+}
+
+/**
+ * 幅員を解決する。
+ * - measured: 出典が 1 つ、または出典どうしの差が 1.0 m 以内（小さい方を使う）
+ * - conflict: 出典の差が 1.0 m を超える。快適性は小さい方（安全側）、除外の判定は大きい方（断定しない）
+ * - unknown: データなし。道路種別ごとに「この程度に狭いかもしれない」レベルとみなす（安全側）
+ */
+export function resolveWidth(link, vehicle, params = PARAMS) {
+  const values = (link.widths || []).map((w) => w.valueM).filter((v) => Number.isFinite(v));
+  if (values.length === 0) {
+    const level = params.unknownWidthLevel[link.roadClass] ?? 3;
+    return { status: 'unknown', level, passLevel: null, values, widthM: null,
+      note: `幅員不明（安全側に狭路レベル ${level} とみなす）` };
+  }
+  const min = Math.min(...values), max = Math.max(...values);
+  const level = narrowLevelOf(min, link.oneway, vehicle, params);
+  if (max - min > 1.0) {
+    return { status: 'conflict', level, passLevel: narrowLevelOf(max, link.oneway, vehicle, params), values, widthM: min,
+      note: `出典により幅員が ${min}〜${max} m と食い違う（安全側に ${min} m で評価）` };
+  }
+  return { status: 'measured', level, passLevel: level, values, widthM: min, note: `幅員 ${min} m` };
+}
+
+/** 道路の Confidence（v0.9 §27）。データに明示があればそれを使う */
+export function confidenceOf(link, width) {
+  if (link.confidence) return link.confidence;
+  if (width.status !== 'measured') return 'low';
+  return link.verified ? 'high' : 'medium';
+}
+
+/**
+ * 通行可否。規制（legal）・物理（physical）・設定（preference）を分けて理由を返す。
+ * options.endpoints: 出発地・経由地・目的地のノード。狭路レベル 5 の道でも、これに接する区間は例外として通す。
+ */
+export function checkPassable(link, vehicle, options, params = PARAMS) {
+  const reasons = [];
+  const notes = [];
+  const r = link.restrictions || {};
+  if (r.noEntry) reasons.push({ kind: 'legal', text: `${link.name}: 車両進入禁止` });
+  if (Number.isFinite(r.maxWidthM) && vehicle.widthM > r.maxWidthM)
+    reasons.push({ kind: 'legal', text: `${link.name}: 車幅制限 ${r.maxWidthM} m（車両 ${vehicle.widthM} m）` });
+  if (Number.isFinite(r.maxHeightM) && vehicle.heightM > r.maxHeightM)
+    reasons.push({ kind: 'legal', text: `${link.name}: 高さ制限 ${r.maxHeightM} m（車両 ${vehicle.heightM} m）` });
+  if (Number.isFinite(r.maxLengthM) && vehicle.lengthM > r.maxLengthM)
+    reasons.push({ kind: 'legal', text: `${link.name}: 長さ制限 ${r.maxLengthM} m（車両 ${vehicle.lengthM} m）` });
+
+  const w = resolveWidth(link, vehicle, params);
+  // 物理的に入らない（どの出典でも全幅＋余裕に足りない）
+  if (w.passLevel !== null && w.values.length && Math.max(...w.values) < vehicle.widthM + params.hard.minClearanceM) {
+    reasons.push({ kind: 'physical', text: `${link.name}: 幅員 ${Math.max(...w.values)} m で車幅＋${params.hard.minClearanceM} m に足りない` });
+  } else if (w.passLevel !== null) {
+    const policy = params.narrow.policy[options.narrowPolicy || 'standard'];
+    if (w.passLevel >= policy.excludeFrom) {
+      const atEnd = options.endpoints && (options.endpoints.has(link.from) || options.endpoints.has(link.to));
+      if (atEnd) notes.push(`${link.name}: 狭路レベル ${w.passLevel} だが出発地・目的地に接するため通す`);
+      else reasons.push({ kind: 'physical', text: `${link.name}: 狭路レベル ${w.passLevel}（${policy.label}の設定では使わない）` });
+    }
+  }
+
+  if (link.etcOnly && !options.hasEtc)
+    reasons.push({ kind: 'physical', text: `${link.name}: ETC 専用の出入口（ETC なしの設定）` });
+  if (link.expressway && options.useExpressway === false)
+    reasons.push({ kind: 'preference', text: `${link.name}: 高速道路を使わない設定` });
+  if (link.tollRoad && options.tollPolicy === 'never' && !(link.expressway && options.useExpressway === false))
+    reasons.push({ kind: 'preference', text: `${link.name}: 有料道路を使用しない設定` });
+
+  return { passable: reasons.length === 0, reasons, notes };
+}
+
+/** Road Score: リンクの運転負荷（点）と内訳 */
+export function roadLoad(link, vehicle, options = {}, params = PARAMS) {
+  const p = params.road;
+  const km = link.lengthM / 1000;
+  const w = resolveWidth(link, vehicle, params);
+  const policy = params.narrow.policy[options.narrowPolicy || 'standard'];
+  const conf = confidenceOf(link, w);
+  const widthPer = (w.level >= 5 ? params.narrow.penaltyPerKm[4] * 2 : params.narrow.penaltyPerKm[w.level]) * policy.factor;
+  const parts = {
+    width: widthPer,
+    residential: link.residential ? p.residentialPerKm : 0,
+    curve: Number.isFinite(link.curveRadiusM)
+      ? p.curve.weight * clamp01((p.curve.gentleRadiusM - link.curveRadiusM) / (p.curve.gentleRadiusM - p.curve.tightRadiusM)) : 0,
+    grade: Number.isFinite(link.gradePct)
+      ? p.grade.weight * clamp01((Math.abs(link.gradePct) - p.grade.mildPct) / (p.grade.steepPct - p.grade.mildPct)) : 0,
+    visibility: p.visibilityPerKm[link.visibility] ?? 0,
+    confidence: p.confidencePerKm[conf],
+  };
+  const perKm = Math.min(Object.values(parts).reduce((a, b) => a + b, 0), p.capPerKm);
+  const unknown = [];
+  if (!Number.isFinite(link.curveRadiusM)) unknown.push('曲率');
+  if (!Number.isFinite(link.gradePct)) unknown.push('勾配');
+  return {
+    points: perKm * km, perKm, level: w.level, confidence: conf, width: w, unknown,
+    parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, v * km])),
+  };
+}
+
+/** 交差点での曲がり方を v0.9 §10 の順位に当てはめる */
+export function turnRank(graph, inArc, outArc, turn, vehicle, params = PARAMS) {
+  const node = graph.node(inArc.to);
+  const absAngle = Math.abs(turn.angleDeg);
+  if (turn.maneuver === 'straight') return 'straight';
+  if (absAngle > 135) return 'very-sharp';
+  const lvIn = resolveWidth(inArc.link, vehicle, params).level;
+  const lvOut = resolveWidth(outArc.link, vehicle, params).level;
+  if (!turn.maneuver.startsWith('slight') && Math.max(lvIn, lvOut) >= params.intersection.narrowTurnFromLevel) return 'narrow-turn';
+  if (turn.maneuver.endsWith('right')) return node.signal ? 'signal-right' : 'unsignal-right';
+  return 'easy-left';
+}
+
+/** Intersection Score: ノードでの曲がり方の負荷（点） */
+export function intersectionLoad(graph, inArc, outArc, turn, vehicle, params = PARAMS) {
+  const p = params.intersection;
+  const node = graph.node(inArc.to);
+  const rank = turnRank(graph, inArc, outArc, turn, vehicle, params);
+  let pts = p.rank[rank];
+  if (rank === 'narrow-turn') pts *= vehicle.minTurnRadiusM / 5.0;
+  if (turn.maneuver.startsWith('slight') && rank !== 'narrow-turn') pts *= 0.5;
+  const items = pts ? [[rank, pts]] : [];
+  const vis = p.visibility[node.visibility] ?? 0;
+  if (vis && rank !== 'straight') { pts += vis; items.push(['見通し', vis]); }
+  pts = Math.min(pts, p.capPerNode);
+  const visibilityUnknown = node.visibility === undefined || node.visibility === null;
+  return { points: pts, rank, items, visibilityUnknown };
+}
+
+export function linkTimeS(link) {
+  return link.lengthM / (link.speedKmh / 3.6);
+}
+
+export function turnDelayS(graph, inArc, turn, params = PARAMS) {
+  const node = graph.node(inArc.to);
+  let s = params.time.turnDelayS[turn.maneuver] ?? 0;
+  if (node.signal) s += params.time.signalDelayS;
+  return s;
+}
+
+export function tollYen(link, options) {
+  if (!link.toll) return 0;
+  return options.hasEtc && Number.isFinite(link.toll.etcYen) ? link.toll.etcYen : link.toll.cashYen;
+}
+
+/** 走りやすさの★（v0.9 §16） */
+export function starsOf(loadPerKm, params = PARAMS) {
+  return params.stars.find((s) => loadPerKm <= s.maxPerKm).stars;
+}

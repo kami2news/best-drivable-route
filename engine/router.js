@@ -1,0 +1,267 @@
+// 独自経路エンジン: 通行可否 → 候補生成 → コスト評価 → 比較（要件 5章）
+// 交差点の曲がり方を評価するため、弧（有向リンク）を状態にしたダイクストラ法で探索する。
+import { PARAMS } from './params.js';
+import { classifyTurn, MANEUVER_LABEL } from './graph.js';
+import { checkPassable, roadLoad, intersectionLoad, linkTimeS, turnDelayS, tollYen, starsOf } from './scoring.js';
+
+export const DEFAULT_OPTIONS = Object.freeze({ useExpressway: true, tollPolicy: 'standard', narrowPolicy: 'standard', hasEtc: true });
+
+class MinHeap {
+  constructor() { this.a = []; }
+  get size() { return this.a.length; }
+  push(k, v) {
+    const a = this.a; a.push([k, v]);
+    let i = a.length - 1;
+    while (i > 0) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; }
+  }
+  pop() {
+    const a = this.a, top = a[0], last = a.pop();
+    if (a.length) {
+      a[0] = last; let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1; let m = i;
+        if (l < a.length && a[l][0] < a[m][0]) m = l;
+        if (r < a.length && a[r][0] < a[m][0]) m = r;
+        if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m;
+      }
+    }
+    return top;
+  }
+}
+
+function lambdas(profile, params, options) {
+  const lambdaLoad = profile.lambdaLoad === 'fromTimeBenefit'
+    ? 60 / params.timeBenefit.maxLoadPerMinuteSaved : profile.lambdaLoad;
+  const perYen = params.toll[options.tollPolicy || 'standard'].secPerYen ?? 0;
+  return { lambdaLoad, lambdaYen: perYen * profile.tollScale };
+}
+
+/** 探索の準備: 条件に応じた通行可否と、リンクごとの負荷をまとめて求める */
+export function prepare(graph, vehicle, options = DEFAULT_OPTIONS, params = PARAMS, stops = []) {
+  const opts = { ...DEFAULT_OPTIONS, ...options, endpoints: new Set(stops) };
+  const pass = new Map(), load = new Map(), blocked = [], notes = [];
+  for (const link of graph.links.values()) {
+    const c = checkPassable(link, vehicle, opts, params);
+    pass.set(link.id, c.passable);
+    if (!c.passable) blocked.push(...c.reasons);
+    notes.push(...c.notes);
+    load.set(link.id, roadLoad(link, vehicle, opts, params));
+  }
+  return { graph, vehicle, options: opts, params, pass, load, blocked, notes };
+}
+
+function arcCost(ctx, arc, lam) {
+  const t = linkTimeS(arc.link);
+  const l = ctx.load.get(arc.link.id).points;
+  const y = tollYen(arc.link, ctx.options);
+  return t + lam.lambdaLoad * l + lam.lambdaYen * y;
+}
+
+function turnCost(ctx, a, b, lam) {
+  const turn = classifyTurn(ctx.graph, a, b);
+  const t = turnDelayS(ctx.graph, a, turn, ctx.params);
+  const l = intersectionLoad(ctx.graph, a, b, turn, ctx.vehicle, ctx.params).points;
+  return t + lam.lambdaLoad * l;
+}
+
+/** 1 区間の探索。startArc があれば、その弧で到着した状態から出発する（経由地の接続用） */
+function search(ctx, fromId, toId, lam, startArc = null) {
+  const { graph } = ctx;
+  const dist = new Map(), prev = new Map(), heap = new MinHeap();
+  const seed = (arc, c) => { if (c < (dist.get(arc.id) ?? Infinity)) { dist.set(arc.id, c); prev.set(arc.id, null); heap.push(c, arc); } };
+  for (const arc of graph.out.get(fromId)) {
+    if (!ctx.pass.get(arc.link.id)) continue;
+    if (startArc && arc.link === startArc.link) continue; // 経由地で U ターンしない
+    const c0 = startArc ? turnCost(ctx, startArc, arc, lam) : 0;
+    seed(arc, c0 + arcCost(ctx, arc, lam));
+  }
+  while (heap.size) {
+    const [c, a] = heap.pop();
+    if (c > (dist.get(a.id) ?? Infinity)) continue;
+    if (a.to === toId) {
+      const path = [];
+      for (let x = a; x; x = prev.get(x.id)) path.push(x);
+      return path.reverse();
+    }
+    for (const b of graph.out.get(a.to)) {
+      if (b.link === a.link) continue; // その場での U ターンは候補にしない
+      if (!ctx.pass.get(b.link.id)) continue;
+      const nc = c + turnCost(ctx, a, b, lam) + arcCost(ctx, b, lam);
+      if (nc < (dist.get(b.id) ?? Infinity)) { dist.set(b.id, nc); prev.set(b.id, a); heap.push(nc, b); }
+    }
+  }
+  return null;
+}
+
+/** 経由地を含む経路を求める */
+export function findPath(ctx, stops, profile) {
+  const lam = lambdas(profile, ctx.params, ctx.options);
+  let arcs = [];
+  for (let i = 0; i < stops.length - 1; i++) {
+    const seg = search(ctx, stops[i], stops[i + 1], lam, arcs.length ? arcs[arcs.length - 1] : null);
+    if (!seg) return null;
+    arcs = arcs.concat(seg);
+  }
+  return arcs;
+}
+
+/** 経路を集計し、推奨理由と案内のもとになる情報を作る */
+export function summarize(ctx, arcs, stops = []) {
+  const { graph, vehicle, options, params } = ctx;
+  let distanceM = 0, timeS = 0, toll = 0, roadPts = 0, interPts = 0;
+  let narrowM = 0, unknownWidthM = 0, conflictCount = 0, rightTurns = 0, unsignalRight = 0, visibilityUnknown = 0;
+  const levelM = [0, 0, 0, 0, 0, 0];
+  const confM = { high: 0, medium: 0, low: 0 };
+  const unknownAttrs = new Set();
+  const breakdown = { width: 0, residential: 0, curve: 0, grade: 0, visibility: 0, confidence: 0 };
+  const maneuvers = [];
+  const notes = [];
+
+  arcs.forEach((arc, i) => {
+    const L = ctx.load.get(arc.link.id);
+    const len = arc.link.lengthM;
+    distanceM += len;
+    timeS += linkTimeS(arc.link);
+    toll += tollYen(arc.link, options);
+    roadPts += L.points;
+    for (const k of Object.keys(breakdown)) breakdown[k] += L.parts[k] || 0;
+    levelM[L.level] += len;
+    if (L.level >= 3) narrowM += len; // 狭路量（v0.9 §16）＝ L3 以上の長さ
+    confM[L.confidence] += len;
+    if (L.width.status === 'unknown') unknownWidthM += len;
+    if (L.width.status === 'conflict') { conflictCount++; notes.push(`${arc.link.name}: ${L.width.note}`); }
+    L.unknown.forEach((u) => unknownAttrs.add(u));
+    if (i > 0) {
+      const a = arcs[i - 1];
+      const turn = classifyTurn(graph, a, arc);
+      const il = intersectionLoad(graph, a, arc, turn, vehicle, params);
+      timeS += turnDelayS(graph, a, turn, params);
+      interPts += il.points;
+      if (il.visibilityUnknown && turn.maneuver !== 'straight') visibilityUnknown++;
+      if (turn.maneuver === 'right' || turn.maneuver === 'sharp-right') {
+        rightTurns++;
+        if (!graph.node(a.to).signal) unsignalRight++;
+      }
+      maneuvers.push({ nodeId: a.to, turn, from: a, to: arc, load: il });
+    }
+  });
+
+  // 経路の Confidence: High の区間が 8 割以上で高、High と Medium で 8 割以上なら中、それ以外は低
+  const share = (m) => (distanceM ? m / distanceM : 0);
+  const confidence = share(confM.high) >= 0.8 ? '高' : share(confM.high + confM.medium) >= 0.8 ? '中' : '低';
+  const load = roadPts + interPts;
+  return {
+    arcs, stops,
+    nodeIds: [arcs[0].from, ...arcs.map((a) => a.to)],
+    distanceM, timeS, tollYen: toll,
+    load, roadPts, interPts, breakdown,
+    stars: starsOf(distanceM ? load / (distanceM / 1000) : 0, params),
+    narrowM, levelM, unknownWidthM, conflictCount, rightTurns, unsignalRight,
+    visibilityUnknown, unknownAttrs: [...unknownAttrs],
+    confidence, confidenceShare: { high: share(confM.high), medium: share(confM.medium), low: share(confM.low) }, notes,
+    usesExpressway: arcs.some((a) => a.link.expressway),
+    maneuvers,
+  };
+}
+
+/**
+ * 候補を作って比較する（v0.9 §15）。
+ * @param {string[]} stops 出発地・経由地・目的地のノード ID
+ */
+export function planRoutes(graph, stops, vehicle, options = DEFAULT_OPTIONS, params = PARAMS) {
+  const ctx = prepare(graph, vehicle, options, params, stops);
+  const order = ['recommended', 'fast', 'easy'];
+  const found = [];
+  for (const id of order) {
+    const profile = params.profiles[id];
+    const arcs = findPath(ctx, stops, profile);
+    if (!arcs) continue;
+    const s = summarize(ctx, arcs, stops);
+    const sig = arcs.map((a) => a.id).join('>');
+    const same = found.find((f) => f.signature === sig);
+    found.push({ id, label: profile.label, signature: sig, sameAs: same ? same.id : null, ...s });
+  }
+  const opts = { ...ctx.options, endpoints: undefined };
+  if (found.length === 0) {
+    const legal = ctx.blocked.filter((b) => b.kind !== 'preference').length;
+    return {
+      ok: false,
+      message: legal
+        ? '条件に合う経路が見つかりません。車両の寸法・規制・狭い道路の設定で通れない区間があります。除外の理由を確認してください。'
+        : '条件に合う経路が見つかりません。高速道路・有料道路の設定を変えて再計算してください。',
+      blocked: ctx.blocked, notes: ctx.notes,
+      vehicle, options: opts,
+    };
+  }
+  addReasons(found, params);
+  return { ok: true, candidates: found, blocked: ctx.blocked, notes: ctx.notes, vehicle, options: opts };
+}
+
+const fmtMin = (s) => Math.round(s / 60);
+const km1 = (m) => (m / 1000).toFixed(1);
+
+/** 推奨理由（v0.9 §64 の説明可能性）。データ不足は「不明」「安全側」と明示する */
+function addReasons(cands, params) {
+  const fast = cands.find((c) => c.id === 'fast');
+  const minTime = Math.min(...cands.map((c) => c.timeS));
+  const minLoad = Math.min(...cands.map((c) => c.load));
+  const minToll = Math.min(...cands.map((c) => c.tollYen));
+  for (const c of cands) {
+    const r = [];
+    if (fast && c !== fast && c.signature !== fast.signature) {
+      const dt = (c.timeS - fast.timeS) / 60, dl = fast.load - c.load, dn = fast.narrowM - c.narrowM;
+      const longer = Math.round(dt) >= 1 ? `${Math.round(dt)} 分` : '1 分足らず';
+      if (dt > 0 && dn > 0) r.push(`${longer}長くなりますが、狭い道路を ${km1(dn)} km 回避します`);
+      else if (dt > 0 && dl > 0) r.push(`${longer}長くなりますが、運転負荷が ${dl.toFixed(1)} 点小さくなります`);
+      if (dt > 0 && dl > 0) {
+        const ratio = dl / dt;
+        c.timeBenefit = { minutesLonger: dt, loadSaved: dl, loadPerMinute: ratio, worth: ratio > params.timeBenefit.maxLoadPerMinuteSaved };
+      }
+    }
+    if (c.timeS === minTime) r.push('候補の中で到着がもっとも早い');
+    if (c.load === minLoad) r.push('候補の中で運転負荷がもっとも小さい');
+    if (c.tollYen > 0) r.push(`有料区間あり ${c.tollYen.toLocaleString('ja-JP')} 円`);
+    else if (minToll === 0) r.push('料金なし');
+    if (c.narrowM > 0) r.push(`狭い道路（狭路レベル 3 以上）${km1(c.narrowM)} km`);
+    if (c.rightTurns) r.push(`右折 ${c.rightTurns} 回（うち信号なし ${c.unsignalRight} 回）`);
+    const caveats = [];
+    if (c.unknownWidthM > 0) caveats.push(`幅員不明 ${km1(c.unknownWidthM)} km は安全側（狭いかもしれない前提）で評価`);
+    if (c.conflictCount) caveats.push(`出典の食い違い ${c.conflictCount} か所（狭い方の値で評価）`);
+    if (c.visibilityUnknown) caveats.push(`曲がる交差点の見通し ${c.visibilityUnknown} か所は不明`);
+    if (c.unknownAttrs.length) caveats.push(`${c.unknownAttrs.join('・')}のデータがない区間あり（負荷 0 として計算）`);
+    c.reasons = r;
+    c.caveats = caveats;
+    c.timeMin = fmtMin(c.timeS);
+  }
+}
+
+/** 走行中の案内の手順を作る（要件 4.3 の基本フロー） */
+export function buildGuidance(graph, route) {
+  const steps = [];
+  let sinceM = 0;
+  const first = route.arcs[0];
+  steps.push({ kind: 'start', text: `${first.link.name}を進みます`, roadName: first.link.name, nodeId: first.from, city: graph.node(first.from).city, distanceM: 0 });
+  route.arcs.forEach((arc, i) => {
+    if (i > 0) {
+      const m = route.maneuvers[i - 1];
+      const nameChanged = m.from.link.name !== arc.link.name;
+      const isVia = route.stops.slice(1, -1).includes(m.nodeId);
+      if (m.turn.maneuver !== 'straight' || nameChanged || isVia) {
+        const node = graph.node(m.nodeId);
+        const where = node.name ? `${node.name}を` : '';
+        const act = MANEUVER_LABEL[m.turn.maneuver];
+        steps.push({
+          kind: isVia ? 'via' : 'turn', maneuver: m.turn.maneuver, nodeId: m.nodeId,
+          text: `${where}${act}、${arc.link.name}へ${isVia ? '（経由地）' : ''}`,
+          roadName: arc.link.name, city: node.city, distanceM: sinceM,
+          signal: !!node.signal,
+        });
+        sinceM = 0;
+      }
+    }
+    sinceM += arc.link.lengthM;
+  });
+  const last = route.arcs[route.arcs.length - 1];
+  steps.push({ kind: 'arrive', text: `${graph.node(last.to).name || '目的地'}に到着`, nodeId: last.to, city: graph.node(last.to).city, roadName: last.link.name, distanceM: sinceM });
+  return steps;
+}

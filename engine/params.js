@@ -1,0 +1,95 @@
+// 評価モデルの係数（D1 再提案 v2、2026-11-27）
+// すべて「提案値・ユーザー未承認」。根拠は docs/score-spec-proposal.md、原本は docs/requirements-v0.9.md。
+// 係数を変えたら npm test を実行し、v0.9 の例（tests/calibration.test.js）が再現できるか確かめる。
+//
+// 単位の約束: 運転負荷は「点」。おすすめ候補では 1 点 = 30 秒の遠回りに相当する（Time Benefit から決まる）。
+
+export const PARAMS_STATUS = '提案値 v2（未承認）';
+
+export const PARAMS = Object.freeze({
+  // ---- 狭路レベル（v0.9 §11.1）。W = 有効幅員、v = 車両全幅 ----
+  // 一方通行は余裕 m = W − v、双方向はすれ違いの余裕 p = W − 2v も見る（どちらか悪い方）
+  narrow: {
+    level5MaxSingleM: 0.30, // m < 0.30 → L5（一般ルーティングでは使用しない）
+    level4MaxSingleM: 0.60, // m < 0.60 → L4 非常に狭い
+    level3: { single: 1.0, passing: 0.8 }, // m < 1.0 または p < 0.8 → L3 すれ違い困難・運転注意
+    level2: { single: 1.5, passing: 1.6 }, // → L2 やや狭い
+    level1: { single: 2.5, passing: 2.6 }, // → L1 普通車で問題なし。これ以上は L0
+    // 1 km あたりの負荷（WidthPenalty）
+    penaltyPerKm: [0, 0.5, 2, 5, 10],
+    // 狭い道路の設定（v0.9 §47）: 倍率と、使わない最低レベル
+    policy: {
+      standard: { label: '標準', factor: 1, excludeFrom: 5 },
+      avoid: { label: 'できるだけ避ける', factor: 2, excludeFrom: 5 },
+      strong: { label: '強く避ける', factor: 4, excludeFrom: 4 },
+    },
+  },
+
+  // ---- 幅員が不明なとき（v0.9 §46・§70 原則 2「安全側」） ----
+  // 道路種別ごとに「たぶんこれより狭くはない」ではなく「この程度に狭いかもしれない」レベルとみなす
+  unknownWidthLevel: { expressway: 0, arterial: 1, collector: 2, local: 3, residential: 3 },
+
+  // ---- 物理的な通行可否（ハード）: どの出典でも全幅＋この値に足りなければ、端点でも通さない ----
+  hard: { minClearanceM: 0.10 },
+
+  // ---- そのほかの道路の負荷（1 km あたり） ----
+  road: {
+    residentialPerKm: 1.5, // 生活道路への侵入（v0.9 §12）
+    curve: { gentleRadiusM: 60, tightRadiusM: 10, weight: 1.5 },
+    grade: { mildPct: 5, steepPct: 12, weight: 1.5 },
+    visibilityPerKm: { good: 0, normal: 0, poor: 1.0, 'very-poor': 2.0 }, // v0.9 §8 見通し 4 段階
+    confidencePerKm: { high: 0, medium: 0.3, low: 1.0 }, // v0.9 §27 低 Confidence は安全側
+    capPerKm: 15,
+  },
+
+  // ---- Intersection Score（1 回の通過、左側通行、v0.9 §10 の順位どおり） ----
+  // 直進 < 容易な左折 < 信号付き右折 < 信号なし右折 < 狭路への右左折 < 非常に鋭角な右左折
+  intersection: {
+    rank: {
+      straight: 0,
+      'easy-left': 0.3,
+      'signal-right': 0.8,
+      'unsignal-right': 1.5,
+      'narrow-turn': 2.5, // どちらかの道が L3 以上。最小回転半径 5.0 m を 1 倍として比例
+      'very-sharp': 3.5, // 135° を超える右左折
+    },
+    narrowTurnFromLevel: 3,
+    visibility: { good: 0, normal: 0, poor: 0.5, 'very-poor': 1.0 },
+    capPerNode: 5.0,
+  },
+
+  // ---- 時間モデル（推計） ----
+  time: {
+    signalDelayS: 15,
+    turnDelayS: { left: 5, 'sharp-left': 8, right: 10, 'sharp-right': 14, 'slight-left': 2, 'slight-right': 3, straight: 0 },
+  },
+
+  // ---- Time Benefit（v0.9 §13）: 1 分の短縮と引き換えに受け入れる負荷の上限 ----
+  // 2.0 点/分 ＝ 1 点を避けるために 30 秒の遠回りを受け入れる
+  timeBenefit: { maxLoadPerMinuteSaved: 2.0 },
+
+  // ---- 有料道路の設定（v0.9 §47）: 料金 1 円を何秒の遠回りとみなすか ----
+  // 標準 0.6 秒/円 ＝ 1,000 円で 10 分。v0.9 §14.1「5 分短縮/1,000 円は推奨度低、30 分短縮は推奨度高」に合わせた
+  toll: {
+    active: { label: '積極利用', secPerYen: 0.1 },
+    standard: { label: '標準', secPerYen: 0.6 },
+    avoid: { label: 'できるだけ回避', secPerYen: 1.8 },
+    never: { label: '使用しない', secPerYen: null }, // 有料区間を除外
+  },
+
+  // ---- 候補の評価軸（一般化コスト = 時間 + λload × 負荷 + 料金の換算） ----
+  profiles: {
+    recommended: { label: 'おすすめ', lambdaLoad: 'fromTimeBenefit', tollScale: 1 },
+    fast: { label: '速さ優先', lambdaLoad: 1, tollScale: 0 },
+    easy: { label: '走りやすさ優先', lambdaLoad: 120, tollScale: 0.5 },
+  },
+
+  // ---- 走りやすさの★（v0.9 §16）: 1 km あたりの負荷の上限 ----
+  stars: [
+    { stars: 5, maxPerKm: 0.5 },
+    { stars: 4, maxPerKm: 1.5 },
+    { stars: 3, maxPerKm: 3.0 },
+    { stars: 2, maxPerKm: 5.0 },
+    { stars: 1, maxPerKm: Infinity },
+  ],
+});

@@ -1,0 +1,473 @@
+// ナビ試作の画面（検索 → 目的地決定 → ルートの条件と候補 → 案内中 → 到着）
+// 要件 2-1: 目的地を決めても自動では案内を始めず、必ず条件と候補の画面を挟む。
+// 要件 2-2: 条件を変えたら再計算するまで案内を始められない。
+import {
+  RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS, VEHICLE_LIMITS, validateVehicle, describeVehicle,
+  planRoutes, buildGuidance, PARAMS_STATUS, PARAMS,
+} from '../engine/index.js';
+import { SAMPLE_AREA } from '../data/sample-area.js';
+import { icon } from './icons.js';
+
+const graph = new RoadGraph(SAMPLE_AREA);
+const STORE_KEY = 'navi-proto.vehicle.v1';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const km = (m) => (m / 1000).toFixed(1);
+const fmtDist = (m) => (m >= 1000 ? `${km(m)} km` : `${Math.round(m / 10) * 10} m`);
+const clock = (date) => `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
+const nodeName = (id) => graph.node(id).name || '名前のない交差点';
+
+function loadVehicle() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) { const r = validateVehicle(JSON.parse(raw)); if (r.ok) return r.value; }
+  } catch { /* 保存できない環境では標準を使う */ }
+  return { ...DEFAULT_VEHICLE };
+}
+function saveVehicle(v) { try { localStorage.setItem(STORE_KEY, JSON.stringify(v)); } catch { /* 無視 */ } }
+
+const state = {
+  screen: 'search',
+  origin: 'S', dest: null, via: '', query: '',
+  vehicle: loadVehicle(),
+  options: { ...DEFAULT_OPTIONS },
+  calc: null, // 最後に計算したときの条件 {vehicle, options, stops}
+  result: null,
+  selected: 'recommended',
+  editing: false, draft: null, errors: {},
+  guide: null, // {route, steps, idx}
+  timer: null,
+  announce: '',
+};
+
+const pois = [...graph.nodes.values()].filter((n) => n.poi);
+
+// ------------------------------------------------------------------ 計算
+function stops() { return [state.origin, ...(state.via ? [state.via] : []), state.dest]; }
+function isStale() {
+  if (!state.calc) return true;
+  return JSON.stringify(state.calc) !== JSON.stringify({ vehicle: state.vehicle, options: state.options, stops: stops() });
+}
+function recalc() {
+  state.result = planRoutes(graph, stops(), state.vehicle, state.options);
+  state.calc = { vehicle: { ...state.vehicle }, options: { ...state.options }, stops: stops() };
+  if (state.result.ok && !state.result.candidates.some((c) => c.id === state.selected)) state.selected = state.result.candidates[0].id;
+  state.announce = state.result.ok
+    ? `再計算しました。候補 ${uniqueCands().length} 件です。`
+    : '条件に合う経路が見つかりません。';
+}
+function uniqueCands() { return state.result?.ok ? state.result.candidates : []; }
+function selectedRoute() { return uniqueCands().find((c) => c.id === state.selected) || null; }
+
+// ------------------------------------------------------------------ 地図
+function mapSvg() {
+  const xs = [...graph.nodes.values()].map((n) => n.x), ys = [...graph.nodes.values()].map((n) => -n.y);
+  const pad = 300, padRight = 760; // 右側は地名の文字の分だけ広く取る
+  const vb = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) - Math.min(...xs) + pad + padRight, Math.max(...ys) - Math.min(...ys) + pad * 2];
+  const P = (id) => { const n = graph.node(id); return [n.x, -n.y]; };
+  const width = { expressway: 30, arterial: 34, collector: 24, local: 18, residential: 14 };
+  const roads = [...graph.links.values()].map((l) => {
+    const [x1, y1] = P(l.from), [x2, y2] = P(l.to);
+    const w = width[l.roadClass] || 16;
+    const d = `M${x1} ${y1}L${x2} ${y2}`;
+    const unknown = !(l.widths && l.widths.length);
+    return `<path class="road road-casing" d="${d}" stroke-width="${w + 10}"/>` +
+      `<path class="road road-fill" d="${d}" stroke-width="${w}"${l.expressway ? ' style="stroke:var(--surface-sunken)"' : ''}/>` +
+      (unknown ? `<path class="road road-unknown" d="${d}" style="stroke-width:6;stroke-dasharray:10 18"/>` : '');
+  }).join('');
+
+  let routes = '', blocked = '', marks = '';
+  const sel = state.screen === 'guide' || state.screen === 'arrive' ? state.guide?.route : (isStale() ? null : selectedRoute());
+  const polyline = (ids) => ids.map((id, i) => `${i ? 'L' : 'M'}${P(id).join(' ')}`).join('');
+  if (state.screen === 'compare' && state.result?.ok && !isStale()) {
+    const seen = new Set();
+    for (const c of state.result.candidates) {
+      if (c.id === state.selected || c.sameAs || seen.has(c.signature)) continue;
+      seen.add(c.signature);
+      routes += `<path class="route-alt" d="${polyline(c.nodeIds)}" style="stroke-width:16;stroke-dasharray:36 26"/>`;
+      const mid = c.nodeIds[Math.floor(c.nodeIds.length / 2)];
+      const [mx, my] = P(mid);
+      routes += `<g transform="translate(${mx} ${my - 70})"><rect x="-130" y="-34" width="260" height="56" rx="8" fill="var(--surface)" stroke="var(--stroke-strong)" stroke-width="3"/><text class="alt-label" text-anchor="middle" y="6" style="font-size:34px">${esc(c.label)}</text></g>`;
+    }
+    for (const l of graph.links.values()) {
+      const r = state.result.blocked.find((b) => b.text.startsWith(l.name + ':'));
+      if (!r) continue;
+      if (!blockedIds().has(l.id)) continue;
+      const [x1, y1] = P(l.from), [x2, y2] = P(l.to);
+      blocked += `<path class="blocked" d="M${x1} ${y1}L${x2} ${y2}" style="stroke-width:10;stroke-dasharray:12 14"/>`;
+    }
+  }
+  if (sel) {
+    const ids = sel.nodeIds;
+    routes += `<path class="route-sel-halo" d="${polyline(ids)}" style="stroke-width:44"/><path class="route-sel" d="${polyline(ids)}" style="stroke-width:26"/>`;
+    if (state.guide && state.screen === 'guide') {
+      const step = state.guide.steps[state.guide.idx];
+      const upto = ids.indexOf(step.nodeId);
+      if (upto > 0) routes += `<path class="route-done" d="${polyline(ids.slice(0, upto + 1))}" style="stroke-width:26"/>`;
+      const [vx, vy] = P(step.nodeId);
+      marks += `<g transform="translate(${vx} ${vy})"><circle r="46" fill="var(--surface)" stroke="var(--brand)" stroke-width="10"/><circle r="22" fill="var(--brand)"/></g>`;
+    }
+  }
+  // 地名
+  let labels = '';
+  const pinned = new Set([state.origin, state.via, state.dest].filter(Boolean));
+  for (const n of graph.nodes.values()) {
+    if (!n.name) continue;
+    const major = n.poi;
+    const below = pinned.has(n.id); // 旗と重ならないよう、旗のある地点は下に書く
+    labels += `<text class="node-label${major ? '' : ' node-label--minor'}" x="${n.x + 40}" y="${-n.y + (below ? 90 : -40)}" style="font-size:${major ? 56 : 44}px;stroke-width:14px">${esc(n.name)}</text>`;
+  }
+  const pin = (id, text) => {
+    if (!id) return '';
+    const [x, y] = P(id);
+    return `<g transform="translate(${x} ${y})"><rect x="-74" y="-118" width="148" height="70" rx="8" fill="var(--brand)"/><path d="M-18 -50L0 -18L18 -50Z" fill="var(--brand)"/><text class="pin-text" text-anchor="middle" y="-71" style="font-size:38px">${text}</text></g>`;
+  };
+  marks += pin(state.origin, '出発') + pin(state.via, '経由') + pin(state.dest, '目的地');
+
+  const label = sel ? `地図。選んだ経路は ${sel.nodeIds.map(nodeName).join('、')} を通ります。` : '地図。サンプル市の道路網です。';
+  return `<svg class="mapsvg" viewBox="${vb.join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(label)}">${roads}${blocked}${routes}${labels}${marks}</svg>`;
+}
+
+function blockedIds() {
+  // 条件で通れないリンク（選択中の条件に基づく）
+  const set = new Set();
+  if (!state.result) return set;
+  for (const l of graph.links.values()) if (state.result.blocked.some((b) => b.text.startsWith(l.name + ':'))) set.add(l.id);
+  return set;
+}
+
+function legend() {
+  const sw = (style) => `<svg width="28" height="10" aria-hidden="true"><line x1="2" y1="5" x2="26" y2="5" ${style}/></svg>`;
+  const items = [
+    [sw('stroke="var(--brand)" stroke-width="5" stroke-linecap="round"'), '選んだ経路（実線）'],
+  ];
+  if (state.screen === 'compare') {
+    items.push([sw('stroke="var(--ink-tertiary)" stroke-width="3" stroke-dasharray="6 4"'), 'ほかの候補（破線）']);
+    items.push([sw('stroke="var(--danger)" stroke-width="2" stroke-dasharray="2 3"'), '条件で除外（点線）']);
+  }
+  items.push([sw('stroke="var(--ink-tertiary)" stroke-width="1.5" stroke-dasharray="1 3"'), '幅員データなし']);
+  return `<div class="legend" aria-label="凡例">${items.map(([s, t]) => `<span>${s}${t}</span>`).join('')}</div>`;
+}
+
+// ------------------------------------------------------------------ 画面
+function screenSearch() {
+  const q = state.query.trim();
+  const list = pois.filter((n) => n.id !== state.origin && (!q || n.name.includes(q)));
+  const viaOptions = pois.filter((n) => n.id !== state.origin && n.id !== state.dest);
+  const canGo = !!state.dest;
+  return {
+    body: `
+      <div>
+        <h2 class="screen-title" tabindex="-1">目的地を探す</h2>
+        <p class="lead">目的地を決めると、案内を始める前にルートの条件と候補を確認する画面に進みます。</p>
+      </div>
+      <section class="section" aria-labelledby="h-from">
+        <h3 id="h-from">出発地</h3>
+        <div class="place">${icon('location')}<div><div class="place__kind">現在地</div><div class="place__name">${esc(nodeName(state.origin))}</div></div></div>
+      </section>
+      <section class="section" aria-labelledby="h-to">
+        <h3 id="h-to">目的地</h3>
+        <div class="f2-field">
+          <label class="f2-label" for="q">施設名で探す</label>
+          <span class="f2-hint" id="q-hint">サンプル市の施設だけを検索できます。</span>
+          <input id="q" class="f2-input" type="search" value="${esc(state.query)}" placeholder="例: モール" aria-describedby="q-hint" autocomplete="off" data-input="query">
+        </div>
+        ${list.length ? `<ul class="results" aria-label="検索結果">${list.map((n) => `
+          <li><button type="button" data-action="pick" data-id="${n.id}" aria-pressed="${state.dest === n.id}">
+            ${icon(state.dest === n.id ? 'check' : 'location')}
+            <span><span>${esc(n.name)}</span><span class="sub">${esc(n.city)}</span></span>
+          </button></li>`).join('')}</ul>`
+          : '<p class="muted">該当する施設がありません。別の言葉で探してください。</p>'}
+      </section>
+      <section class="section" aria-labelledby="h-via">
+        <h3 id="h-via">経由地（任意）</h3>
+        <div class="f2-field">
+          <label class="f2-label" for="via">経由地</label>
+          <select id="via" class="f2-select" data-input="via">
+            <option value="">なし</option>
+            ${viaOptions.map((n) => `<option value="${n.id}" ${state.via === n.id ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}
+          </select>
+        </div>
+      </section>`,
+    foot: `
+      <span class="grow"></span>
+      <button type="button" class="f2-btn f2-btn--primary" data-action="decide" ${canGo ? '' : 'aria-disabled="true" aria-describedby="decide-why"'}>${icon('flag')}目的地に決定</button>
+      ${canGo ? '' : '<span class="f2-hint" id="decide-why">目的地を選ぶと決定できます。</span>'}`,
+  };
+}
+
+function vehicleSection() {
+  if (!state.editing) {
+    return `
+      <section class="section" aria-labelledby="h-veh">
+        <div class="row"><h3 id="h-veh" style="margin:0;font:600 16px/22px var(--font-sans)">車両</h3><span class="f2-badge f2-badge--subtle">${esc(state.vehicle.name)}</span></div>
+        <dl class="dims">
+          <dt>全長</dt><dd>${state.vehicle.lengthM} m</dd>
+          <dt>全幅</dt><dd>${state.vehicle.widthM} m</dd>
+          <dt>全高</dt><dd>${state.vehicle.heightM} m</dd>
+          <dt>最小回転半径</dt><dd>${state.vehicle.minTurnRadiusM} m</dd>
+        </dl>
+        <div class="row"><button type="button" class="f2-btn f2-btn--outline" data-action="edit-vehicle">${icon('edit')}車両を編集</button></div>
+      </section>`;
+  }
+  const d = state.draft;
+  const field = (key) => {
+    const lim = VEHICLE_LIMITS[key], err = state.errors[key];
+    return `<div class="f2-field">
+      <label class="f2-label" for="v-${key}">${lim.label}（m）</label>
+      <span class="f2-hint" id="v-${key}-hint">${lim.min}〜${lim.max} m</span>
+      <input id="v-${key}" class="f2-input" inputmode="decimal" value="${esc(d[key])}" data-draft="${key}"
+        aria-describedby="v-${key}-hint${err ? ` v-${key}-error` : ''}" ${err ? 'aria-invalid="true"' : ''}>
+      ${err ? `<span class="f2-hint f2-hint--error" id="v-${key}-error">${esc(err)}</span>` : ''}
+    </div>`;
+  };
+  const errs = Object.entries(state.errors);
+  return `
+    <section class="section" aria-labelledby="h-veh">
+      <h3 id="h-veh">車両を編集</h3>
+      ${errs.length ? `<div class="f2-errsum" role="alert" style="padding:var(--space-md);border:1px solid var(--danger);border-radius:var(--radius-lg);background:var(--danger-tint)">
+        <p style="margin:0;font-weight:600;color:var(--danger-ink)">入力に ${errs.length} 件の問題があります</p>
+        <ul style="margin:var(--space-xs) 0 0;padding-left:20px">${errs.map(([k, t]) => `<li><a class="f2-link" href="#v-${k}">${esc(t)}</a></li>`).join('')}</ul></div>` : ''}
+      <div class="vform">${['lengthM', 'widthM', 'heightM', 'minTurnRadiusM'].map(field).join('')}</div>
+      <p class="small muted">寸法は車検証の値を入れてください。標準の値は参考値です。</p>
+      <div class="row">
+        <button type="button" class="f2-btn f2-btn--outline" data-action="save-vehicle">${icon('check')}保存</button>
+        <button type="button" class="f2-btn f2-btn--subtle" data-action="reset-vehicle">標準に戻す</button>
+        <button type="button" class="f2-btn f2-btn--transparent" data-action="cancel-vehicle">キャンセル</button>
+      </div>
+    </section>`;
+}
+
+function optionsSection() {
+  const sw = (key, label) => `
+    <label class="f2-switch" for="o-${key}">
+      <input id="o-${key}" type="checkbox" role="switch" class="f2-switch__track" data-option="${key}" ${state.options[key] ? 'checked' : ''}>
+      <span>${label}</span><span class="f2-switch__state" aria-hidden="true">${state.options[key] ? 'オン' : 'オフ'}</span>
+    </label>`;
+  const sel = (key, label, choices) => `
+    <div class="f2-field">
+      <label class="f2-label" for="o-${key}">${label}</label>
+      <select id="o-${key}" class="f2-select" data-option="${key}">
+        ${Object.entries(choices).map(([v, c]) => `<option value="${v}" ${state.options[key] === v ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
+      </select>
+    </div>`;
+  return `
+    <section class="section" aria-labelledby="h-opt">
+      <h3 id="h-opt">道路の条件</h3>
+      <div class="vform">
+        ${sel('tollPolicy', '有料道路', PARAMS.toll)}
+        ${sel('narrowPolicy', '狭い道路', PARAMS.narrow.policy)}
+      </div>
+      <div class="switches">
+        ${sw('useExpressway', '高速道路を使う')}
+        ${sw('hasEtc', 'ETC 車載器あり')}
+      </div>
+    </section>`;
+}
+
+function candCard(c, stale, maxLoad) {
+  const arrive = new Date(Date.now() + c.timeS * 1000);
+  const conf = { 高: 'success', 中: 'warning', 低: 'danger' }[c.confidence];
+  const pct = Math.max(4, Math.round((c.load / Math.max(maxLoad, 1)) * 100));
+  const same = c.sameAs ? uniqueCands().find((x) => x.id === c.sameAs) : null;
+  return `
+    <label class="cand" data-stale="${stale}">
+      <input type="radio" name="cand" value="${c.id}" ${state.selected === c.id ? 'checked' : ''} data-action="select">
+      <span class="cand__head">
+        <span class="cand__name">${esc(c.label)}</span>
+        ${c.usesExpressway ? '<span class="f2-badge f2-badge--outline">高速道路</span>' : ''}
+        <span class="f2-badge f2-badge--${conf}" title="幅員などの実測データの割合">データの確度 ${c.confidence}</span>
+        <span class="cand__sel">${icon('check', 20)}選択中</span>
+      </span>
+      ${same ? `<span class="small muted" style="display:block;margin-top:var(--space-xs)">「${esc(same.label)}」と同じ経路です。</span>` : ''}
+      <span class="cand__nums">
+        <span><span class="num__label">所要時間</span><span class="num__value">${c.timeMin}</span><span class="num__unit">分</span><span class="num__label">${clock(arrive)} 着</span></span>
+        <span><span class="num__label">距離</span><span class="num__value">${km(c.distanceM)}</span><span class="num__unit">km</span></span>
+        <span><span class="num__label">料金${c.tollYen ? (state.calc.options.hasEtc ? '（ETC）' : '（現金）') : ''}</span><span class="num__value">${c.tollYen.toLocaleString('ja-JP')}</span><span class="num__unit">円</span></span>
+        <span><span class="num__label">運転負荷</span><span class="num__value">${c.load.toFixed(1)}</span><span class="num__unit">点</span>
+          <span class="meter" aria-hidden="true"><span class="meter__track"><span class="meter__bar" style="width:${pct}%;display:block"></span></span></span></span>
+      </span>
+      <span class="cand__sub">
+        <span><span class="num__label">走りやすさ</span><span class="stars" aria-label="5 段階中 ${c.stars}">${'★'.repeat(c.stars)}<span class="stars__off">${'★'.repeat(5 - c.stars)}</span></span></span>
+        <span><span class="num__label">狭路量（レベル 3 以上）</span><span class="cand__narrow">${km(c.narrowM)} km</span></span>
+      </span>
+      <ul class="reasons" aria-label="推奨の根拠">${c.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
+      ${c.caveats.length ? `<ul class="caveats" aria-label="データについての注意">${c.caveats.map((t) => `<li>${icon('status-info')}<span>${esc(t)}</span></li>`).join('')}</ul>` : ''}
+    </label>`;
+}
+
+function screenCompare() {
+  const stale = isStale();
+  const r = state.result;
+  const route = stops().map(nodeName).join(' → ');
+  let cands = '';
+  if (r && !r.ok) {
+    cands = `<div class="f2-alert f2-alert--danger" role="alert">${icon('status-error')}<div class="f2-alert__body">
+      <p class="f2-alert__title"><span class="f2-alert__kind">エラー：</span>${esc(r.message)}</p></div></div>`;
+  } else if (r) {
+    const maxLoad = Math.max(...r.candidates.map((c) => c.load));
+    cands = `<fieldset class="cands"><legend>候補の比較</legend>${r.candidates.map((c) => candCard(c, stale, maxLoad)).join('')}</fieldset>`;
+  }
+  const blocked = r?.blocked?.length ? `
+    <details class="blocked-list"><summary>条件で除外した区間（${r.blocked.length}）</summary>
+      <ul>${r.blocked.map((b) => `<li>${esc(b.text)} <span class="kind">${{ legal: '規制', physical: '物理的な制限・狭路', preference: '設定による回避' }[b.kind]}</span></li>`).join('')}</ul>
+    </details>` : '';
+  const staleAlert = stale && state.result ? `
+    <div class="f2-alert f2-alert--warning" role="alert">${icon('status-warning')}<div class="f2-alert__body">
+      <p class="f2-alert__title"><span class="f2-alert__kind">注意：</span>条件が変わりました。</p>
+      <div class="f2-alert__text">再計算すると、候補と所要時間に反映されます。案内は再計算のあとに始められます。</div></div></div>` : '';
+  const canStart = !stale && r?.ok && !state.editing;
+  const why = state.editing ? '車両の編集を保存するかキャンセルしてから案内を始められます。'
+    : stale ? '条件を変えたため、再計算してから案内を始められます。'
+      : !r?.ok ? '経路がないため、案内を始められません。' : '';
+  return {
+    body: `
+      <div>
+        <h2 class="screen-title" tabindex="-1">ルートの条件と候補</h2>
+        <p class="lead">${esc(route)}</p>
+      </div>
+      ${vehicleSection()}
+      ${optionsSection()}
+      ${staleAlert}
+      ${cands}
+      ${blocked}
+      <p class="small muted">判定に使った車両: ${esc(describeVehicle(state.calc?.vehicle || state.vehicle))}。運転負荷の係数は${PARAMS_STATUS}です。</p>`,
+    foot: `
+      <button type="button" class="f2-btn f2-btn--secondary" data-action="back">${icon('arrow-left')}戻る</button>
+      <button type="button" class="f2-btn ${stale ? 'f2-btn--outline' : 'f2-btn--subtle'}" data-action="recalc" ${state.editing ? 'aria-disabled="true"' : ''}>${icon('refresh')}再計算</button>
+      <span class="grow"></span>
+      <button type="button" class="f2-btn f2-btn--primary" data-action="start" ${canStart ? '' : 'aria-disabled="true" aria-describedby="start-why"'}>${icon('play')}案内開始</button>
+      ${canStart ? '' : `<span class="f2-hint" id="start-why">${esc(why)}</span>`}`,
+  };
+}
+
+const ARROW = { straight: 'arrow-up', 'slight-left': 'arrow-left', left: 'arrow-left', 'sharp-left': 'arrow-left', 'slight-right': 'arrow-right', right: 'arrow-right', 'sharp-right': 'arrow-right' };
+
+function screenGuide() {
+  const g = state.guide, steps = g.steps, i = g.idx;
+  const next = steps[Math.min(i + 1, steps.length - 1)];
+  const cur = steps[i];
+  const remainM = steps.slice(i + 1).reduce((s, x) => s + x.distanceM, 0);
+  const ratio = 1 - remainM / g.route.distanceM;
+  const remainS = g.route.timeS * (1 - ratio);
+  const arrive = new Date(Date.now() + remainS * 1000);
+  const nextIcon = next.kind === 'arrive' ? 'flag' : ARROW[next.maneuver] || 'arrow-up';
+  return {
+    body: `
+      <h2 class="screen-title" tabindex="-1">案内中</h2>
+      <div class="maneuver" aria-live="polite">
+        ${icon(nextIcon, 24)}
+        <div><div class="maneuver__dist">${fmtDist(next.distanceM)} 先</div><div class="maneuver__text">${esc(next.text)}</div></div>
+      </div>
+      <dl class="facts">
+        <div><dt>現在の道路</dt><dd>${esc(cur.roadName)}</dd></div>
+        <div><dt>市区町村</dt><dd>${esc(cur.city)}</dd></div>
+        <div><dt>残りの距離</dt><dd>${km(remainM)} km</dd></div>
+        <div><dt>到着予定</dt><dd>${clock(arrive)}</dd></div>
+      </dl>
+      <div class="f2-progress">
+        <div class="f2-progress__head"><span class="f2-progress__label" id="pg">目的地までの進み具合</span><span class="f2-progress__value">${Math.round(ratio * 100)}%</span></div>
+        <div class="f2-progress__track" role="progressbar" aria-labelledby="pg" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ratio * 100)}"><div class="f2-progress__bar" style="width:${ratio * 100}%"></div></div>
+      </div>
+      <section class="section" aria-labelledby="h-steps">
+        <h3 id="h-steps">案内の一覧（${esc(g.route.label)}）</h3>
+        <ol class="steps">${steps.map((s, k) => `<li ${k === i + 1 ? 'aria-current="step"' : ''} data-done="${k <= i}"><span>${esc(s.text)}</span><span class="d">${k ? fmtDist(s.distanceM) : ''}</span></li>`).join('')}</ol>
+      </section>
+      <p class="small muted">試作のため、案内地点ごとに位置を進めて再現しています。交差点拡大図・車線案内・音声案内・トンネル内の推測は仕様が決まっていないため未実装です。</p>`,
+    foot: `
+      <button type="button" class="f2-btn f2-btn--subtle" data-action="end">案内を終了</button>
+      <span class="grow"></span>
+      <button type="button" class="f2-btn f2-btn--secondary" data-action="auto" aria-pressed="${!!state.timer}">${icon(state.timer ? 'pause' : 'play')}${state.timer ? '試走を一時停止' : '自動で試走'}</button>
+      <button type="button" class="f2-btn f2-btn--primary" data-action="next">${icon('arrow-right')}次の案内地点へ</button>`,
+  };
+}
+
+function screenArrive() {
+  const r = state.guide.route;
+  return {
+    body: `
+      <div class="empty">
+        ${icon('flag', 24)}
+        <h2 class="screen-title" tabindex="-1">${esc(nodeName(state.dest))}に到着しました</h2>
+        <p class="lead">${esc(r.label)}の経路で ${km(r.distanceM)} km、約 ${r.timeMin} 分、料金 ${r.tollYen.toLocaleString('ja-JP')} 円、運転負荷 ${r.load.toFixed(1)} 点でした。</p>
+      </div>`,
+    foot: `<span class="grow"></span><button type="button" class="f2-btn f2-btn--primary" data-action="new">${icon('search')}新しい目的地を探す</button>`,
+  };
+}
+
+// ------------------------------------------------------------------ 描画
+let lastScreen = null;
+function render() {
+  const view = { search: screenSearch, compare: screenCompare, guide: screenGuide, arrive: screenArrive }[state.screen]();
+  const focusId = document.activeElement?.id;
+  const sel = document.activeElement && 'selectionStart' in document.activeElement ? document.activeElement.selectionStart : null;
+  document.getElementById('map').innerHTML = mapSvg() + legend() + `<span class="attribution">${esc(SAMPLE_AREA.meta.name)}・地図表示は試作の模式図</span>`;
+  document.getElementById('panel').innerHTML = `<div class="panel__scroll" id="scroll">${view.body}</div><div class="panel__foot">${view.foot}</div>`;
+  document.getElementById('live').textContent = state.announce;
+  state.announce = '';
+  if (lastScreen !== state.screen) {
+    lastScreen = state.screen;
+    document.getElementById('scroll').scrollTop = 0;
+    document.querySelector('.screen-title')?.focus();
+  } else if (focusId) {
+    const el = document.getElementById(focusId);
+    if (el) { el.focus(); if (sel !== null && el.setSelectionRange) try { el.setSelectionRange(sel, sel); } catch { /* 種類によっては不可 */ } }
+  }
+}
+
+function go(screen) { stopAuto(); state.screen = screen; render(); }
+function stopAuto() { if (state.timer) { clearInterval(state.timer); state.timer = null; } }
+function advance() {
+  const g = state.guide;
+  if (g.idx < g.steps.length - 2) { g.idx++; render(); } else { stopAuto(); g.idx = g.steps.length - 1; go('arrive'); }
+}
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-action]');
+  if (!t || t.dataset.action === 'select') return;
+  if (t.getAttribute('aria-disabled') === 'true') { e.preventDefault(); return; }
+  const a = t.dataset.action;
+  if (a === 'pick') { state.dest = t.dataset.id; if (state.via === state.dest) state.via = ''; render(); }
+  else if (a === 'decide') { state.calc = null; state.result = null; state.selected = 'recommended'; recalc(); state.announce = ''; go('compare'); }
+  else if (a === 'back') { state.editing = false; go('search'); }
+  else if (a === 'recalc') { recalc(); render(); }
+  else if (a === 'edit-vehicle') { state.editing = true; state.draft = { ...state.vehicle }; state.errors = {}; render(); document.getElementById('v-lengthM')?.focus(); }
+  else if (a === 'cancel-vehicle') { state.editing = false; state.errors = {}; render(); }
+  else if (a === 'reset-vehicle') { state.draft = { ...DEFAULT_VEHICLE }; state.errors = {}; render(); }
+  else if (a === 'save-vehicle') {
+    const v = validateVehicle(state.draft);
+    if (!v.ok) { state.errors = v.errors; render(); document.querySelector('.f2-errsum a')?.focus(); return; }
+    const changed = ['lengthM', 'widthM', 'heightM', 'minTurnRadiusM'].some((k) => v.value[k] !== DEFAULT_VEHICLE[k]);
+    state.vehicle = { ...v.value, name: changed ? '編集した寸法' : DEFAULT_VEHICLE.name };
+    saveVehicle(state.vehicle);
+    state.editing = false; state.errors = {};
+    state.announce = isStale() ? '車両を保存しました。再計算してください。' : '車両を保存しました。';
+    render();
+  }
+  else if (a === 'start') {
+    const route = selectedRoute();
+    state.guide = { route, steps: buildGuidance(graph, route), idx: 0 };
+    go('guide');
+  }
+  else if (a === 'next') advance();
+  else if (a === 'auto') {
+    if (state.timer) stopAuto(); else state.timer = setInterval(advance, 1800);
+    render();
+  }
+  else if (a === 'end') { state.guide = null; go('compare'); }
+  else if (a === 'new') { state.dest = null; state.via = ''; state.query = ''; state.result = null; state.calc = null; state.guide = null; go('search'); }
+});
+
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.dataset.input === 'query') { state.query = t.value; render(); }
+  else if (t.dataset.draft) { state.draft[t.dataset.draft] = t.value; }
+});
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.dataset.input === 'via') { state.via = t.value; render(); }
+  else if (t.dataset.option) { state.options[t.dataset.option] = t.type === 'checkbox' ? t.checked : t.value; render(); }
+  else if (t.name === 'cand') { state.selected = t.value; render(); }
+});
+
+render();

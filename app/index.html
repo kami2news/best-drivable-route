@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ナビ試作 — 走りやすさで選ぶ経路</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;600&display=swap">
+  <link rel="stylesheet" href="vendor/km1/tokens.css">
+  <link rel="stylesheet" href="vendor/km1/bundle.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <h1>ナビ試作</h1>
+      <span class="f2-badge f2-badge--subtle">架空データ</span>
+      <span class="f2-badge f2-badge--outline">評価係数は提案値（未承認）</span>
+      <span class="spacer"></span>
+      <span class="small muted credit">designed with KM1</span>
+    </header>
+    <div class="body">
+      <div class="map" id="map"></div>
+      <main class="panel" id="panel"></main>
+    </div>
+  </div>
+  <div id="live" class="f2-sr" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -64,11 +64,17 @@ function turnCost(ctx, a, b, lam) {
   return t + lam.lambdaLoad * l;
 }
 
-/** 1 区間の探索。startArc があれば、その弧で到着した状態から出発する（経由地の接続用） */
-function search(ctx, fromId, toId, lam, startArc = null) {
+/**
+ * 1 区間の探索（A*、v0.9 §44）。startArc があれば、その弧で到着した状態から出発する（経由地の接続用）。
+ * 見積もりは「直線距離を最高速度で走った時間」で、負荷や料金は 0 以上なので実際のコストを超えない。
+ * useHeuristic: false でダイクストラ法（検証用）
+ */
+export function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = true) {
   const { graph } = ctx;
+  const h = useHeuristic ? (id) => graph.lowerBoundS(id, toId) : () => 0;
   const dist = new Map(), prev = new Map(), heap = new MinHeap();
-  const seed = (arc, c) => { if (c < (dist.get(arc.id) ?? Infinity)) { dist.set(arc.id, c); prev.set(arc.id, null); heap.push(c, arc); } };
+  ctx.expanded = 0;
+  const seed = (arc, c) => { if (c < (dist.get(arc.id) ?? Infinity)) { dist.set(arc.id, c); prev.set(arc.id, null); heap.push(c + h(arc.to), arc); } };
   for (const arc of graph.out.get(fromId)) {
     if (!ctx.pass.get(arc.link.id)) continue;
     if (startArc && arc.link === startArc.link) continue; // 経由地で U ターンしない
@@ -76,8 +82,10 @@ function search(ctx, fromId, toId, lam, startArc = null) {
     seed(arc, c0 + arcCost(ctx, arc, lam));
   }
   while (heap.size) {
-    const [c, a] = heap.pop();
-    if (c > (dist.get(a.id) ?? Infinity)) continue;
+    const [f, a] = heap.pop();
+    const c = dist.get(a.id);
+    if (f > c + h(a.to) + 1e-9) continue;
+    ctx.expanded++;
     if (a.to === toId) {
       const path = [];
       for (let x = a; x; x = prev.get(x.id)) path.push(x);
@@ -87,18 +95,18 @@ function search(ctx, fromId, toId, lam, startArc = null) {
       if (b.link === a.link) continue; // その場での U ターンは候補にしない
       if (!ctx.pass.get(b.link.id)) continue;
       const nc = c + turnCost(ctx, a, b, lam) + arcCost(ctx, b, lam);
-      if (nc < (dist.get(b.id) ?? Infinity)) { dist.set(b.id, nc); prev.set(b.id, a); heap.push(nc, b); }
+      if (nc < (dist.get(b.id) ?? Infinity)) { dist.set(b.id, nc); prev.set(b.id, a); heap.push(nc + h(b.to), b); }
     }
   }
   return null;
 }
 
 /** 経由地を含む経路を求める */
-export function findPath(ctx, stops, profile) {
+export function findPath(ctx, stops, profile, useHeuristic = true) {
   const lam = lambdas(profile, ctx.params, ctx.options);
   let arcs = [];
   for (let i = 0; i < stops.length - 1; i++) {
-    const seg = search(ctx, stops[i], stops[i + 1], lam, arcs.length ? arcs[arcs.length - 1] : null);
+    const seg = search(ctx, stops[i], stops[i + 1], lam, arcs.length ? arcs[arcs.length - 1] : null, useHeuristic);
     if (!seg) return null;
     arcs = arcs.concat(seg);
   }

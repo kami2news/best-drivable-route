@@ -26,6 +26,21 @@ export class RoadGraph {
       this._addArc(l, l.from, l.to, 'f');
       if (!l.oneway) this._addArc(l, l.to, l.from, 'r');
     }
+    // A* の下限見積もり用: 最高速度と「リンク長 ÷ 直線距離」の最小値（見積もりが実際を超えないように）
+    this.maxSpeedMps = Math.max(...links.map((l) => l.speedKmh / 3.6));
+    let ratio = 1;
+    for (const l of links) {
+      const a = this.nodes.get(l.from), b = this.nodes.get(l.to);
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d > 0) ratio = Math.min(ratio, l.lengthM / d);
+    }
+    this.lengthRatio = ratio;
+  }
+
+  /** A* の見積もり: ノード a から b まで、どんなに速くてもかかる秒数 */
+  lowerBoundS(aId, bId) {
+    const a = this.nodes.get(aId), b = this.nodes.get(bId);
+    return (Math.hypot(a.x - b.x, a.y - b.y) * this.lengthRatio) / this.maxSpeedMps;
   }
 
   _addArc(link, from, to, dir) {

@@ -43,6 +43,15 @@ export class RoadGraph {
     return (Math.hypot(a.x - b.x, a.y - b.y) * this.lengthRatio) / this.maxSpeedMps;
   }
 
+  /** 交差点につながる道路の本数（何差路か） */
+  legCount(nodeId) {
+    if (!this._legs) {
+      this._legs = new Map();
+      for (const l of this.links.values()) for (const n of [l.from, l.to]) this._legs.set(n, (this._legs.get(n) || 0) + 1);
+    }
+    return this._legs.get(nodeId) || 0;
+  }
+
   _addArc(link, from, to, dir) {
     const arc = { id: `${link.id}:${dir}`, link, from, to, dir };
     this.out.get(from).push(arc);

@@ -67,8 +67,17 @@ export const PARAMS = Object.freeze({
       long: { turnFactor: 1.3, narrowTurnFromLevel: 2 },
     },
     visibility: { good: 0, normal: 0, poor: 0.5, 'very-poor': 1.0 },
+    // v3 で追加（v0.9 §9）: 複雑な交差点・多差路・右折レーン
+    complexity: { simple: 0, normal: 0, complex: 0.5 },
+    multiLegFrom: 5, // 5 差路以上
+    multiLegPts: 0.5,
+    rightTurnLaneFactor: 0.8, // 右折レーンがある交差点の右折は 0.8 倍（データがなければ 1 倍）
     capPerNode: 5.0,
   },
+
+  // ---- データの鮮度（v0.9 §61、v3 で追加） ----
+  // 幅員の観測がすべてこの年数より古い道は、Confidence を 1 段下げる（high→medium、medium→low）
+  freshness: { staleYears: 5 },
 
   // ---- 時間モデル（推計） ----
   time: {

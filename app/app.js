@@ -62,7 +62,7 @@ function isStale() {
   return JSON.stringify(state.calc) !== JSON.stringify({ vehicle: state.vehicle, options: state.options, stops: stops(), reports: state.reports.length });
 }
 function recalc() {
-  state.result = planRoutes(graph, stops(), state.vehicle, { ...state.options, ownReports: ownReportEffects(state.reports, today()) });
+  state.result = planRoutes(graph, stops(), state.vehicle, { ...state.options, today: today(), ownReports: ownReportEffects(state.reports, today()) });
   state.calc = { vehicle: { ...state.vehicle }, options: { ...state.options }, stops: stops(), reports: state.reports.length };
   if (state.result.ok && !state.result.candidates.some((c) => c.id === state.selected)) state.selected = state.result.candidates[0].id;
   state.announce = state.result.ok

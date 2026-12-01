@@ -29,7 +29,8 @@
 | gradient | `gradePct` | % | 区間内の最大の勾配。上り下りは符号 |
 | curvature | `curveRadiusM` | m | 区間内の最小の曲率半径。直線は大きな値（例 1000） |
 | visibility | `visibility` | good / normal / poor / very-poor / null | §8 の 4 段階。交差点はノードにも持つ |
-| intersection_complexity | `node.complexity` | simple / normal / complex / null | ノード側に持つ |
+| intersection_complexity | `node.complexity` | simple / normal / complex / null | ノード側に持つ。complex は右左折に +0.5 点（v3） |
+| （§9 右折レーン） | `node.rightTurnLane` | true / false / null | ある交差点の右折は 0.8 倍（v3）。何差路かはリンクの本数から数える（5 差路以上で +0.5 点） |
 | residential_level | `residential` | true / false | 初版は 2 値。段階が必要になったら増やす |
 | vehicle_restriction | `restrictions` | `{noEntry, maxWidthM, maxHeightM, maxLengthM}` | 法的な規制だけ。好みの回避は入れない |
 | road_score | （保存しない） | — | エンジンが計算 |

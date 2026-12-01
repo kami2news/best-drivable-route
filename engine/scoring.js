@@ -107,9 +107,18 @@ export function classThresholds(params = PARAMS) {
 export function confidenceOf(link, width, options = {}) {
   // 利用者の報告がたまっている道（未確認）と、自分が報告した道は安全側に「低」（v0.9 §27・§28）
   if (link.reportFlags?.needsCheck || options.ownReports?.get(link.id)?.lowConfidence) return 'low';
-  if (link.confidence) return link.confidence;
-  if (width.status !== 'measured') return 'low';
-  return link.verified ? 'high' : 'medium';
+  const base = link.confidence || (width.status !== 'measured' ? 'low' : link.verified ? 'high' : 'medium');
+  return isStale(link, options.today, options.params) ? ({ high: 'medium', medium: 'low', low: 'low' })[base] : base;
+}
+
+/** 幅員の観測がすべて古いか（v0.9 §61）。today を渡さなければ判定しない */
+export function isStale(link, today, params = PARAMS) {
+  if (!today) return false;
+  const dates = (link.widths || []).map((w) => w.date).filter(Boolean);
+  if (!dates.length) return false;
+  const latest = dates.sort().at(-1);
+  const years = (Date.parse(today) - Date.parse(latest)) / (365.25 * 86400000);
+  return years > (params?.freshness?.staleYears ?? PARAMS.freshness.staleYears);
 }
 
 /**
@@ -162,7 +171,7 @@ export function roadLoad(link, vehicle, options = {}, params = PARAMS) {
   const km = link.lengthM / 1000;
   const w = resolveWidth(link, vehicle, params);
   const policy = params.narrow.policy[options.narrowPolicy || 'standard'];
-  const conf = confidenceOf(link, w, options);
+  const conf = confidenceOf(link, w, { ...options, params });
   const widthPer = (w.level >= 5 ? params.narrow.penaltyPerKm[4] * 2 : params.narrow.penaltyPerKm[w.level]) * policy.factor;
   const parts = {
     width: widthPer,
@@ -206,7 +215,14 @@ export function intersectionLoad(graph, inArc, outArc, turn, vehicle, params = P
   if (rank === 'narrow-turn') pts *= vehicle.minTurnRadiusM / 5.0;
   if (rank === 'narrow-turn' || rank === 'very-sharp') pts *= lengthRule(vehicle, params).turnFactor;
   if (turn.maneuver.startsWith('slight') && rank !== 'narrow-turn') pts *= 0.5;
+  if ((rank === 'signal-right' || rank === 'unsignal-right') && node.rightTurnLane === true) pts *= p.rightTurnLaneFactor ?? 1;
   const items = pts ? [[rank, pts]] : [];
+  if (rank !== 'straight') {
+    const cx = p.complexity?.[node.complexity] ?? 0;
+    if (cx) { pts += cx; items.push(['複雑な交差点', cx]); }
+    const legs = graph.legCount ? graph.legCount(node.id) : 0;
+    if (p.multiLegFrom && legs >= p.multiLegFrom) { pts += p.multiLegPts; items.push([`${legs} 差路`, p.multiLegPts]); }
+  }
   const vis = p.visibility[node.visibility] ?? 0;
   if (vis && rank !== 'straight') { pts += vis; items.push(['見通し', vis]); }
   pts = Math.min(pts, p.capPerNode);

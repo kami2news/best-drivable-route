@@ -43,6 +43,7 @@ export function validateArea(area) {
     if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) err(`${w}: 座標 x, y が数値でない`);
     enumOf(w, 'visibility', n.visibility, VISIBILITY);
     enumOf(w, 'complexity', n.complexity, COMPLEXITY);
+    if (n.rightTurnLane !== undefined && n.rightTurnLane !== null && typeof n.rightTurnLane !== 'boolean') err(`${w}: rightTurnLane は true / false / null`);
   }
   const linkIds = new Set();
   for (const l of area.links) {

@@ -120,7 +120,7 @@ export function findPath(ctx, stops, profile, useHeuristic = true) {
 export function summarize(ctx, arcs, stops = []) {
   const { graph, vehicle, options, params } = ctx;
   let distanceM = 0, timeS = 0, toll = 0, roadPts = 0, interPts = 0;
-  let narrowM = 0, unknownWidthM = 0, conflictCount = 0, rightTurns = 0, unsignalRight = 0, visibilityUnknown = 0;
+  let narrowM = 0, unknownWidthM = 0, rangeWidthM = 0, conflictCount = 0, rightTurns = 0, unsignalRight = 0, visibilityUnknown = 0;
   const levelM = [0, 0, 0, 0, 0, 0];
   const confM = { high: 0, medium: 0, low: 0 };
   const unknownAttrs = new Set();
@@ -142,6 +142,7 @@ export function summarize(ctx, arcs, stops = []) {
     if (L.level >= 3) narrowM += len; // 狭路量（v0.9 §16）＝ L3 以上の長さ
     confM[L.confidence] += len;
     if (L.width.status === 'unknown') unknownWidthM += len;
+    if (L.width.status === 'range') rangeWidthM += len;
     if (L.width.status === 'conflict') { conflictCount++; notes.push(`${arc.link.name}: ${L.width.note}`); }
     if (ctx.reportNotes?.has(arc.link.id)) { reportedM += len; if (!reportNotes.includes(ctx.reportNotes.get(arc.link.id))) reportNotes.push(ctx.reportNotes.get(arc.link.id)); }
     L.unknown.forEach((u) => unknownAttrs.add(u));
@@ -170,7 +171,7 @@ export function summarize(ctx, arcs, stops = []) {
     distanceM, timeS, tollYen: toll,
     load, roadPts, interPts, breakdown,
     stars: starsOf(distanceM ? load / (distanceM / 1000) : 0, params),
-    narrowM, levelM, unknownWidthM, conflictCount, rightTurns, unsignalRight,
+    narrowM, levelM, unknownWidthM, rangeWidthM, conflictCount, rightTurns, unsignalRight,
     visibilityUnknown, unknownAttrs: [...unknownAttrs], reportedM, reportNotes,
     confidence, confidenceShare: { high: share(confM.high), medium: share(confM.medium), low: share(confM.low) }, notes,
     usesExpressway: arcs.some((a) => a.link.expressway),
@@ -269,6 +270,7 @@ function addReasons(cands, params) {
     if (c.rightTurns) r.push(`右折 ${c.rightTurns} 回（うち信号なし ${c.unsignalRight} 回）`);
     const caveats = [];
     if (c.unknownWidthM > 0) caveats.push(`幅員不明 ${km1(c.unknownWidthM)} km は安全側（狭いかもしれない前提）で評価`);
+    if (c.rangeWidthM > 0) caveats.push(`幅員が区分でしか分からない区間 ${km1(c.rangeWidthM)} km は区分の下限（安全側）で評価`);
     if (c.conflictCount) caveats.push(`出典の食い違い ${c.conflictCount} か所（狭い方の値で評価）`);
     if (c.visibilityUnknown) caveats.push(`曲がる交差点の見通し ${c.visibilityUnknown} か所は不明`);
     if (c.unknownAttrs.length) caveats.push(`${c.unknownAttrs.join('・')}のデータがない区間あり（負荷 0 として計算）`);

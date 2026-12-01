@@ -53,6 +53,7 @@ export function validateArea(area) {
     linkIds.add(l.id);
     if (!nodeIds.has(l.from)) err(`${w}: from ${l.from} がノードにない`);
     if (!nodeIds.has(l.to)) err(`${w}: to ${l.to} がノードにない`);
+    if (l.widthRange && !(Number.isFinite(l.widthRange.minM) && Number.isFinite(l.widthRange.maxM) && l.widthRange.minM <= l.widthRange.maxM)) err(`${w}: widthRange は minM ≦ maxM の数値`);
     if (l.from === l.to) err(`${w}: from と to が同じ`);
     if (!l.name) warn(`${w}: 道路名がない（案内文に使う）`);
     if (!ROAD_CLASSES.includes(l.roadClass)) err(`${w}: roadClass = ${JSON.stringify(l.roadClass)} は ${ROAD_CLASSES.join(' / ')} のどれでもない`);

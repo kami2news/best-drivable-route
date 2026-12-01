@@ -10,7 +10,7 @@ import { validateReport, aggregateReports, REPORT_KINDS } from '../engine/report
 const SCHEMA = fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 const nowIso = () => new Date().toISOString();
 /** 表の形の版（schema.sql を変えたら上げる） */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** DB を開き、表がなければ作る。path に ':memory:' を渡すとメモリ上に作る */
 export function openDb(path) {

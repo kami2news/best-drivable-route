@@ -54,6 +54,14 @@ export function resolveWidthByClass(link, clsId, params = PARAMS) {
   const values = Number.isFinite(link.effectiveWidthM)
     ? [link.effectiveWidthM]
     : (link.widths || []).map((w) => w.valueM).filter((v) => Number.isFinite(v));
+  // 幅員が区分（範囲）でしか分からない道（国土地理院の道路中心線の幅員区分など）:
+  // 快適性は範囲の下限（安全側）、除外の判定は上限（断定しない）。食い違いと同じ考え方（v0.9 §46）
+  if (values.length === 0 && link.widthRange && Number.isFinite(link.widthRange.minM) && Number.isFinite(link.widthRange.maxM)) {
+    const { minM, maxM } = link.widthRange;
+    return { cls: clsId, status: 'range', level: narrowLevelOf(minM, link.oneway, jv, params), passLevel: narrowLevelOf(maxM, link.oneway, jv, params),
+      widthM: minM, maxM, hardBlocked: maxM < cls.judgeWidthM + params.hard.minClearanceM,
+      note: `幅員区分 ${link.widthRange.label ?? `${minM}〜${maxM} m`}（安全側に ${minM} m で評価）` };
+  }
   if (values.length === 0) {
     const level = params.unknownWidthLevel[link.roadClass] ?? 4; // 種別も不明なら細街路と同じ扱い
     return { cls: clsId, status: 'unknown', level, passLevel: null, widthM: null, maxM: null, hardBlocked: false,

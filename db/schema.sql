@@ -133,7 +133,7 @@ CREATE TABLE IF NOT EXISTS link_class_levels (
   link_id        TEXT NOT NULL,
   params_version TEXT NOT NULL,
   class_id       TEXT NOT NULL,
-  status         TEXT NOT NULL CHECK (status IN ('measured', 'conflict', 'unknown')),
+  status         TEXT NOT NULL CHECK (status IN ('measured', 'conflict', 'range', 'unknown')),
   level          INTEGER NOT NULL CHECK (level BETWEEN 0 AND 5),  -- 快適性の評価に使うレベル（安全側）
   pass_level     INTEGER CHECK (pass_level BETWEEN 0 AND 5),      -- 除外の判定に使うレベル（不明なら NULL）
   width_m        REAL,                                            -- 評価に使った幅（最小）

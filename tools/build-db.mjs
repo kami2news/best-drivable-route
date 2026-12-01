@@ -3,13 +3,19 @@
 import { openDb, saveParamsAndClasses, saveVehicleModels, saveArea, computeClassLevels, readThresholds } from '../db/store.mjs';
 import { VEHICLE_SPECS, VEHICLES_CHECKED } from '../data/vehicles.js';
 import { SAMPLE_AREA } from '../data/sample-area.js';
+import fs from 'node:fs';
+import { parseRdcl, rdclToArea, largestComponent, parseEdgeWidths } from '../prep/gsi-rdcl.js';
 
 const path = process.argv[2] || new URL('../data/navi.sqlite', import.meta.url).pathname;
 const db = openDb(path);
 saveParamsAndClasses(db);
 saveVehicleModels(db, VEHICLE_SPECS, VEHICLES_CHECKED);
 saveArea(db, 'sample', SAMPLE_AREA);
-const n = computeClassLevels(db, 'sample');
+const real = (f) => fs.readFileSync(new URL(`../data/real/${f}`, import.meta.url), 'utf8');
+saveArea(db, 'tsurugamine', largestComponent(rdclToArea(parseRdcl(real('tsurugamine-rdcl.txt')), {
+  name: '鶴ヶ峰駅周辺（国土地理院）', origin: [139.5438, 35.4745], date: '2015-11-16',
+  edgeWidths: parseEdgeWidths(real('tsurugamine-edge-widths.txt')), edgeDate: '2026-12-01' })));
+const n = computeClassLevels(db, 'sample') + computeClassLevels(db, 'tsurugamine');
 
 const count = (t) => db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n;
 console.log(`DB: ${path}`);

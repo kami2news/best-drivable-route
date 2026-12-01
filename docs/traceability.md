@@ -27,7 +27,7 @@
 | §21 | 目的地設定後にルート候補確認画面 | 試作済 | `app/app.js`、`tools/smoke.py` | — |
 | §22 | 対応レベル A/B/C | 未着手 | — | P1 のデータ調査で定義 |
 | §23 | 地図表示と独自 Road Graph の分離 | 一部 | エンジンは地図に依存しない | 地図表示（D4） |
-| §24・§25 | データソース・航空写真 | 第 1 回調査済み | `docs/data-survey.md`、道路縁からの幅員計算 `prep/width-from-edges.js` | 基盤地図情報の承認、実データでの幅員計算の検証（P1） |
+| §24・§25 | データソース・航空写真 | 一部 | `docs/data-survey.md`、`docs/real-data-pilot.md`。国土地理院の道路中心線と道路縁で鶴ヶ峰駅周辺を作り、実測幅 8 割（`prep/gsi-rdcl.js`） | 有効幅員の求め方（現地での答え合わせ）、規制データ |
 | §26 | 独自道路 DB の項目 | 試作済 | `docs/data-model.md`、`engine/schema.js`、`db/schema.sql`（SQLite、区分別の狭路レベルを溜める） | 座標系（P1）、道路種別・センターライン・歩道を負荷に使うか |
 | §27 | Confidence | 試作済 | 道路ごとに High／Medium／Low | 境界値は仮（§72 仮仕様） |
 | §28 | ユーザー報告 | 試作済 | `engine/reports.js`、DB の `user_reports`、到着画面の報告フォーム（端末に保存し自分の経路にだけ反映）。未確認 2 件で Confidence 低 | 送信先の API（§43・§54）、報告の分類（§31） |

@@ -164,6 +164,8 @@ function mapSvg() {
     const below = pinned.has(n.id); // 旗と重ならないよう、旗のある地点は下に書く
     labels += `<text class="node-label${major ? '' : ' node-label--minor'}" x="${n.x + 40 * k}" y="${-n.y + (below ? 90 : -40) * k}" style="font-size:${(major ? 56 : 44) * k}px;stroke-width:${14 * k}px">${esc(n.name)}</text>`;
   }
+  // 信号（実データ。OpenStreetMap）
+  if (graph.pois.length) for (const n of nodes) if (n.signal) labels += `<rect x="${n.x - 10 * k}" y="${-n.y - 10 * k}" width="${20 * k}" height="${20 * k}" rx="${4 * k}" class="signal-mark"><title>信号${n.name ? `（${esc(n.name)}）` : ''}</title></rect>`;
   // 地物（目印）。実データのエリアだけ。駅・役所・コンビニは名前も出す
   if (graph.pois.length) {
     const named = new Set(['駅', '役所', 'コンビニ', 'ガソリンスタンド']);
@@ -204,6 +206,7 @@ function legend() {
     items.push([sw('stroke="var(--danger-ink)" stroke-width="4"'), '非常に狭い（L4）']);
     items.push([sw('stroke="var(--ink)" stroke-width="4"'), '通れない（L5）']);
   }
+  if (graph.pois.length) items.push(['<svg width="14" height="14" aria-hidden="true"><rect x="2" y="2" width="10" height="10" rx="2" class="signal-mark"/></svg>', '信号']);
   items.push([sw('stroke="var(--ink-tertiary)" stroke-width="1.5" stroke-dasharray="1 3"'), '幅員データなし']);
   // 狭い画面では折りたたむ（地図が隠れないように）。開閉の状態は覚えておく
   const open = state.legendOpen ?? (typeof window !== 'undefined' && window.innerWidth >= 700);

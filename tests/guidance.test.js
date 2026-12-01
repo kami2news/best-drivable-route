@@ -49,3 +49,21 @@ test('実データ（鶴ヶ峰）: 地物を交差点に結び付け、案内に
   const steps = buildGuidance(g, r.candidates[0]);
   assert.ok(steps.some((s) => s.landmark), steps.map((s) => s.text).join(' / '));
 });
+
+test('実データ（鶴ヶ峰）: OpenStreetMap の信号と交差点名がノードに付き、案内で使われる', () => {
+  const g = new RoadGraph(TSURUGAMINE_AREA);
+  const sig = [...g.nodes.values()].filter((n) => n.signal);
+  assert.ok(sig.length >= 10, `${sig.length}`);
+  assert.ok(sig.some((n) => n.name === '鶴ケ峰'));
+  // 交差点名のある信号を通るよう、両側の施設どうしを結ぶ
+  const named = sig.filter((n) => n.name);
+  let used = false;
+  for (const a of named) for (const b of named) {
+    if (used || a.id === b.id) continue;
+    const r = planRoutes(g, [a.id, b.id], DEFAULT_VEHICLE);
+    if (!r.ok) continue;
+    const steps = buildGuidance(g, r.candidates[0]);
+    if (steps.some((s) => s.kind === 'turn' && (/信号を/.test(s.text) || named.some((n) => s.text.startsWith(`${n.name}を`))))) used = true;
+  }
+  assert.ok(used, '信号か交差点名を使った案内がない');
+});

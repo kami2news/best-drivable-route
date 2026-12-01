@@ -38,3 +38,29 @@ export function attachPois(area, pois, { origin, maxM = 60, maxDupM = 80 } = {})
   }
   return { ...area, pois: kept };
 }
+
+/**
+ * 信号と交差点名（OpenStreetMap の highway=traffic_signals）を道路網のノードに付ける。
+ * maxM 以内のいちばん近いノードに signal: true と交差点名（ノードに名前がなければ）を入れる。
+ * 横断歩道の信号は、交差点のノードの近く（crossingMaxM 以内）にあるときだけ信号として数える（区間の途中のものは今は使わない）。
+ * 信号がないノードは null のまま（データにないことは「信号がない」ことを意味しない）。
+ */
+export function attachSignals(area, text, { origin, maxM = 25, crossingMaxM = 15 } = {}) {
+  const [lon0, lat0] = origin;
+  const mLat = 111320, mLon = 111320 * Math.cos((lat0 * Math.PI) / 180);
+  const nodes = area.nodes.map((n) => ({ ...n }));
+  let matched = 0, named = 0, skipped = 0;
+  for (const line of text.split('\n')) {
+    if (!line || line.startsWith('#')) continue;
+    const [kind, name, lon, lat] = line.split('|');
+    if (kind !== '信号' && kind !== '横断歩道の信号') continue;
+    const x = (+lon / 1e5 - lon0) * mLon, y = (+lat / 1e5 - lat0) * mLat;
+    let best = null, bd = Infinity;
+    for (const n of nodes) { const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; best = n; } }
+    if (!best || bd > (kind === '信号' ? maxM : crossingMaxM)) { skipped++; continue; }
+    if (!best.signal) matched++;
+    best.signal = true;
+    if (name && !best.name) { best.name = name; named++; }
+  }
+  return { area: { ...area, nodes }, matched, named, skipped };
+}

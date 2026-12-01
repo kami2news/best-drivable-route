@@ -2,13 +2,15 @@
 // 使い方: node tools/gen-real-area.mjs
 import fs from 'node:fs';
 import { parseRdcl, rdclToArea, largestComponent, parseEdgeWidths } from '../prep/gsi-rdcl.js';
-import { parsePoi, attachPois } from '../prep/poi.js';
+import { parsePoi, attachPois, attachSignals } from '../prep/poi.js';
 const real = (f) => fs.readFileSync(new URL(`../data/real/${f}`, import.meta.url), 'utf8');
 const area0 = largestComponent(rdclToArea(parseRdcl(real('tsurugamine-rdcl.txt')), {
   name: '鶴ヶ峰駅周辺（国土地理院）', origin: [139.5438, 35.4745], date: '2015-11-16',
   edgeWidths: parseEdgeWidths(real('tsurugamine-edge-widths.txt')), edgeDate: '2026-12-01',
 }));
-const area = attachPois(area0, parsePoi(real('tsurugamine-poi.txt')), { origin: [139.5438, 35.4745] });
+const sig = attachSignals(area0, real('tsurugamine-osm-signals.txt'), { origin: [139.5438, 35.4745] });
+console.log('signals: nodes', sig.matched, 'named', sig.named, 'skipped', sig.skipped);
+const area = attachPois(sig.area, parsePoi(real('tsurugamine-poi.txt')), { origin: [139.5438, 35.4745] });
 // 画面で使わない項目を落とし、ID を短くして小さくする
 const idMap = new Map();
 for (const n of area.nodes) { n.lon = Math.round(n.lon * 1e5) / 1e5; n.lat = Math.round(n.lat * 1e5) / 1e5; }

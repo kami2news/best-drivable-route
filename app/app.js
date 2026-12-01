@@ -13,8 +13,8 @@ import { icon } from './icons.js';
 // 道路網（エリア）。サンプル市は施設名で探す。鶴ヶ峰は国土地理院の実データで、施設名がないので地図で地点を選ぶ
 const AREAS = {
   sample: { label: 'サンプル市（架空データ）', data: SAMPLE_AREA, origin: 'S', attribution: 'サンプル市（架空データ）・地図表示は試作の模式図' },
-  tsurugamine: { label: '鶴ヶ峰駅周辺（国土地理院の実データ）', data: TSURUGAMINE_AREA, origin: null,
-    attribution: '出典：国土地理院（道路中心線・道路縁から計算した幅員）。一方通行・規制は未収録で、実際の案内には使えません' },
+  tsurugamine: { label: '鶴ヶ峰駅周辺（国土地理院の実データ）', data: TSURUGAMINE_AREA, origin: null, pickOnMap: true,
+    attribution: '出典：国土地理院（道路中心線・道路縁から計算した幅員）、地物 © OpenStreetMap contributors。一方通行・規制は未収録で、実際の案内には使えません' },
 };
 let graph = new RoadGraph(SAMPLE_AREA);
 let pois = [];
@@ -28,6 +28,8 @@ const nodeName = (id) => {
   if (!id) return '';
   const n = graph.node(id);
   if (n.name) return n.name;
+  const place = pois.find((p) => p.id === id);
+  if (place) return `${place.name} 付近`;
   return state.area === 'sample' ? '名前のない交差点' : `地図で選んだ地点（北緯 ${n.lat?.toFixed(4)}、東経 ${n.lon?.toFixed(4)}）`;
 };
 
@@ -70,7 +72,10 @@ function setArea(id) {
   const a = AREAS[id];
   state.area = id;
   graph = new RoadGraph(a.data);
-  pois = [...graph.nodes.values()].filter((n) => n.poi);
+  // 施設名で探せる場所: サンプル市は施設のノード、実データは地物（いちばん近い交差点に着く）
+  pois = a.pickOnMap
+    ? graph.pois.filter((p) => p.nodeId).map((p) => ({ id: p.nodeId, name: p.name, city: `${p.kind}・交差点まで約 ${p.distM} m`, kind: p.kind }))
+    : [...graph.nodes.values()].filter((n) => n.poi);
   Object.assign(state, { origin: a.origin, dest: null, vias: [], query: '', result: null, calc: null, guide: null, pick: a.origin ? 'dest' : 'origin', showNarrow: !a.origin });
 }
 setArea('sample');
@@ -159,6 +164,14 @@ function mapSvg() {
     const below = pinned.has(n.id); // 旗と重ならないよう、旗のある地点は下に書く
     labels += `<text class="node-label${major ? '' : ' node-label--minor'}" x="${n.x + 40 * k}" y="${-n.y + (below ? 90 : -40) * k}" style="font-size:${(major ? 56 : 44) * k}px;stroke-width:${14 * k}px">${esc(n.name)}</text>`;
   }
+  // 地物（目印）。実データのエリアだけ。駅・役所・コンビニは名前も出す
+  if (graph.pois.length) {
+    const named = new Set(['駅', '役所', 'コンビニ', 'ガソリンスタンド']);
+    for (const p of graph.pois) {
+      labels += `<circle cx="${p.x}" cy="${-p.y}" r="${9 * k}" class="poi-dot${named.has(p.kind) ? ' poi-dot--major' : ''}"><title>${esc(p.name)}（${esc(p.kind)}）</title></circle>`;
+      if (named.has(p.kind)) labels += `<text class="node-label node-label--minor" x="${p.x + 14 * k}" y="${-p.y + 6 * k}" style="font-size:${30 * k}px;stroke-width:${10 * k}px">${esc(p.name)}</text>`;
+    }
+  }
   const pin = (id, text) => {
     if (!id) return '';
     const [x, y] = P(id);
@@ -166,7 +179,7 @@ function mapSvg() {
   };
   marks += pin(state.origin, '出発') + state.vias.map((vi, i) => pin(vi, state.vias.length > 1 ? `経由${i + 1}` : '経由')).join('') + pin(state.dest, '目的地');
 
-  const picking = state.screen === 'search' && !pois.length;
+  const picking = state.screen === 'search' && !!AREAS[state.area].pickOnMap;
   const label = sel ? `地図。選んだ経路は ${sel.nodeIds.length} か所の交差点を通ります。` : `地図。${AREAS[state.area].label}の道路網です。${picking ? '押した場所にいちばん近い交差点を選びます。' : ''}`;
   return `<svg class="mapsvg${picking ? ' mapsvg--pick' : ''}" viewBox="${vb.join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(label)}">${roads}${blocked}${routes}${labels}${marks}</svg>`;
 }
@@ -192,7 +205,9 @@ function legend() {
     items.push([sw('stroke="var(--ink)" stroke-width="4"'), '通れない（L5）']);
   }
   items.push([sw('stroke="var(--ink-tertiary)" stroke-width="1.5" stroke-dasharray="1 3"'), '幅員データなし']);
-  return `<div class="legend" aria-label="凡例">${items.map(([sv, t]) => `<span>${sv}${t}</span>`).join('')}</div>`;
+  // 狭い画面では折りたたむ（地図が隠れないように）。開閉の状態は覚えておく
+  const open = state.legendOpen ?? (typeof window !== 'undefined' && window.innerWidth >= 700);
+  return `<details class="legend" ${open ? 'open' : ''} data-legend><summary>凡例</summary><div class="legend__items">${items.map(([sv, t]) => `<span>${sv}${t}</span>`).join('')}</div></details>`;
 }
 
 // ------------------------------------------------------------------ 画面
@@ -235,9 +250,9 @@ function pickSection() {
 
 function screenSearch() {
   const q = state.query.trim();
-  const list = pois.filter((n) => n.id !== state.origin && (!q || n.name.includes(q)));
+  const list = pois.filter((n) => n.id !== state.origin && (!q || n.name.includes(q) || (n.kind && n.kind.includes(q))));
   const canGo = !!state.dest && !!state.origin;
-  if (!pois.length) {
+  if (AREAS[state.area].pickOnMap) {
     return {
       body: `
       <div>
@@ -245,7 +260,20 @@ function screenSearch() {
         <p class="lead">目的地を決めると、案内を始める前にルートの条件と候補を確認する画面に進みます。</p>
       </div>
       ${areaSection()}
-      ${pickSection()}`,
+      ${pickSection()}
+      <section class="section" aria-labelledby="h-to">
+        <h3 id="h-to">施設名で目的地を探す</h3>
+        <div class="f2-field">
+          <label class="f2-label" for="q">施設名</label>
+          <span class="f2-hint" id="q-hint">コンビニ・駅・役所・スーパーなど（OpenStreetMap の登録分）。いちばん近い交差点を目的地にします。</span>
+          <input id="q" class="f2-input" type="search" value="${esc(state.query)}" placeholder="例: ローソン、駅、総合庁舎" aria-describedby="q-hint" autocomplete="off" data-input="query">
+        </div>
+        ${q ? (list.length ? `<ul class="results" aria-label="検索結果">${list.slice(0, 8).map((n) => `
+          <li><button type="button" data-action="pick" data-id="${n.id}" aria-pressed="${state.dest === n.id}">
+            ${icon(state.dest === n.id ? 'check' : 'location')}
+            <span><span>${esc(n.name)}</span><span class="sub">${esc(n.city)}</span></span>
+          </button></li>`).join('')}</ul>` : '<p class="muted">該当する施設がありません。別の言葉で探すか、地図で選んでください。</p>') : ''}
+      </section>`,
       foot: `
       <span class="grow"></span>
       <button type="button" class="f2-btn f2-btn--primary" data-action="decide" ${canGo ? '' : 'aria-disabled="true" aria-describedby="decide-why"'}>${icon('flag')}目的地に決定</button>
@@ -485,7 +513,7 @@ function screenGuide() {
       </div>
       <dl class="facts">
         <div><dt>現在の道路</dt><dd>${esc(cur.roadName)}</dd></div>
-        <div><dt>市区町村</dt><dd>${esc(cur.city)}</dd></div>
+        ${cur.city ? `<div><dt>市区町村</dt><dd>${esc(cur.city)}</dd></div>` : ''}
         <div><dt>残りの距離</dt><dd>${km(remainM)} km</dd></div>
         <div><dt>到着予定</dt><dd>${clock(arrive)}</dd></div>
       </dl>
@@ -655,7 +683,7 @@ document.addEventListener('click', (e) => {
     render();
   }
   else if (a === 'clear-reports') { state.reports = []; saveReports([]); state.announce = 'この端末の報告をすべて消しました。'; render(); }
-  else if (a === 'new') { state.dest = null; state.vias = []; state.query = ''; if (!pois.length) state.pick = 'dest'; state.result = null; state.calc = null; state.guide = null; go('search'); }
+  else if (a === 'new') { state.dest = null; state.vias = []; state.query = ''; if (AREAS[state.area].pickOnMap) state.pick = 'dest'; state.result = null; state.calc = null; state.guide = null; go('search'); }
 });
 
 document.addEventListener('input', (e) => {
@@ -668,6 +696,8 @@ document.addEventListener('input', (e) => {
     if (el) { el.textContent = `${n} / ${REPORT_RULES.commentMaxChars}`; el.classList.toggle('f2-hint--error', n > REPORT_RULES.commentMaxChars); }
   }
 });
+document.addEventListener('toggle', (e) => { if (e.target.matches?.('[data-legend]')) state.legendOpen = e.target.open; }, true);
+
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.dataset.input === 'area') { setArea(t.value); state.announce = `${AREAS[t.value].label}に切り替えました。`; render(); return; }

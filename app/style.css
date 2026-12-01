@@ -33,12 +33,14 @@ h1, h2, h3 { font-feature-settings: "palt" 1; }
 .map svg.mapsvg { display: block; width: 100%; height: 100%; }
 .map .legend {
   position: absolute; left: var(--space-sm); bottom: var(--space-sm);
-  display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md);
   max-width: calc(100% - 16px);
   padding: var(--space-xs) var(--space-sm);
   background: var(--surface); border: 1px solid var(--stroke-subtle); border-radius: var(--radius-md);
   box-shadow: var(--shadow-2); font: 400 12px/16px var(--font-sans); color: var(--ink-secondary);
 }
+.map .legend summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+.map .legend[open] summary { margin-bottom: var(--space-xs); }
+.legend__items { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); }
 .legend span { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .legend svg { flex: none; }
 .map .attribution {
@@ -175,3 +177,5 @@ details.blocked-list .kind { color: var(--ink-tertiary); font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 .mapsvg--pick { cursor: crosshair; }
+.poi-dot { fill: var(--surface); stroke: var(--ink-tertiary); stroke-width: 3; }
+.poi-dot--major { fill: var(--brand); stroke: var(--surface); }

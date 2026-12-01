@@ -292,9 +292,21 @@ function addReasons(cands, params) {
 }
 
 /** 走行中の案内の手順を作る（要件 4.3 の基本フロー） */
+/** 目印の優先度（prep/poi.js と同じ。エンジンは地物の出典に依存しないよう、ここにも持つ） */
+export const LANDMARK_PRIORITY = {
+  駅: 1, 役所: 2, コンビニ: 3, ガソリンスタンド: 3, 警察: 4, 消防署: 4, 郵便局: 4, 銀行: 5, スーパー: 5, 商業施設: 5,
+  ファストフード: 6, ホームセンター: 6, 病院: 6, ドラッグストア: 7, 車の販売店: 7, 薬局: 8, 飲食店: 9,
+};
+
+/**
+ * 案内の手順。曲がる場所は「距離」だけでなく、分かりやすい目印で伝える（v0.9 §18、docs/competitor-review.md）:
+ *   1. 交差点名があれば交差点名
+ *   2. 信号のある交差点なら「◯つ目の信号」（前の案内から数える）
+ *   3. 近く（40 m 以内）に地物があれば「◯◯のある交差点」
+ */
 export function buildGuidance(graph, route) {
   const steps = [];
-  let sinceM = 0;
+  let sinceM = 0, signals = 0;
   const first = route.arcs[0];
   steps.push({ kind: 'start', text: `${first.link.name}を進みます`, roadName: first.link.name, nodeId: first.from, city: graph.node(first.from).city, distanceM: 0 });
   route.arcs.forEach((arc, i) => {
@@ -304,16 +316,22 @@ export function buildGuidance(graph, route) {
       const isVia = route.stops.slice(1, -1).includes(m.nodeId);
       if (m.turn.maneuver !== 'straight' || nameChanged || isVia) {
         const node = graph.node(m.nodeId);
-        const where = node.name ? `${node.name}を` : '';
         const act = MANEUVER_LABEL[m.turn.maneuver];
+        const landmark = graph.landmarkNear?.(m.nodeId, LANDMARK_PRIORITY) ?? null;
+        const signalOrdinal = node.signal ? signals + 1 : null;
+        let where = '';
+        if (node.name) where = `${node.name}を`;
+        else if (signalOrdinal && signalOrdinal <= 3) where = `${signalOrdinal === 1 ? '次の' : `${signalOrdinal} つ目の`}信号を`;
+        else if (landmark) where = `${landmark.name}のある交差点を`;
+        const hint = landmark && !where.startsWith(landmark.name) ? `（目印：${landmark.name}）` : '';
         steps.push({
           kind: isVia ? 'via' : 'turn', maneuver: m.turn.maneuver, nodeId: m.nodeId,
-          text: `${where}${act}、${arc.link.name}へ${isVia ? '（経由地）' : ''}`,
+          text: `${where}${act}${hint}、${arc.link.name}へ${isVia ? '（経由地）' : ''}`,
           roadName: arc.link.name, city: node.city, distanceM: sinceM,
-          signal: !!node.signal,
+          signal: !!node.signal, signalOrdinal, landmark,
         });
-        sinceM = 0;
-      }
+        sinceM = 0; signals = 0;
+      } else if (graph.node(m.nodeId).signal) signals++;
     }
     sinceM += arc.link.lengthM;
   });

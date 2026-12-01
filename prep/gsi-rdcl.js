@@ -17,7 +17,7 @@ const RANK = {
   4: { label: '13m-19.5m未満', min: 13.0, max: 19.5 },
   5: { label: '19.5m以上', min: 19.5, max: 19.5 },
 };
-const CATEGORY = { n: '国道', p: '都道府県道', m: '市区町村道等', e: '高速自動車国道等' };
+const CATEGORY = { n: '国道', p: '県道', m: '市道', e: '高速道路' };
 
 /** 道路種別（v0.9 §8 の 8 種）と仮の速度（km/h） */
 function classify(cat, rank) {
@@ -107,7 +107,7 @@ export function rdclToArea(segments, { name, origin, date, source = '国土地�
     const { roadClass, speedKmh } = classify(s.cat, s.rank);
     links.push({
       id: `${s.rid}#${links.length}`, from, to,
-      name: `${CATEGORY[s.cat] || '道路'}（${r?.label ?? '幅員不明'}）`,
+      name: CATEGORY[s.cat] || '道路', // 道路名のデータはないので種別だけ（幅は widthRange・widths に持つ）
       roadClass, residential: roadClass === 'residential', lengthM: Math.round(lengthM * 10) / 10, speedKmh,
       // 道路縁から測れた区間は実測扱い（道路の全幅。歩道を含むことがある）、測れなかった区間は幅員区分だけ
       widths: ew ? [{ valueM: ew.p20, source: edgeSource, date: edgeDate, medianM: ew.median, coverage: ew.coverage }] : [],

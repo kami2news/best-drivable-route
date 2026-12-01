@@ -85,6 +85,8 @@ with sync_playwright() as p:
         pg.click('[data-action=back]')
         pg.select_option('#area', 'tsurugamine')
         assert pg.inner_text('.screen-title') == '出発地と目的地を選ぶ'
+        pg.fill('#q', 'ローソン')
+        assert 'ローソン' in pg.inner_text('.results')
         box = pg.locator('svg.mapsvg').bounding_box()
         pg.mouse.click(box['x'] + box['width'] * 0.45, box['y'] + box['height'] * 0.6)
         pg.mouse.click(box['x'] + box['width'] * 0.5, box['y'] + box['height'] * 0.3)
@@ -93,6 +95,9 @@ with sync_playwright() as p:
         assert pg.inner_text('.screen-title') == 'ルートの条件と候補'
         assert pg.locator('.cand').count() >= 1
         pg.screenshot(path=str(out / f'{name}-9-real.png'), full_page=True)
+        pg.click('[data-action=start]')
+        for _ in range(3): pg.click('[data-action=next]')
+        pg.screenshot(path=str(out / f'{name}-10-real-guide.png'), full_page=True)
         pg.evaluate("localStorage.clear()")
         pg.close()
     b.close()

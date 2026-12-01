@@ -12,8 +12,10 @@
 /** @typedef {{id:string,name?:string,x:number,y:number,city?:string,signal?:boolean,visibility?:'good'|'poor'|null}} RoadNode */
 
 export class RoadGraph {
-  constructor({ nodes, links, meta = {} }) {
+  constructor({ nodes, links, meta = {}, pois = [] }) {
     this.meta = meta;
+    /** 地物（コンビニ・駅など）。案内の目印に使う: {id, kind, name, x, y, nodeId} */
+    this.pois = pois;
     this.nodes = new Map(nodes.map((n) => [n.id, n]));
     this.links = new Map(links.map((l) => [l.id, l]));
     /** @type {Map<string, Arc[]>} ノードから出る有向の弧 */
@@ -50,6 +52,22 @@ export class RoadGraph {
       for (const l of this.links.values()) for (const n of [l.from, l.to]) this._legs.set(n, (this._legs.get(n) || 0) + 1);
     }
     return this._legs.get(nodeId) || 0;
+  }
+
+  /**
+   * 交差点の目印になる地物を返す（交差点から maxM 以内。優先度の高い種類、近いものの順）。なければ null
+   * @param {Record<string, number>} priority 種類ごとの優先度（小さいほど優先）
+   */
+  landmarkNear(nodeId, priority, maxM = 40) {
+    const n = this.node(nodeId);
+    let best = null, key = Infinity;
+    for (const p of this.pois) {
+      const d = Math.hypot(p.x - n.x, p.y - n.y);
+      if (d > maxM) continue;
+      const k = (priority[p.kind] ?? 10) * 1000 + d;
+      if (k < key) { key = k; best = { ...p, distM: Math.round(d) }; }
+    }
+    return best;
   }
 
   _addArc(link, from, to, dir) {

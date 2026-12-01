@@ -2,7 +2,7 @@
 // 要件 2-1: 目的地を決めても自動では案内を始めず、必ず条件と候補の画面を挟む。
 // 要件 2-2: 条件を変えたら再計算するまで案内を始められない。
 import {
-  RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS, VEHICLE_LIMITS, VEHICLE_CLASSES, classOfWidth, validateVehicle, describeVehicle,
+  RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS, VEHICLE_LIMITS, VEHICLE_CLASSES, classOfWidth, lengthClassOf, validateVehicle, describeVehicle,
   planRoutes, buildGuidance, PARAMS_STATUS, PARAMS,
 } from '../engine/index.js';
 import { SAMPLE_AREA } from '../data/sample-area.js';
@@ -208,7 +208,7 @@ function vehicleSection() {
           <dt>全高</dt><dd>${state.vehicle.heightM} m</dd>
           <dt>最小回転半径</dt><dd>${state.vehicle.minTurnRadiusM} m</dd>
         </dl>
-        <p class="small" style="margin:0">判定区分: <strong>${esc(classOfWidth(state.vehicle.widthM).label)}</strong>（狭い道は全幅 ${classOfWidth(state.vehicle.widthM).judgeWidthM.toFixed(2)} m の車として判定）</p>
+        <p class="small" style="margin:0">判定区分: <strong>${esc(classOfWidth(state.vehicle.widthM).label)}</strong>・<strong>${esc(lengthClassOf(state.vehicle.lengthM).label)}</strong>（狭い道は全幅 ${classOfWidth(state.vehicle.widthM).judgeWidthM.toFixed(2)} m の車として判定${lengthClassOf(state.vehicle.lengthM).id === 'long' ? '。長尺のため狭い交差点の曲がりを重く見ます' : ''}）</p>
         ${state.vehicle.id === DEFAULT_VEHICLE.id ? '<p class="small muted" style="margin:0">標準の寸法で判定しています。車種を選ぶと、狭い道の判定がお使いの車に合います。</p>' : ''}
         <div class="row"><button type="button" class="f2-btn f2-btn--outline" data-action="edit-vehicle">${icon('edit')}車両を編集</button></div>
       </section>`;

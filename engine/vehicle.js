@@ -15,29 +15,46 @@ export const DEFAULT_VEHICLE = Object.freeze({
 });
 
 /**
- * 車格の 4 区分（DEC-010）。狭路の判定は実際の車幅ではなく、区分の「判定幅」で行う。
+ * 車幅の 5 区分（DEC-010、DEC-011 で大型を 2 つに分割）。狭路の判定は実際の車幅ではなく、区分の「判定幅」で行う。
  * 判定幅＝区分の上限幅（安全側）。軽と小型の上限は道路運送車両法の規格、
- * 普通は 1.80 m で区切り、大型は入力の上限 2.00 m。
+ * 普通は 1.80 m、大型は 1.90 m で区切り、特大は入力の上限 2.00 m。
  * 区分ごとに閾値が 1 組に決まるので、道路ごとの狭路レベルを区分別に DB へ前計算して溜められる。
  */
 export const VEHICLE_CLASSES = Object.freeze({
   kei: Object.freeze({ id: 'kei', label: '軽自動車', judgeWidthM: 1.48 }),
   compact: Object.freeze({ id: 'compact', label: '小型（5ナンバー）', judgeWidthM: 1.70 }),
   mid: Object.freeze({ id: 'mid', label: '普通（全幅 1.80 m まで）', judgeWidthM: 1.80 }),
-  large: Object.freeze({ id: 'large', label: '大型（全幅 1.80 m 超）', judgeWidthM: 2.00 }),
+  large: Object.freeze({ id: 'large', label: '大型（全幅 1.90 m まで）', judgeWidthM: 1.90 }),
+  xlarge: Object.freeze({ id: 'xlarge', label: '特大（全幅 1.90 m 超）', judgeWidthM: 2.00 }),
 });
-export const CLASS_ORDER = Object.freeze(['kei', 'compact', 'mid', 'large']);
+export const CLASS_ORDER = Object.freeze(['kei', 'compact', 'mid', 'large', 'xlarge']);
+
+/**
+ * 全長の 2 区分（DEC-011）。狭い交差点での曲がりにくさに使う（係数は params.intersection.lengthClass）。
+ * 境目 4.8 m: 5 ナンバーの上限（4.7 m）とミドルサイズのミニバン（〜4.83 m）までを「標準」にする。
+ */
+export const LENGTH_CLASSES = Object.freeze({
+  standard: Object.freeze({ id: 'standard', label: '標準（全長 4.8 m まで）', maxLengthM: 4.8 }),
+  long: Object.freeze({ id: 'long', label: '長尺（全長 4.8 m 超）', maxLengthM: 5.5 }),
+});
+export const LENGTH_ORDER = Object.freeze(['standard', 'long']);
 
 /** 全幅から区分を決める（判定幅が全幅以上になる最小の区分） */
 export function classOfWidth(widthM) {
   const id = CLASS_ORDER.find((c) => widthM <= VEHICLE_CLASSES[c].judgeWidthM + 1e-9);
-  return VEHICLE_CLASSES[id ?? 'large'];
+  return VEHICLE_CLASSES[id ?? 'xlarge'];
+}
+
+/** 全長から長さの区分を決める */
+export function lengthClassOf(lengthM) {
+  const id = LENGTH_ORDER.find((c) => lengthM <= LENGTH_CLASSES[c].maxLengthM + 1e-9);
+  return LENGTH_CLASSES[id ?? 'long'];
 }
 
 /** 狭路の判定に使う車両（全幅を区分の判定幅に置き換えたもの）。規制（車幅制限など）の判定には使わない */
 export function judgeVehicle(vehicle) {
   const cls = classOfWidth(vehicle.widthM);
-  return { ...vehicle, cls: cls.id, widthM: cls.judgeWidthM };
+  return { ...vehicle, cls: cls.id, lengthCls: lengthClassOf(vehicle.lengthM).id, widthM: cls.judgeWidthM };
 }
 
 /** 入力の妥当性の範囲（普通乗用車として扱う範囲。範囲外は入力の誤りとみなす） */

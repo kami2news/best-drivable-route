@@ -16,10 +16,13 @@ function build() {
 }
 const count = (db, t) => db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n;
 
-test('DB: 4 区分 × 5 レベルの閾値が入り、エンジンの計算と一致する', () => {
+test('DB: 5 区分 × 5 レベルの閾値と長さ区分の補正が入り、エンジンの計算と一致する', () => {
   const db = build();
   const rows = readThresholds(db);
-  assert.equal(rows.length, 20);
+  assert.equal(rows.length, 25);
+  const lr = db.prepare('SELECT * FROM length_rules WHERE params_version = ? ORDER BY length_class_id DESC').all(PARAMS.version);
+  assert.deepEqual(lr.map((r) => [r.length_class_id, r.turn_factor, r.narrow_turn_from_level]), [['standard', 1, 3], ['long', 1.3, 2]]);
+  assert.equal(db.prepare("SELECT length_class_id FROM vehicle_models WHERE model_id = 'toyota-hiace-superlong'").get().length_class_id, 'long');
   for (const c of classThresholds()) for (const t of c.levels) {
     const r = rows.find((x) => x.class_id === c.cls && x.level === t.level);
     assert.equal(r.twoway_lt_m, t.twoWayM); assert.equal(r.oneway_lt_m, t.onewayM);

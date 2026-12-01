@@ -4,9 +4,9 @@
 //
 // 単位の約束: 運転負荷は「点」。おすすめ候補では 1 点 = 30 秒の遠回りに相当する（Time Benefit から決まる）。
 
-export const PARAMS_STATUS = '提案値 v2（未承認）';
+export const PARAMS_STATUS = '提案値 v3（未承認）';
 /** 係数の版。DB に保存する区分別の狭路レベルは、この版と組にして持つ */
-export const PARAMS_VERSION = 'v2';
+export const PARAMS_VERSION = 'v3';
 
 export const PARAMS = Object.freeze({
   version: PARAMS_VERSION,
@@ -60,6 +60,12 @@ export const PARAMS = Object.freeze({
       'very-sharp': 3.5, // 135° を超える右左折
     },
     narrowTurnFromLevel: 3,
+    // 全長の区分ごとの補正（v3 で追加、DEC-011）。長尺は狭い交差点で内輪差・オーバーハングが大きいので、
+    // 「狭い道での曲がり」と「鋭角の右左折」を重くし、L2（やや狭い）の道から狭い曲がりとして扱う。
+    lengthClass: {
+      standard: { turnFactor: 1.0, narrowTurnFromLevel: 3 },
+      long: { turnFactor: 1.3, narrowTurnFromLevel: 2 },
+    },
     visibility: { good: 0, normal: 0, poor: 0.5, 'very-poor': 1.0 },
     capPerNode: 5.0,
   },

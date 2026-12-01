@@ -1,7 +1,9 @@
--- ナビ開発 道路・車両データベース（DEC-010）
+-- ナビ開発 道路・車両データベース（DEC-010、DEC-011）
+-- 表の形を変えたら db/store.mjs の SCHEMA_VERSION を上げる（古い DB は作り直しを促す）
 -- 試作は SQLite（Node 22 の node:sqlite）。本番の DB（PostGIS など）は P1 で決めるが、表の形はこのまま移せるようにする。
 -- 方針:
---   * 車は 4 区分（軽・小型・普通・大型）に分け、狭路の判定は区分の「判定幅」で行う。
+--   * 車は全幅で 5 区分（軽・小型・普通・大型・特大）に分け、狭路の判定は区分の「判定幅」で行う。
+--   * 全長で 2 区分（標準・長尺）に分け、狭い交差点での曲がりにくさを区分ごとの補正で決める。
 --   * 区分ごとの閾値と、道路リンクごとの区分別の狭路レベルを、係数の版（params_version）と組にして溜める。
 --     係数を変えたら新しい版で計算し直して足す。古い版は消さない（比較・説明のため）。
 --   * 幅員は出典ごとの観測として溜める（1 つにまとめない、data-model.md）。
@@ -17,9 +19,9 @@ CREATE TABLE IF NOT EXISTS params_versions (
   created_at     TEXT NOT NULL
 );
 
--- ---- 車格の 4 区分 ----
+-- ---- 車幅の 5 区分 ----
 CREATE TABLE IF NOT EXISTS vehicle_classes (
-  class_id   TEXT PRIMARY KEY CHECK (class_id IN ('kei', 'compact', 'mid', 'large')),
+  class_id   TEXT PRIMARY KEY CHECK (class_id IN ('kei', 'compact', 'mid', 'large', 'xlarge')),
   label      TEXT NOT NULL,
   sort_order INTEGER NOT NULL UNIQUE
 );
@@ -44,6 +46,23 @@ CREATE TABLE IF NOT EXISTS class_thresholds (
   FOREIGN KEY (params_version, class_id) REFERENCES class_rules(params_version, class_id)
 );
 
+-- ---- 全長の 2 区分 ----
+CREATE TABLE IF NOT EXISTS length_classes (
+  length_class_id TEXT PRIMARY KEY CHECK (length_class_id IN ('standard', 'long')),
+  label           TEXT NOT NULL,
+  max_length_m    REAL NOT NULL,
+  sort_order      INTEGER NOT NULL UNIQUE
+);
+
+-- 長さの区分ごとの、狭い交差点での補正（版ごと）
+CREATE TABLE IF NOT EXISTS length_rules (
+  params_version          TEXT NOT NULL REFERENCES params_versions(params_version),
+  length_class_id         TEXT NOT NULL REFERENCES length_classes(length_class_id),
+  turn_factor             REAL NOT NULL,    -- 狭い道での曲がり・鋭角の右左折の負荷に掛ける倍率
+  narrow_turn_from_level  INTEGER NOT NULL, -- どちらかの道がこのレベル以上なら「狭い道での曲がり」
+  PRIMARY KEY (params_version, length_class_id)
+);
+
 -- ---- 車種（メーカー諸元。グレード違いの最大値） ----
 CREATE TABLE IF NOT EXISTS vehicle_models (
   model_id          TEXT PRIMARY KEY,
@@ -51,6 +70,8 @@ CREATE TABLE IF NOT EXISTS vehicle_models (
   model             TEXT NOT NULL,
   variant           TEXT,
   class_id          TEXT NOT NULL REFERENCES vehicle_classes(class_id),
+  length_class_id   TEXT NOT NULL REFERENCES length_classes(length_class_id),
+  note              TEXT,
   length_mm         INTEGER NOT NULL,
   width_mm          INTEGER NOT NULL,
   height_mm         INTEGER NOT NULL,

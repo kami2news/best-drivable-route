@@ -1287,9 +1287,9 @@ details.blocked-list .kind { color: var(--ink-tertiary); font-size: 12px; }
 //
 // 単位の約束: 運転負荷は「点」。おすすめ候補では 1 点 = 30 秒の遠回りに相当する（Time Benefit から決まる）。
 
-const PARAMS_STATUS = '提案値 v2（未承認）';
+const PARAMS_STATUS = '提案値 v3（未承認）';
 /** 係数の版。DB に保存する区分別の狭路レベルは、この版と組にして持つ */
-const PARAMS_VERSION = 'v2';
+const PARAMS_VERSION = 'v3';
 
 const PARAMS = Object.freeze({
   version: PARAMS_VERSION,
@@ -1343,6 +1343,12 @@ const PARAMS = Object.freeze({
       'very-sharp': 3.5, // 135° を超える右左折
     },
     narrowTurnFromLevel: 3,
+    // 全長の区分ごとの補正（v3 で追加、DEC-011）。長尺は狭い交差点で内輪差・オーバーハングが大きいので、
+    // 「狭い道での曲がり」と「鋭角の右左折」を重くし、L2（やや狭い）の道から狭い曲がりとして扱う。
+    lengthClass: {
+      standard: { turnFactor: 1.0, narrowTurnFromLevel: 3 },
+      long: { turnFactor: 1.3, narrowTurnFromLevel: 2 },
+    },
     visibility: { good: 0, normal: 0, poor: 0.5, 'very-poor': 1.0 },
     capPerNode: 5.0,
   },
@@ -1401,29 +1407,46 @@ const DEFAULT_VEHICLE = Object.freeze({
 });
 
 /**
- * 車格の 4 区分（DEC-010）。狭路の判定は実際の車幅ではなく、区分の「判定幅」で行う。
+ * 車幅の 5 区分（DEC-010、DEC-011 で大型を 2 つに分割）。狭路の判定は実際の車幅ではなく、区分の「判定幅」で行う。
  * 判定幅＝区分の上限幅（安全側）。軽と小型の上限は道路運送車両法の規格、
- * 普通は 1.80 m で区切り、大型は入力の上限 2.00 m。
+ * 普通は 1.80 m、大型は 1.90 m で区切り、特大は入力の上限 2.00 m。
  * 区分ごとに閾値が 1 組に決まるので、道路ごとの狭路レベルを区分別に DB へ前計算して溜められる。
  */
 const VEHICLE_CLASSES = Object.freeze({
   kei: Object.freeze({ id: 'kei', label: '軽自動車', judgeWidthM: 1.48 }),
   compact: Object.freeze({ id: 'compact', label: '小型（5ナンバー）', judgeWidthM: 1.70 }),
   mid: Object.freeze({ id: 'mid', label: '普通（全幅 1.80 m まで）', judgeWidthM: 1.80 }),
-  large: Object.freeze({ id: 'large', label: '大型（全幅 1.80 m 超）', judgeWidthM: 2.00 }),
+  large: Object.freeze({ id: 'large', label: '大型（全幅 1.90 m まで）', judgeWidthM: 1.90 }),
+  xlarge: Object.freeze({ id: 'xlarge', label: '特大（全幅 1.90 m 超）', judgeWidthM: 2.00 }),
 });
-const CLASS_ORDER = Object.freeze(['kei', 'compact', 'mid', 'large']);
+const CLASS_ORDER = Object.freeze(['kei', 'compact', 'mid', 'large', 'xlarge']);
+
+/**
+ * 全長の 2 区分（DEC-011）。狭い交差点での曲がりにくさに使う（係数は params.intersection.lengthClass）。
+ * 境目 4.8 m: 5 ナンバーの上限（4.7 m）とミドルサイズのミニバン（〜4.83 m）までを「標準」にする。
+ */
+const LENGTH_CLASSES = Object.freeze({
+  standard: Object.freeze({ id: 'standard', label: '標準（全長 4.8 m まで）', maxLengthM: 4.8 }),
+  long: Object.freeze({ id: 'long', label: '長尺（全長 4.8 m 超）', maxLengthM: 5.5 }),
+});
+const LENGTH_ORDER = Object.freeze(['standard', 'long']);
 
 /** 全幅から区分を決める（判定幅が全幅以上になる最小の区分） */
 function classOfWidth(widthM) {
   const id = CLASS_ORDER.find((c) => widthM <= VEHICLE_CLASSES[c].judgeWidthM + 1e-9);
-  return VEHICLE_CLASSES[id ?? 'large'];
+  return VEHICLE_CLASSES[id ?? 'xlarge'];
+}
+
+/** 全長から長さの区分を決める */
+function lengthClassOf(lengthM) {
+  const id = LENGTH_ORDER.find((c) => lengthM <= LENGTH_CLASSES[c].maxLengthM + 1e-9);
+  return LENGTH_CLASSES[id ?? 'long'];
 }
 
 /** 狭路の判定に使う車両（全幅を区分の判定幅に置き換えたもの）。規制（車幅制限など）の判定には使わない */
 function judgeVehicle(vehicle) {
   const cls = classOfWidth(vehicle.widthM);
-  return { ...vehicle, cls: cls.id, widthM: cls.judgeWidthM };
+  return { ...vehicle, cls: cls.id, lengthCls: lengthClassOf(vehicle.lengthM).id, widthM: cls.judgeWidthM };
 }
 
 /** 入力の妥当性の範囲（普通乗用車として扱う範囲。範囲外は入力の誤りとみなす） */
@@ -1632,6 +1655,19 @@ function resolveWidth(link, vehicle, params = PARAMS) {
   return resolveWidthByClass(link, clsId, params);
 }
 
+/** 全長の区分の補正（係数に lengthClass がなければ補正なし） */
+function lengthRule(vehicle, params = PARAMS) {
+  const id = lengthClassOf(vehicle.lengthM).id;
+  const r = params.intersection.lengthClass?.[id];
+  return { lengthCls: id, turnFactor: r?.turnFactor ?? 1, narrowTurnFromLevel: r?.narrowTurnFromLevel ?? params.intersection.narrowTurnFromLevel };
+}
+
+/** 長さの区分ごとの補正（DB の length_rules に入れる表） */
+function lengthRules(params = PARAMS) {
+  return LENGTH_ORDER.map((id) => ({ lengthCls: id, label: LENGTH_CLASSES[id].label, maxLengthM: LENGTH_CLASSES[id].maxLengthM,
+    ...lengthRule({ lengthM: LENGTH_CLASSES[id].maxLengthM }, params) }));
+}
+
 /** 区分ごとの閾値（DB の class_thresholds に入れる表） */
 function classThresholds(params = PARAMS) {
   return CLASS_ORDER.map((id) => {
@@ -1724,7 +1760,7 @@ function turnRank(graph, inArc, outArc, turn, vehicle, params = PARAMS) {
   if (absAngle > 135) return 'very-sharp';
   const lvIn = resolveWidth(inArc.link, vehicle, params).level;
   const lvOut = resolveWidth(outArc.link, vehicle, params).level;
-  if (!turn.maneuver.startsWith('slight') && Math.max(lvIn, lvOut) >= params.intersection.narrowTurnFromLevel) return 'narrow-turn';
+  if (!turn.maneuver.startsWith('slight') && Math.max(lvIn, lvOut) >= lengthRule(vehicle, params).narrowTurnFromLevel) return 'narrow-turn';
   if (turn.maneuver.endsWith('right')) return node.signal ? 'signal-right' : 'unsignal-right';
   return 'easy-left';
 }
@@ -1736,6 +1772,7 @@ function intersectionLoad(graph, inArc, outArc, turn, vehicle, params = PARAMS) 
   const rank = turnRank(graph, inArc, outArc, turn, vehicle, params);
   let pts = p.rank[rank];
   if (rank === 'narrow-turn') pts *= vehicle.minTurnRadiusM / 5.0;
+  if (rank === 'narrow-turn' || rank === 'very-sharp') pts *= lengthRule(vehicle, params).turnFactor;
   if (turn.maneuver.startsWith('slight') && rank !== 'narrow-turn') pts *= 0.5;
   const items = pts ? [[rank, pts]] : [];
   const vis = p.visibility[node.visibility] ?? 0;
@@ -2140,7 +2177,7 @@ const VEHICLES_CHECKED = '2026-12-01';
 
 
 /**
- * @typedef {{id:string, maker:string, model:string, variant?:string, cls:'kei'|'compact'|'mid'|'large',
+ * @typedef {{id:string, maker:string, model:string, variant?:string, cls:'kei'|'compact'|'mid'|'large'|'xlarge', note?:string,
  *   lengthMm:number, widthMm:number, heightMm:number, minTurnRadiusM:number, source:string}} VehicleSpec
  */
 
@@ -2171,6 +2208,8 @@ const VEHICLE_SPECS = Object.freeze([
     source: 'https://toyota.jp/pages/contents/carlineup/archive/aqua/2021-07/pdf/aqua_main_s_202107.pdf' },
   { id: 'toyota-sienta', maker: 'トヨタ', model: 'シエンタ', cls: 'compact', lengthMm: 4260, widthMm: 1695, heightMm: 1715, minTurnRadiusM: 5.0,
     source: 'https://toyota.jp/sienta/' },
+  { id: 'toyota-hiace-std', maker: 'トヨタ', model: 'ハイエース', variant: '標準ボディ', cls: 'compact', lengthMm: 4695, widthMm: 1695, heightMm: 2240, minTurnRadiusM: 5.2,
+    source: 'https://toyota.jp/hiacevan/pdf/?type=spec', note: 'バン・ワゴンの標準ボディ（ロング）。全高はハイルーフ' },
   { id: 'honda-freed-air', maker: 'ホンダ', model: 'フリード', variant: 'AIR', cls: 'compact', lengthMm: 4310, widthMm: 1695, heightMm: 1780, minTurnRadiusM: 5.2,
     source: 'https://www.honda.co.jp/FREED/webcatalog/type/compare/' },
 
@@ -2190,14 +2229,22 @@ const VEHICLE_SPECS = Object.freeze([
   { id: 'toyota-prius', maker: 'トヨタ', model: 'プリウス', cls: 'mid', lengthMm: 4600, widthMm: 1780, heightMm: 1420, minTurnRadiusM: 5.3,
     source: 'https://toyota.jp/prius/' },
 
-  // ---- 大型（全幅 1.80 m 超） ----
+  // ---- 大型（全幅 1.90 m まで） ----
   { id: 'toyota-alphard', maker: 'トヨタ', model: 'アルファード', cls: 'large', lengthMm: 4995, widthMm: 1850, heightMm: 1945, minTurnRadiusM: 5.9,
     source: 'https://toyota.jp/alphard/' },
   { id: 'toyota-harrier', maker: 'トヨタ', model: 'ハリアー', cls: 'large', lengthMm: 4740, widthMm: 1855, heightMm: 1660, minTurnRadiusM: 5.7,
     source: 'https://toyota.jp/harrier/' },
   { id: 'mazda-cx5', maker: 'マツダ', model: 'CX-5', variant: '3代目', cls: 'large', lengthMm: 4690, widthMm: 1860, heightMm: 1695, minTurnRadiusM: 5.6,
     source: 'https://www.mazda.co.jp/content/dam/mazda/official/mazda-co-jp/cars/cx-5/common/pdf/cx-5_specification_202605.pdf' },
-  { id: 'toyota-lc300', maker: 'トヨタ', model: 'ランドクルーザー 300', cls: 'large', lengthMm: 4985, widthMm: 1990, heightMm: 1935, minTurnRadiusM: 5.9,
+  { id: 'toyota-hiace-wide', maker: 'トヨタ', model: 'ハイエース', variant: 'ワイドボディ', cls: 'large', lengthMm: 4840, widthMm: 1880, heightMm: 2105, minTurnRadiusM: 5.4,
+    source: 'https://toyota.jp/hiacevan/pdf/?type=spec', note: 'ロング・ワイドボディ・ミドルルーフ' },
+  { id: 'toyota-hiace-superlong', maker: 'トヨタ', model: 'ハイエース', variant: 'スーパーロング', cls: 'large', lengthMm: 5380, widthMm: 1880, heightMm: 2285, minTurnRadiusM: 6.3,
+    source: 'https://toyota.jp/hiacevan/pdf/?type=spec', note: 'スーパーロング・ワイドボディ・ハイルーフ（ワゴンのグランドキャビン等）' },
+
+  // ---- 特大（全幅 1.90 m 超） ----
+  { id: 'toyota-granace', maker: 'トヨタ', model: 'グランエース', cls: 'xlarge', lengthMm: 5300, widthMm: 1970, heightMm: 1990, minTurnRadiusM: 5.6,
+    source: 'https://toyota.jp/pages/contents/carlineup/archive/granace/2024-03/pdf/granace_main_s_202403.pdf', note: '中古車カタログでは 2024 年 11 月までのモデル' },
+  { id: 'toyota-lc300', maker: 'トヨタ', model: 'ランドクルーザー 300', cls: 'xlarge', lengthMm: 4985, widthMm: 1990, heightMm: 1935, minTurnRadiusM: 5.9,
     source: 'https://toyota.jp/landcruiser300/' },
 ]);
 
@@ -2438,7 +2485,7 @@ function vehicleSection() {
           <dt>全高</dt><dd>${state.vehicle.heightM} m</dd>
           <dt>最小回転半径</dt><dd>${state.vehicle.minTurnRadiusM} m</dd>
         </dl>
-        <p class="small" style="margin:0">判定区分: <strong>${esc(classOfWidth(state.vehicle.widthM).label)}</strong>（狭い道は全幅 ${classOfWidth(state.vehicle.widthM).judgeWidthM.toFixed(2)} m の車として判定）</p>
+        <p class="small" style="margin:0">判定区分: <strong>${esc(classOfWidth(state.vehicle.widthM).label)}</strong>・<strong>${esc(lengthClassOf(state.vehicle.lengthM).label)}</strong>（狭い道は全幅 ${classOfWidth(state.vehicle.widthM).judgeWidthM.toFixed(2)} m の車として判定${lengthClassOf(state.vehicle.lengthM).id === 'long' ? '。長尺のため狭い交差点の曲がりを重く見ます' : ''}）</p>
         ${state.vehicle.id === DEFAULT_VEHICLE.id ? '<p class="small muted" style="margin:0">標準の寸法で判定しています。車種を選ぶと、狭い道の判定がお使いの車に合います。</p>' : ''}
         <div class="row"><button type="button" class="f2-btn f2-btn--outline" data-action="edit-vehicle">${icon('edit')}車両を編集</button></div>
       </section>`;

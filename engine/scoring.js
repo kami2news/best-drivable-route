@@ -1,6 +1,6 @@
 // 通行可否（ハード）と快適性コスト（ソフト）を分けて評価する（v0.9 §8〜§13・§27・§46）
 import { PARAMS } from './params.js';
-import { VEHICLE_CLASSES, CLASS_ORDER, classOfWidth } from './vehicle.js';
+import { VEHICLE_CLASSES, CLASS_ORDER, LENGTH_CLASSES, LENGTH_ORDER, classOfWidth, lengthClassOf } from './vehicle.js';
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
@@ -78,6 +78,19 @@ export function resolveWidth(link, vehicle, params = PARAMS) {
   const stored = link.classLevels;
   if (stored && stored.version === params.version && stored[clsId]) return stored[clsId];
   return resolveWidthByClass(link, clsId, params);
+}
+
+/** 全長の区分の補正（係数に lengthClass がなければ補正なし） */
+export function lengthRule(vehicle, params = PARAMS) {
+  const id = lengthClassOf(vehicle.lengthM).id;
+  const r = params.intersection.lengthClass?.[id];
+  return { lengthCls: id, turnFactor: r?.turnFactor ?? 1, narrowTurnFromLevel: r?.narrowTurnFromLevel ?? params.intersection.narrowTurnFromLevel };
+}
+
+/** 長さの区分ごとの補正（DB の length_rules に入れる表） */
+export function lengthRules(params = PARAMS) {
+  return LENGTH_ORDER.map((id) => ({ lengthCls: id, label: LENGTH_CLASSES[id].label, maxLengthM: LENGTH_CLASSES[id].maxLengthM,
+    ...lengthRule({ lengthM: LENGTH_CLASSES[id].maxLengthM }, params) }));
 }
 
 /** 区分ごとの閾値（DB の class_thresholds に入れる表） */
@@ -172,7 +185,7 @@ export function turnRank(graph, inArc, outArc, turn, vehicle, params = PARAMS) {
   if (absAngle > 135) return 'very-sharp';
   const lvIn = resolveWidth(inArc.link, vehicle, params).level;
   const lvOut = resolveWidth(outArc.link, vehicle, params).level;
-  if (!turn.maneuver.startsWith('slight') && Math.max(lvIn, lvOut) >= params.intersection.narrowTurnFromLevel) return 'narrow-turn';
+  if (!turn.maneuver.startsWith('slight') && Math.max(lvIn, lvOut) >= lengthRule(vehicle, params).narrowTurnFromLevel) return 'narrow-turn';
   if (turn.maneuver.endsWith('right')) return node.signal ? 'signal-right' : 'unsignal-right';
   return 'easy-left';
 }
@@ -184,6 +197,7 @@ export function intersectionLoad(graph, inArc, outArc, turn, vehicle, params = P
   const rank = turnRank(graph, inArc, outArc, turn, vehicle, params);
   let pts = p.rank[rank];
   if (rank === 'narrow-turn') pts *= vehicle.minTurnRadiusM / 5.0;
+  if (rank === 'narrow-turn' || rank === 'very-sharp') pts *= lengthRule(vehicle, params).turnFactor;
   if (turn.maneuver.startsWith('slight') && rank !== 'narrow-turn') pts *= 0.5;
   const items = pts ? [[rank, pts]] : [];
   const vis = p.visibility[node.visibility] ?? 0;

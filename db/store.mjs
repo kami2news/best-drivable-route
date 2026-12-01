@@ -3,16 +3,25 @@
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { PARAMS, PARAMS_STATUS } from '../engine/params.js';
-import { VEHICLE_CLASSES, CLASS_ORDER } from '../engine/vehicle.js';
-import { resolveWidthByClass, classThresholds } from '../engine/scoring.js';
+import { VEHICLE_CLASSES, CLASS_ORDER, LENGTH_CLASSES, LENGTH_ORDER, lengthClassOf } from '../engine/vehicle.js';
+import { resolveWidthByClass, classThresholds, lengthRules } from '../engine/scoring.js';
 
 const SCHEMA = fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 const nowIso = () => new Date().toISOString();
+/** 表の形の版（schema.sql を変えたら上げる） */
+export const SCHEMA_VERSION = 2;
 
 /** DB を開き、表がなければ作る。path に ':memory:' を渡すとメモリ上に作る */
 export function openDb(path) {
   const db = new DatabaseSync(path);
+  const v = db.prepare('PRAGMA user_version').get().user_version;
+  const empty = db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'").get().n === 0;
+  if (!empty && v !== SCHEMA_VERSION) {
+    db.close();
+    throw new Error(`DB の表の形が古い版（${v}）です。${path} を消してから作り直してください（今の版は ${SCHEMA_VERSION}）。`);
+  }
   db.exec(SCHEMA);
+  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   return db;
 }
 
@@ -34,6 +43,12 @@ export function saveParamsAndClasses(db, params = PARAMS, status = PARAMS_STATUS
       ON CONFLICT (params_version, class_id) DO UPDATE SET judge_width_m = excluded.judge_width_m, hard_min_width_m = excluded.hard_min_width_m`);
     const th = db.prepare(`INSERT INTO class_thresholds (params_version, class_id, level, twoway_lt_m, oneway_lt_m) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (params_version, class_id, level) DO UPDATE SET twoway_lt_m = excluded.twoway_lt_m, oneway_lt_m = excluded.oneway_lt_m`);
+    const lc = db.prepare(`INSERT INTO length_classes (length_class_id, label, max_length_m, sort_order) VALUES (?, ?, ?, ?)
+      ON CONFLICT (length_class_id) DO UPDATE SET label = excluded.label, max_length_m = excluded.max_length_m, sort_order = excluded.sort_order`);
+    LENGTH_ORDER.forEach((id, i) => lc.run(id, LENGTH_CLASSES[id].label, LENGTH_CLASSES[id].maxLengthM, i + 1));
+    const lr = db.prepare(`INSERT INTO length_rules (params_version, length_class_id, turn_factor, narrow_turn_from_level) VALUES (?, ?, ?, ?)
+      ON CONFLICT (params_version, length_class_id) DO UPDATE SET turn_factor = excluded.turn_factor, narrow_turn_from_level = excluded.narrow_turn_from_level`);
+    for (const r of lengthRules(params)) lr.run(params.version, r.lengthCls, r.turnFactor, r.narrowTurnFromLevel);
     for (const c of classThresholds(params)) {
       rule.run(params.version, c.cls, c.judgeWidthM, c.hardMinWidthM);
       for (const t of c.levels) th.run(params.version, c.cls, t.level, t.twoWayM, t.onewayM);
@@ -43,13 +58,13 @@ export function saveParamsAndClasses(db, params = PARAMS, status = PARAMS_STATUS
 
 /** 車種の諸元を書く（data/vehicles.js の VEHICLE_SPECS） */
 export function saveVehicleModels(db, specs, checkedOn, at = nowIso()) {
-  const st = db.prepare(`INSERT INTO vehicle_models (model_id, maker, model, variant, class_id, length_mm, width_mm, height_mm,
-      min_turn_radius_m, source_url, checked_on, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  const st = db.prepare(`INSERT INTO vehicle_models (model_id, maker, model, variant, class_id, length_class_id, note, length_mm, width_mm, height_mm,
+      min_turn_radius_m, source_url, checked_on, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (model_id) DO UPDATE SET maker = excluded.maker, model = excluded.model, variant = excluded.variant,
-      class_id = excluded.class_id, length_mm = excluded.length_mm, width_mm = excluded.width_mm, height_mm = excluded.height_mm,
+      class_id = excluded.class_id, length_class_id = excluded.length_class_id, note = excluded.note, length_mm = excluded.length_mm, width_mm = excluded.width_mm, height_mm = excluded.height_mm,
       min_turn_radius_m = excluded.min_turn_radius_m, source_url = excluded.source_url, checked_on = excluded.checked_on,
       updated_at = excluded.updated_at`);
-  tx(db, () => { for (const s of specs) st.run(s.id, s.maker, s.model, s.variant ?? null, s.cls, s.lengthMm, s.widthMm, s.heightMm, s.minTurnRadiusM, s.source, checkedOn, at); });
+  tx(db, () => { for (const s of specs) st.run(s.id, s.maker, s.model, s.variant ?? null, s.cls, lengthClassOf(s.lengthMm / 1000).id, s.note ?? null, s.lengthMm, s.widthMm, s.heightMm, s.minTurnRadiusM, s.source, checkedOn, at); });
 }
 
 const LINK_COLUMNS = ['id', 'from', 'to', 'name', 'roadClass', 'oneway', 'lengthM', 'widths', 'classLevels'];

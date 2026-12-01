@@ -10,7 +10,7 @@ export const VEHICLES_CHECKED = '2026-12-01';
 
 
 /**
- * @typedef {{id:string, maker:string, model:string, variant?:string, cls:'kei'|'compact'|'mid'|'large',
+ * @typedef {{id:string, maker:string, model:string, variant?:string, cls:'kei'|'compact'|'mid'|'large'|'xlarge', note?:string,
  *   lengthMm:number, widthMm:number, heightMm:number, minTurnRadiusM:number, source:string}} VehicleSpec
  */
 
@@ -41,6 +41,8 @@ export const VEHICLE_SPECS = Object.freeze([
     source: 'https://toyota.jp/pages/contents/carlineup/archive/aqua/2021-07/pdf/aqua_main_s_202107.pdf' },
   { id: 'toyota-sienta', maker: 'トヨタ', model: 'シエンタ', cls: 'compact', lengthMm: 4260, widthMm: 1695, heightMm: 1715, minTurnRadiusM: 5.0,
     source: 'https://toyota.jp/sienta/' },
+  { id: 'toyota-hiace-std', maker: 'トヨタ', model: 'ハイエース', variant: '標準ボディ', cls: 'compact', lengthMm: 4695, widthMm: 1695, heightMm: 2240, minTurnRadiusM: 5.2,
+    source: 'https://toyota.jp/hiacevan/pdf/?type=spec', note: 'バン・ワゴンの標準ボディ（ロング）。全高はハイルーフ' },
   { id: 'honda-freed-air', maker: 'ホンダ', model: 'フリード', variant: 'AIR', cls: 'compact', lengthMm: 4310, widthMm: 1695, heightMm: 1780, minTurnRadiusM: 5.2,
     source: 'https://www.honda.co.jp/FREED/webcatalog/type/compare/' },
 
@@ -60,14 +62,22 @@ export const VEHICLE_SPECS = Object.freeze([
   { id: 'toyota-prius', maker: 'トヨタ', model: 'プリウス', cls: 'mid', lengthMm: 4600, widthMm: 1780, heightMm: 1420, minTurnRadiusM: 5.3,
     source: 'https://toyota.jp/prius/' },
 
-  // ---- 大型（全幅 1.80 m 超） ----
+  // ---- 大型（全幅 1.90 m まで） ----
   { id: 'toyota-alphard', maker: 'トヨタ', model: 'アルファード', cls: 'large', lengthMm: 4995, widthMm: 1850, heightMm: 1945, minTurnRadiusM: 5.9,
     source: 'https://toyota.jp/alphard/' },
   { id: 'toyota-harrier', maker: 'トヨタ', model: 'ハリアー', cls: 'large', lengthMm: 4740, widthMm: 1855, heightMm: 1660, minTurnRadiusM: 5.7,
     source: 'https://toyota.jp/harrier/' },
   { id: 'mazda-cx5', maker: 'マツダ', model: 'CX-5', variant: '3代目', cls: 'large', lengthMm: 4690, widthMm: 1860, heightMm: 1695, minTurnRadiusM: 5.6,
     source: 'https://www.mazda.co.jp/content/dam/mazda/official/mazda-co-jp/cars/cx-5/common/pdf/cx-5_specification_202605.pdf' },
-  { id: 'toyota-lc300', maker: 'トヨタ', model: 'ランドクルーザー 300', cls: 'large', lengthMm: 4985, widthMm: 1990, heightMm: 1935, minTurnRadiusM: 5.9,
+  { id: 'toyota-hiace-wide', maker: 'トヨタ', model: 'ハイエース', variant: 'ワイドボディ', cls: 'large', lengthMm: 4840, widthMm: 1880, heightMm: 2105, minTurnRadiusM: 5.4,
+    source: 'https://toyota.jp/hiacevan/pdf/?type=spec', note: 'ロング・ワイドボディ・ミドルルーフ' },
+  { id: 'toyota-hiace-superlong', maker: 'トヨタ', model: 'ハイエース', variant: 'スーパーロング', cls: 'large', lengthMm: 5380, widthMm: 1880, heightMm: 2285, minTurnRadiusM: 6.3,
+    source: 'https://toyota.jp/hiacevan/pdf/?type=spec', note: 'スーパーロング・ワイドボディ・ハイルーフ（ワゴンのグランドキャビン等）' },
+
+  // ---- 特大（全幅 1.90 m 超） ----
+  { id: 'toyota-granace', maker: 'トヨタ', model: 'グランエース', cls: 'xlarge', lengthMm: 5300, widthMm: 1970, heightMm: 1990, minTurnRadiusM: 5.6,
+    source: 'https://toyota.jp/pages/contents/carlineup/archive/granace/2024-03/pdf/granace_main_s_202403.pdf', note: '中古車カタログでは 2024 年 11 月までのモデル' },
+  { id: 'toyota-lc300', maker: 'トヨタ', model: 'ランドクルーザー 300', cls: 'xlarge', lengthMm: 4985, widthMm: 1990, heightMm: 1935, minTurnRadiusM: 5.9,
     source: 'https://toyota.jp/landcruiser300/' },
 ]);
 

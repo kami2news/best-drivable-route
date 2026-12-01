@@ -17,6 +17,29 @@ export function narrowLevelOf(widthM, oneway, vehicle, params = PARAMS) {
 }
 
 /**
+ * 車幅ごとに「この幅員未満なら狭路レベル k」となる境目を返す（対面通行と一方通行）。
+ * narrowLevelOf の逆算。車種ごとの説明・調査表に使う。
+ * @returns {{level:number, twoWayM:number, onewayM:number}[]} L5→L1 の順
+ */
+export function narrowThresholds(vehicle, params = PARAMS) {
+  const n = params.narrow, v = vehicle.widthM;
+  // cm 単位に切り上げ（表示した値以上なら確実にそのレベルを抜ける）
+  const r = (x) => Math.ceil(x * 100 - 1e-6) / 100;
+  const rows = [
+    [5, n.level5MaxSingleM, -Infinity],
+    [4, n.level4MaxSingleM, -Infinity],
+    [3, n.level3.single, n.level3.passing],
+    [2, n.level2.single, n.level2.passing],
+    [1, n.level1.single, n.level1.passing],
+  ];
+  return rows.map(([level, single, passing]) => ({
+    level,
+    onewayM: r(v + single),
+    twoWayM: r(Math.max(v + single, 2 * v + passing)),
+  }));
+}
+
+/**
  * 幅員を解決する。
  * - measured: 出典が 1 つ、または出典どうしの差が 1.0 m 以内（小さい方を使う）
  * - conflict: 出典の差が 1.0 m を超える。快適性は小さい方（安全側）、除外の判定は大きい方（断定しない）

@@ -1,9 +1,9 @@
 // 車両プロフィール（要件 4.2）
-// 単位はすべてメートル。寸法の参考値は公開諸元をもとにした仮の値で、実車の確認が必要。
+// 単位はすべてメートル。標準はフリード AIR（FF）のメーカー諸元。車種の一覧は data/vehicles.js。
 
 /** @typedef {{id:string,name:string,lengthM:number,widthM:number,heightM:number,minTurnRadiusM:number,note?:string}} VehicleProfile */
 
-/** 標準プロフィール（フリード級の普通乗用車。数値は参考値・要確認） */
+/** 標準プロフィール（5 ナンバー上限の幅。フリード AIR FF の諸元、2026-12-01 確認） */
 export const DEFAULT_VEHICLE = Object.freeze({
   id: 'standard-freed-class',
   name: '標準（フリード級）',
@@ -11,7 +11,7 @@ export const DEFAULT_VEHICLE = Object.freeze({
   widthM: 1.695,
   heightM: 1.755,
   minTurnRadiusM: 5.2,
-  note: '参考値。実際の車検証の寸法で上書きしてください。',
+  note: 'フリード AIR（FF）の諸元。車種を選ぶか、車検証の寸法で上書きしてください。',
 });
 
 /** 入力の妥当性の範囲（普通乗用車として扱う範囲。範囲外は入力の誤りとみなす） */

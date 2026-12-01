@@ -6,6 +6,7 @@ import {
   planRoutes, buildGuidance, PARAMS_STATUS, PARAMS,
 } from '../engine/index.js';
 import { SAMPLE_AREA } from '../data/sample-area.js';
+import { VEHICLE_SPECS, VEHICLE_CLASSES, vehicleFromSpec, specName } from '../data/vehicles.js';
 import { icon } from './icons.js';
 
 const graph = new RoadGraph(SAMPLE_AREA);
@@ -207,6 +208,7 @@ function vehicleSection() {
           <dt>全高</dt><dd>${state.vehicle.heightM} m</dd>
           <dt>最小回転半径</dt><dd>${state.vehicle.minTurnRadiusM} m</dd>
         </dl>
+        ${state.vehicle.id === DEFAULT_VEHICLE.id ? '<p class="small muted">標準の寸法で判定しています。車種を選ぶと、狭い道の判定がお使いの車に合います。</p>' : ''}
         <div class="row"><button type="button" class="f2-btn f2-btn--outline" data-action="edit-vehicle">${icon('edit')}車両を編集</button></div>
       </section>`;
   }
@@ -228,8 +230,17 @@ function vehicleSection() {
       ${errs.length ? `<div class="f2-errsum" role="alert" style="padding:var(--space-md);border:1px solid var(--danger);border-radius:var(--radius-lg);background:var(--danger-tint)">
         <p style="margin:0;font-weight:600;color:var(--danger-ink)">入力に ${errs.length} 件の問題があります</p>
         <ul style="margin:var(--space-xs) 0 0;padding-left:20px">${errs.map(([k, t]) => `<li><a class="f2-link" href="#v-${k}">${esc(t)}</a></li>`).join('')}</ul></div>` : ''}
+      <div class="f2-field">
+        <label class="f2-label" for="v-spec">車種から選ぶ</label>
+        <span class="f2-hint" id="v-spec-hint">メーカー諸元の最大値（グレード違いで最も大きい値）を入れます。</span>
+        <select id="v-spec" class="f2-select" data-input="spec" aria-describedby="v-spec-hint">
+          <option value="">標準（フリード級）</option>
+          ${Object.entries(VEHICLE_CLASSES).map(([cls, c]) => `<optgroup label="${esc(c.label)}">${VEHICLE_SPECS.filter((x) => x.cls === cls)
+            .map((x) => `<option value="${x.id}" ${d.specId === x.id ? 'selected' : ''}>${esc(specName(x))}（幅 ${(x.widthMm / 1000).toFixed(3)} m）</option>`).join('')}</optgroup>`).join('')}
+        </select>
+      </div>
       <div class="vform">${['lengthM', 'widthM', 'heightM', 'minTurnRadiusM'].map(field).join('')}</div>
-      <p class="small muted">寸法は車検証の値を入れてください。標準の値は参考値です。</p>
+      <p class="small muted">車検証の寸法が分かる場合は、その値に直してください（車検証の値が最も確かです）。</p>
       <div class="row">
         <button type="button" class="f2-btn f2-btn--outline" data-action="save-vehicle">${icon('check')}保存</button>
         <button type="button" class="f2-btn f2-btn--subtle" data-action="reset-vehicle">標準に戻す</button>
@@ -431,14 +442,18 @@ document.addEventListener('click', (e) => {
   else if (a === 'decide') { state.calc = null; state.result = null; state.selected = 'recommended'; recalc(); state.announce = ''; go('compare'); }
   else if (a === 'back') { state.editing = false; go('search'); }
   else if (a === 'recalc') { recalc(); render(); }
-  else if (a === 'edit-vehicle') { state.editing = true; state.draft = { ...state.vehicle }; state.errors = {}; render(); document.getElementById('v-lengthM')?.focus(); }
+  else if (a === 'edit-vehicle') { state.editing = true; state.draft = { ...state.vehicle, specId: vehicleFromSpec(state.vehicle.id) ? state.vehicle.id : '' }; state.errors = {}; render(); document.getElementById('v-lengthM')?.focus(); }
   else if (a === 'cancel-vehicle') { state.editing = false; state.errors = {}; render(); }
-  else if (a === 'reset-vehicle') { state.draft = { ...DEFAULT_VEHICLE }; state.errors = {}; render(); }
+  else if (a === 'reset-vehicle') { state.draft = { ...DEFAULT_VEHICLE, specId: '' }; state.errors = {}; render(); }
   else if (a === 'save-vehicle') {
     const v = validateVehicle(state.draft);
     if (!v.ok) { state.errors = v.errors; render(); document.querySelector('.f2-errsum a')?.focus(); return; }
-    const changed = ['lengthM', 'widthM', 'heightM', 'minTurnRadiusM'].some((k) => v.value[k] !== DEFAULT_VEHICLE[k]);
-    state.vehicle = { ...v.value, name: changed ? '編集した寸法' : DEFAULT_VEHICLE.name };
+    const base = (state.draft.specId && vehicleFromSpec(state.draft.specId)) || DEFAULT_VEHICLE;
+    const changed = ['lengthM', 'widthM', 'heightM', 'minTurnRadiusM'].some((k) => v.value[k] !== base[k]);
+    const { specId, ...rest } = v.value;
+    state.vehicle = changed
+      ? { ...rest, id: 'custom', name: '編集した寸法', note: `${base.name} をもとに編集` }
+      : { ...rest, id: base.id, name: base.name, note: base.note };
     saveVehicle(state.vehicle);
     state.editing = false; state.errors = {};
     state.announce = isStale() ? '車両を保存しました。再計算してください。' : '車両を保存しました。';
@@ -466,6 +481,12 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.dataset.input === 'via') { state.via = t.value; render(); }
+  else if (t.dataset.input === 'spec') {
+    const v = t.value ? vehicleFromSpec(t.value) : DEFAULT_VEHICLE;
+    state.draft = { ...v, specId: t.value }; state.errors = {};
+    state.announce = `${v.name} の寸法を入れました。保存すると判定に使います。`;
+    render(); document.getElementById('v-spec')?.focus();
+  }
   else if (t.dataset.option) { state.options[t.dataset.option] = t.type === 'checkbox' ? t.checked : t.value; render(); }
   else if (t.name === 'cand') { state.selected = t.value; render(); }
 });

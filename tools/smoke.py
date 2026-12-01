@@ -32,6 +32,15 @@ with sync_playwright() as p:
         assert pg.get_attribute('[data-action=start]', 'aria-disabled') is None
         # 車両の編集: 誤った値
         pg.click('[data-action=edit-vehicle]')
+        # 車種から選ぶ → 寸法が入り、保存で車種名になる
+        pg.select_option('#v-spec', 'toyota-alphard')
+        assert pg.input_value('#v-widthM') == '1.85'
+        pg.screenshot(path=str(out / f'{name}-4a-vehicle-spec.png'), full_page=True)
+        pg.click('[data-action=save-vehicle]')
+        assert 'アルファード' in pg.inner_text('#h-veh + .f2-badge')
+        pg.click('[data-action=recalc]')
+        pg.click('[data-action=edit-vehicle]')
+        assert pg.input_value('#v-spec') == 'toyota-alphard'
         pg.fill('#v-widthM', '16.95')
         pg.click('[data-action=save-vehicle]')
         pg.screenshot(path=str(out / f'{name}-4-vehicle-error.png'), full_page=True)

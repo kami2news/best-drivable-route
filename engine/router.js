@@ -1,5 +1,6 @@
 // 独自経路エンジン: 通行可否 → 候補生成 → コスト評価 → 比較（要件 5章）
 // 交差点の曲がり方を評価するため、弧（有向リンク）を状態にしたダイクストラ法で探索する。
+import { reportNote } from './reports.js';
 import { PARAMS } from './params.js';
 import { classifyTurn, MANEUVER_LABEL } from './graph.js';
 import { checkPassable, roadLoad, intersectionLoad, linkTimeS, turnDelayS, tollYen, starsOf } from './scoring.js';
@@ -39,15 +40,17 @@ function lambdas(profile, params, options) {
 /** 探索の準備: 条件に応じた通行可否と、リンクごとの負荷をまとめて求める */
 export function prepare(graph, vehicle, options = DEFAULT_OPTIONS, params = PARAMS, stops = []) {
   const opts = { ...DEFAULT_OPTIONS, ...options, endpoints: new Set(stops) };
-  const pass = new Map(), load = new Map(), blocked = [], notes = [];
+  const pass = new Map(), load = new Map(), blocked = [], notes = [], reportNotes = new Map();
   for (const link of graph.links.values()) {
     const c = checkPassable(link, vehicle, opts, params);
     pass.set(link.id, c.passable);
+    const rn = reportNote(link, opts.ownReports?.get(link.id));
+    if (rn) reportNotes.set(link.id, rn);
     if (!c.passable) blocked.push(...c.reasons);
     notes.push(...c.notes);
     load.set(link.id, roadLoad(link, vehicle, opts, params));
   }
-  return { graph, vehicle, options: opts, params, pass, load, blocked, notes };
+  return { graph, vehicle, options: opts, params, pass, load, blocked, notes, reportNotes };
 }
 
 function arcCost(ctx, arc, lam) {
@@ -124,6 +127,8 @@ export function summarize(ctx, arcs, stops = []) {
   const breakdown = { width: 0, residential: 0, curve: 0, grade: 0, visibility: 0, confidence: 0 };
   const maneuvers = [];
   const notes = [];
+  const reportNotes = [];
+  let reportedM = 0;
 
   arcs.forEach((arc, i) => {
     const L = ctx.load.get(arc.link.id);
@@ -138,6 +143,7 @@ export function summarize(ctx, arcs, stops = []) {
     confM[L.confidence] += len;
     if (L.width.status === 'unknown') unknownWidthM += len;
     if (L.width.status === 'conflict') { conflictCount++; notes.push(`${arc.link.name}: ${L.width.note}`); }
+    if (ctx.reportNotes?.has(arc.link.id)) { reportedM += len; if (!reportNotes.includes(ctx.reportNotes.get(arc.link.id))) reportNotes.push(ctx.reportNotes.get(arc.link.id)); }
     L.unknown.forEach((u) => unknownAttrs.add(u));
     if (i > 0) {
       const a = arcs[i - 1];
@@ -165,7 +171,7 @@ export function summarize(ctx, arcs, stops = []) {
     load, roadPts, interPts, breakdown,
     stars: starsOf(distanceM ? load / (distanceM / 1000) : 0, params),
     narrowM, levelM, unknownWidthM, conflictCount, rightTurns, unsignalRight,
-    visibilityUnknown, unknownAttrs: [...unknownAttrs],
+    visibilityUnknown, unknownAttrs: [...unknownAttrs], reportedM, reportNotes,
     confidence, confidenceShare: { high: share(confM.high), medium: share(confM.medium), low: share(confM.low) }, notes,
     usesExpressway: arcs.some((a) => a.link.expressway),
     maneuvers,
@@ -176,7 +182,17 @@ export function summarize(ctx, arcs, stops = []) {
  * 候補を作って比較する（v0.9 §15）。
  * @param {string[]} stops 出発地・経由地・目的地のノード ID
  */
-export function planRoutes(graph, stops, vehicle, options = DEFAULT_OPTIONS, params = PARAMS) {
+export const MAX_VIAS = 5; // v0.9 §50
+
+export function planRoutes(graph, stopsIn, vehicle, options = DEFAULT_OPTIONS, params = PARAMS) {
+  // 続けて同じ地点が並んだら 1 つにまとめる
+  const stops = stopsIn.filter((s, i) => i === 0 || s !== stopsIn[i - 1]);
+  if (stops.length - 2 > MAX_VIAS) {
+    return { ok: false, message: `経由地は ${MAX_VIAS} か所までです。経由地を減らしてください。`, blocked: [], notes: [], vehicle, options };
+  }
+  if (stops.length < 2) {
+    return { ok: false, message: '出発地と目的地が同じです。別の目的地を選んでください。', blocked: [], notes: [], vehicle, options };
+  }
   const ctx = prepare(graph, vehicle, options, params, stops);
   const order = ['recommended', 'fast', 'easy'];
   const found = [];
@@ -188,6 +204,18 @@ export function planRoutes(graph, stops, vehicle, options = DEFAULT_OPTIONS, par
     const sig = arcs.map((a) => a.id).join('>');
     const same = found.find((f) => f.signature === sig);
     found.push({ id, label: profile.label, signature: sig, sameAs: same ? same.id : null, ...s });
+  }
+  // 有料道路回避（v0.9 §15「必要に応じて」）: おすすめが有料区間を使うときだけ、有料区間を使わない候補を足す
+  if (found.find((c) => c.id === 'recommended')?.tollYen > 0 && options.tollPolicy !== 'never') {
+    const pass = new Map(ctx.pass);
+    for (const l of graph.links.values()) if (l.tollRoad) pass.set(l.id, false);
+    const arcs = findPath({ ...ctx, pass }, stops, params.profiles.recommended);
+    if (arcs) {
+      const s = summarize(ctx, arcs, stops);
+      const sig = arcs.map((a) => a.id).join('>');
+      const same = found.find((f) => f.signature === sig);
+      found.push({ id: 'noToll', label: '有料道路回避', signature: sig, sameAs: same ? same.id : null, ...s });
+    }
   }
   const opts = { ...ctx.options, endpoints: undefined };
   if (found.length === 0) {
@@ -228,6 +256,13 @@ function addReasons(cands, params) {
     }
     if (c.timeS === minTime) r.push('候補の中で到着がもっとも早い');
     if (c.load === minLoad) r.push('候補の中で運転負荷がもっとも小さい');
+    if (c.id === 'noToll') {
+      const rec = cands.find((x) => x.id === 'recommended');
+      if (rec && rec.tollYen > 0) {
+        const dt = Math.round((c.timeS - rec.timeS) / 60);
+        r.unshift(`おすすめより料金が ${rec.tollYen.toLocaleString('ja-JP')} 円安く、${dt > 0 ? `${dt} 分長くなります` : dt < 0 ? `${-dt} 分短くなります` : '時間はほぼ同じです'}`);
+      }
+    }
     if (c.tollYen > 0) r.push(`有料区間あり ${c.tollYen.toLocaleString('ja-JP')} 円`);
     else if (minToll === 0) r.push('料金なし');
     if (c.narrowM > 0) r.push(`狭い道路（狭路レベル 3 以上）${km1(c.narrowM)} km`);

@@ -56,6 +56,8 @@
 | `vehicle_models` | 車種の諸元・車幅と全長の区分・出典・確認日 | 車種ごと（諸元の更新は上書き） |
 | `areas`・`nodes`・`links` | 道路網（data-model.md の項目。幅員以外は `attrs_json`） | 区間ごと |
 | `link_widths` | 幅員の観測（出典・観測日ごと） | **追加していく** |
+| `user_reports` | ユーザー報告（種類・道路かルート・車の区分・日付・確認の状態）。ID・時刻・軌跡は持たない | **追加していく**（却下も残す） |
+| `link_closures` | 通行止め（理由・期間・元の報告） | **追加していく** |
 | `link_class_levels` | 版 × 区分 × リンクの狭路レベル・状態・使った幅・物理的に入らないか | 版ごとに**追加** |
 
 ## 流れ
@@ -72,7 +74,18 @@ data/vehicles.js ────┼─ npm run db ──┼─ vehicle_models
 - DB ファイルは作り直せるので Git には入れない（`.gitignore`）。表の形を変えたら `db/store.mjs` の `SCHEMA_VERSION` を上げる。古い形の DB を開くと「消して作り直して」と止まる（観測を溜め始めたら、作り直しではなく移行の手順を用意する）。実データを溜め始めたら（P1 以降）、置き場所とバックアップを決める。
 - 試作は SQLite（Node 22.5 以上の `node:sqlite`）。本番の DB（PostGIS など、座標と空間検索が必要）は P1 で決める。表の形はそのまま移せる。
 
-## 確かめていること（tests/db.test.js）
+## ユーザー報告の流れ（DEC-012）
+
+```
+報告（アプリ）─ addUserReport ─▶ user_reports (new)
+                                     │ 90 日以内に 2 件 → loadArea が reportFlags を付ける → Confidence 低
+運営の確認 ─ reviewReport ──────────┤
+   accepted・通行不可/工事中 ─────▶ link_closures（期限つき）→ loadArea が closure を付ける → 除外
+   accepted・狭い＋実測幅 ───────▶ link_widths に観測を追加 → link_class_levels を計算し直す
+   rejected ─────────────────────▶ 何も反映しない（報告は残る）
+```
+
+## 確かめていること（tests/db.test.js、tests/reports.test.js）
 
 - DB の閾値がエンジンの計算と一致する。
 - DB から読んだ区分別レベルが、その場で計算した値と一致し、同じ経路・★になる。

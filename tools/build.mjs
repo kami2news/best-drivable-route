@@ -6,7 +6,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 
 // モジュールを依存順に並べ、import と export の記述を外して 1 つのスクリプトにする
-const order = ['engine/params.js', 'engine/vehicle.js', 'engine/graph.js', 'engine/scoring.js', 'engine/router.js',
+const order = ['engine/params.js', 'engine/vehicle.js', 'engine/graph.js', 'engine/scoring.js', 'engine/reports.js', 'engine/router.js',
   'data/sample-area.js', 'data/vehicles.js', 'app/icons.js', 'app/app.js'];
 const js = order.map((f) => {
   let s = read(f);

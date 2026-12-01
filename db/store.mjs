@@ -5,11 +5,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { PARAMS, PARAMS_STATUS } from '../engine/params.js';
 import { VEHICLE_CLASSES, CLASS_ORDER, LENGTH_CLASSES, LENGTH_ORDER, lengthClassOf } from '../engine/vehicle.js';
 import { resolveWidthByClass, classThresholds, lengthRules } from '../engine/scoring.js';
+import { validateReport, aggregateReports, REPORT_KINDS } from '../engine/reports.js';
 
 const SCHEMA = fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 const nowIso = () => new Date().toISOString();
 /** 表の形の版（schema.sql を変えたら上げる） */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** DB を開き、表がなければ作る。path に ':memory:' を渡すとメモリ上に作る */
 export function openDb(path) {
@@ -136,8 +137,46 @@ export function computeClassLevels(db, areaId, params = PARAMS, at = nowIso()) {
   return n;
 }
 
-/** エンジンに渡す道路網を読む。各リンクに、指定の版の区分別狭路レベル（classLevels）を付ける */
-export function loadArea(db, areaId, version = PARAMS.version) {
+/** ユーザー報告を 1 件溜める。戻り値は report_id */
+export function addUserReport(db, areaId, report) {
+  const v = validateReport(report);
+  if (!v.ok) throw new Error(v.errors.join(' '));
+  const r = v.value;
+  return Number(db.prepare(`INSERT INTO user_reports (area_id, link_id, route_signature, kind, width_class, length_class, comment, reported_on)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(areaId, r.linkId, r.routeSignature, r.kind, r.widthClass, r.lengthClass, r.comment, r.reportedOn).lastInsertRowid);
+}
+
+/**
+ * 運営が報告を確認する（v0.9 §62）。
+ * - accepted ＋ 通行不可・工事中 → 通行止めを登録（untilOn まで。省略すると解除するまで）
+ * - accepted ＋ 狭い ＋ measuredWidthM → 幅員の観測として足し、区分別レベルを計算し直す
+ * - rejected → 何も反映しない（報告は残す）
+ */
+export function reviewReport(db, reportId, { status, note = null, reviewedOn, untilOn = null, measuredWidthM = null }, params = PARAMS) {
+  const r = db.prepare('SELECT * FROM user_reports WHERE report_id = ?').get(reportId);
+  if (!r) throw new Error(`報告 ${reportId} が見つかりません。`);
+  if (!['accepted', 'rejected'].includes(status)) throw new Error('確認の結果は accepted か rejected にしてください。');
+  tx(db, () => {
+    db.prepare('UPDATE user_reports SET status = ?, review_note = ?, reviewed_on = ? WHERE report_id = ?').run(status, note, reviewedOn, reportId);
+    if (status !== 'accepted' || !r.link_id) return;
+    if (r.kind === 'impassable' || r.kind === 'construction') {
+      db.prepare(`INSERT INTO link_closures (area_id, link_id, reason, from_on, until_on, report_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(r.area_id, r.link_id, REPORT_KINDS[r.kind].label, reviewedOn, untilOn, reportId, reviewedOn);
+    }
+    if (r.kind === 'narrow' && Number.isFinite(measuredWidthM)) {
+      addWidthObservation(db, r.area_id, r.link_id, { valueM: measuredWidthM, source: `ユーザー報告 #${reportId}（運営確認）`, date: reviewedOn }, reviewedOn);
+    }
+  });
+  if (status === 'accepted' && r.kind === 'narrow' && Number.isFinite(measuredWidthM)) computeClassLevels(db, r.area_id, params);
+}
+
+/**
+ * エンジンに渡す道路網を読む。各リンクに次を付ける:
+ * - classLevels: 指定の版の区分別狭路レベル
+ * - reportFlags: 未確認の報告の集計（today から 90 日以内）
+ * - closure: today に有効な通行止め
+ */
+export function loadArea(db, areaId, version = PARAMS.version, { today = new Date().toISOString().slice(0, 10) } = {}) {
   const area = readRawArea(db, areaId);
   const byLink = new Map();
   for (const r of db.prepare('SELECT * FROM link_class_levels WHERE area_id = ? AND params_version = ?').all(areaId, version)) {
@@ -147,7 +186,17 @@ export function loadArea(db, areaId, version = PARAMS.version) {
       hardBlocked: !!r.hard_blocked, note: r.note,
     };
   }
-  for (const l of area.links) if (byLink.has(l.id)) l.classLevels = byLink.get(l.id);
+  const open = db.prepare(`SELECT link_id AS linkId, kind, reported_on AS reportedOn FROM user_reports
+    WHERE area_id = ? AND status = 'new' AND link_id IS NOT NULL`).all(areaId);
+  const flags = aggregateReports(open, today);
+  const closures = new Map();
+  for (const c of db.prepare(`SELECT * FROM link_closures WHERE area_id = ? AND from_on <= ? AND (until_on IS NULL OR until_on >= ?)
+      ORDER BY from_on`).all(areaId, today, today)) closures.set(c.link_id, { reason: c.reason, until: c.until_on });
+  for (const l of area.links) {
+    if (byLink.has(l.id)) l.classLevels = byLink.get(l.id);
+    if (flags.has(l.id)) l.reportFlags = flags.get(l.id);
+    if (closures.has(l.id)) l.closure = closures.get(l.id);
+  }
   return area;
 }
 

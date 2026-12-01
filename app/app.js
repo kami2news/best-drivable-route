@@ -3,7 +3,7 @@
 // 要件 2-2: 条件を変えたら再計算するまで案内を始められない。
 import {
   RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS, VEHICLE_LIMITS, VEHICLE_CLASSES, classOfWidth, lengthClassOf, validateVehicle, describeVehicle,
-  planRoutes, buildGuidance, PARAMS_STATUS, PARAMS,
+  planRoutes, buildGuidance, MAX_VIAS, PARAMS_STATUS, PARAMS, REPORT_KINDS, REPORT_RULES, validateReport, ownReportEffects,
 } from '../engine/index.js';
 import { SAMPLE_AREA } from '../data/sample-area.js';
 import { VEHICLE_SPECS, vehicleFromSpec, specName } from '../data/vehicles.js';
@@ -27,9 +27,17 @@ function loadVehicle() {
 }
 function saveVehicle(v) { try { localStorage.setItem(STORE_KEY, JSON.stringify(v)); } catch { /* 無視 */ } }
 
+// ユーザー報告（v0.9 §28）。試作では送信せず、この端末に保存して自分の経路にだけ反映する
+const REPORT_KEY = 'navi-proto.reports.v1';
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function loadReports() {
+  try { const r = JSON.parse(localStorage.getItem(REPORT_KEY) || '[]'); return Array.isArray(r) ? r.filter((x) => validateReport(x).ok) : []; } catch { return []; }
+}
+function saveReports(list) { try { localStorage.setItem(REPORT_KEY, JSON.stringify(list)); } catch { /* 無視 */ } }
+
 const state = {
   screen: 'search',
-  origin: 'S', dest: null, via: '', query: '',
+  origin: 'S', dest: null, vias: [], query: '',
   vehicle: loadVehicle(),
   options: { ...DEFAULT_OPTIONS },
   calc: null, // 最後に計算したときの条件 {vehicle, options, stops}
@@ -39,19 +47,23 @@ const state = {
   guide: null, // {route, steps, idx}
   timer: null,
   announce: '',
+  reports: loadReports(),
+  reportDraft: { kind: '', linkId: '', comment: '' },
+  reportErrors: [],
 };
 
 const pois = [...graph.nodes.values()].filter((n) => n.poi);
 
 // ------------------------------------------------------------------ 計算
-function stops() { return [state.origin, ...(state.via ? [state.via] : []), state.dest]; }
+function stops() { return [state.origin, ...state.vias.filter(Boolean), state.dest]; }
+
 function isStale() {
   if (!state.calc) return true;
-  return JSON.stringify(state.calc) !== JSON.stringify({ vehicle: state.vehicle, options: state.options, stops: stops() });
+  return JSON.stringify(state.calc) !== JSON.stringify({ vehicle: state.vehicle, options: state.options, stops: stops(), reports: state.reports.length });
 }
 function recalc() {
-  state.result = planRoutes(graph, stops(), state.vehicle, state.options);
-  state.calc = { vehicle: { ...state.vehicle }, options: { ...state.options }, stops: stops() };
+  state.result = planRoutes(graph, stops(), state.vehicle, { ...state.options, ownReports: ownReportEffects(state.reports, today()) });
+  state.calc = { vehicle: { ...state.vehicle }, options: { ...state.options }, stops: stops(), reports: state.reports.length };
   if (state.result.ok && !state.result.candidates.some((c) => c.id === state.selected)) state.selected = state.result.candidates[0].id;
   state.announce = state.result.ok
     ? `再計算しました。候補 ${uniqueCands().length} 件です。`
@@ -111,7 +123,7 @@ function mapSvg() {
   }
   // 地名
   let labels = '';
-  const pinned = new Set([state.origin, state.via, state.dest].filter(Boolean));
+  const pinned = new Set([state.origin, ...state.vias, state.dest].filter(Boolean));
   for (const n of graph.nodes.values()) {
     if (!n.name) continue;
     const major = n.poi;
@@ -123,7 +135,7 @@ function mapSvg() {
     const [x, y] = P(id);
     return `<g transform="translate(${x} ${y})"><rect x="-74" y="-118" width="148" height="70" rx="8" fill="var(--brand)"/><path d="M-18 -50L0 -18L18 -50Z" fill="var(--brand)"/><text class="pin-text" text-anchor="middle" y="-71" style="font-size:38px">${text}</text></g>`;
   };
-  marks += pin(state.origin, '出発') + pin(state.via, '経由') + pin(state.dest, '目的地');
+  marks += pin(state.origin, '出発') + state.vias.map((v, i) => pin(v, state.vias.length > 1 ? `経由${i + 1}` : '経由')).join('') + pin(state.dest, '目的地');
 
   const label = sel ? `地図。選んだ経路は ${sel.nodeIds.map(nodeName).join('、')} を通ります。` : '地図。サンプル市の道路網です。';
   return `<svg class="mapsvg" viewBox="${vb.join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(label)}">${roads}${blocked}${routes}${labels}${marks}</svg>`;
@@ -154,7 +166,6 @@ function legend() {
 function screenSearch() {
   const q = state.query.trim();
   const list = pois.filter((n) => n.id !== state.origin && (!q || n.name.includes(q)));
-  const viaOptions = pois.filter((n) => n.id !== state.origin && n.id !== state.dest);
   const canGo = !!state.dest;
   return {
     body: `
@@ -181,14 +192,24 @@ function screenSearch() {
           : '<p class="muted">該当する施設がありません。別の言葉で探してください。</p>'}
       </section>
       <section class="section" aria-labelledby="h-via">
-        <h3 id="h-via">経由地（任意）</h3>
-        <div class="f2-field">
-          <label class="f2-label" for="via">経由地</label>
-          <select id="via" class="f2-select" data-input="via">
-            <option value="">なし</option>
-            ${viaOptions.map((n) => `<option value="${n.id}" ${state.via === n.id ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}
-          </select>
-        </div>
+        <h3 id="h-via">経由地（任意、${MAX_VIAS} か所まで）</h3>
+        ${state.vias.map((v, i) => {
+          const opts = pois.filter((n) => n.id !== state.origin && n.id !== state.dest && (n.id === v || !state.vias.includes(n.id)));
+          return `<div class="f2-field">
+            <label class="f2-label" for="via-${i}">経由地 ${i + 1}</label>
+            <div class="row">
+              <select id="via-${i}" class="f2-select grow" data-input="via" data-index="${i}">
+                <option value="">選んでください</option>
+                ${opts.map((n) => `<option value="${n.id}" ${v === n.id ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}
+              </select>
+              ${i > 0 ? `<button type="button" class="f2-btn f2-btn--subtle" data-action="via-up" data-index="${i}" aria-label="経由地 ${i + 1} を前へ">${icon('arrow-up')}</button>` : ''}
+              <button type="button" class="f2-btn f2-btn--subtle" data-action="via-remove" data-index="${i}" aria-label="経由地 ${i + 1} を外す">${icon('dismiss')}</button>
+            </div>
+          </div>`;
+        }).join('')}
+        ${state.vias.length < MAX_VIAS
+          ? `<div class="row"><button type="button" class="f2-btn f2-btn--outline" data-action="via-add">${icon('add')}経由地を追加</button></div>`
+          : `<p class="small muted">経由地は ${MAX_VIAS} か所までです。</p>`}
       </section>`,
     foot: `
       <span class="grow"></span>
@@ -303,6 +324,7 @@ function candCard(c, stale, maxLoad) {
         <span><span class="num__label">走りやすさ</span><span class="stars" aria-label="5 段階中 ${c.stars}">${'★'.repeat(c.stars)}<span class="stars__off">${'★'.repeat(5 - c.stars)}</span></span></span>
         <span><span class="num__label">狭路量（レベル 3 以上）</span><span class="cand__narrow">${km(c.narrowM)} km</span></span>
       </span>
+      ${c.reportedM ? `<span class="small" style="display:block;margin-top:var(--space-xs)"><span class="f2-badge f2-badge--warning">報告のある道 ${fmtDist(c.reportedM)}</span> ${c.reportNotes.map(esc).join('。')}</span>` : ''}
       <ul class="reasons" aria-label="推奨の根拠">${c.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
       ${c.caveats.length ? `<ul class="caveats" aria-label="データについての注意">${c.caveats.map((t) => `<li>${icon('status-info')}<span>${esc(t)}</span></li>`).join('')}</ul>` : ''}
     </label>`;
@@ -322,7 +344,7 @@ function screenCompare() {
   }
   const blocked = r?.blocked?.length ? `
     <details class="blocked-list"><summary>条件で除外した区間（${r.blocked.length}）</summary>
-      <ul>${r.blocked.map((b) => `<li>${esc(b.text)} <span class="kind">${{ legal: '規制', physical: '物理的な制限・狭路', preference: '設定による回避' }[b.kind]}</span></li>`).join('')}</ul>
+      <ul>${r.blocked.map((b) => `<li>${esc(b.text)} <span class="kind">${{ legal: '規制', physical: '物理的な制限・狭路', preference: '設定による回避', closure: '通行止め' }[b.kind]}</span></li>`).join('')}</ul>
     </details>` : '';
   const staleAlert = stale && state.result ? `
     <div class="f2-alert f2-alert--warning" role="alert">${icon('status-warning')}<div class="f2-alert__body">
@@ -394,6 +416,45 @@ function screenGuide() {
   };
 }
 
+function reportSection(r) {
+  const d = state.reportDraft;
+  const kind = REPORT_KINDS[d.kind];
+  const roads = [];
+  for (const a of r.arcs) if (!roads.some((x) => x.id === a.link.id)) roads.push(a.link);
+  const errs = state.reportErrors;
+  const mine = state.reports.length;
+  return `
+    <section class="section" aria-labelledby="h-rep">
+      <h3 id="h-rep">道路を報告する</h3>
+      <p class="small muted">報告は道路の情報の改善に使います。走ったルートや時刻は送りません。試作では送信せず、この端末に保存して、あなたの経路にだけ反映します（「通行できない」「工事中」はその道を ${REPORT_RULES.ownAvoidDays} 日間避けます）。</p>
+      ${errs.length ? `<div class="f2-errsum" role="alert" style="padding:var(--space-md);border:1px solid var(--danger);border-radius:var(--radius-lg);background:var(--danger-tint)">
+        <p style="margin:0;font-weight:600;color:var(--danger-ink)">報告に ${errs.length} 件の問題があります</p>
+        <ul style="margin:var(--space-xs) 0 0;padding-left:20px">${errs.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
+      <fieldset class="f2-radiogroup">
+        <legend class="f2-radiogroup__legend">報告の種類</legend>
+        ${Object.entries(REPORT_KINDS).map(([k, v]) => `<label class="f2-radio"><input class="f2-radio__dot" type="radio" name="rkind" value="${k}" data-input="rkind" ${d.kind === k ? 'checked' : ''}>${esc(v.label)}</label>`).join('')}
+      </fieldset>
+      ${kind?.perLink ? `<div class="f2-field">
+        <label class="f2-label" for="r-link">どの道ですか</label>
+        <select id="r-link" class="f2-select" data-input="rlink">
+          <option value="">選んでください</option>
+          ${roads.map((l) => `<option value="${esc(l.id)}" ${d.linkId === l.id ? 'selected' : ''}>${esc(l.name)}（${fmtDist(l.lengthM)}）</option>`).join('')}
+        </select>
+      </div>` : kind ? '<p class="small muted">この報告は、今回のルート全体についてのものとして保存します。</p>' : ''}
+      <div class="f2-field">
+        <label class="f2-label" for="r-comment">コメント（任意）</label>
+        <span class="f2-hint" id="r-comment-hint">${REPORT_RULES.commentMaxChars} 文字まで。名前や連絡先は書かないでください。</span>
+        <textarea id="r-comment" class="f2-input f2-textarea" data-input="rcomment" aria-describedby="r-comment-hint r-count" maxlength="${REPORT_RULES.commentMaxChars + 50}">${esc(d.comment)}</textarea>
+        <span class="f2-hint f2-count" id="r-count">${d.comment.trim().length} / ${REPORT_RULES.commentMaxChars}</span>
+      </div>
+      <div class="row">
+        <button type="button" class="f2-btn f2-btn--outline" data-action="send-report">${icon('send')}報告を保存</button>
+        ${mine ? `<span class="small muted">この端末に保存した報告 ${mine} 件</span>
+        <button type="button" class="f2-btn f2-btn--transparent" data-action="clear-reports">報告をすべて消す</button>` : ''}
+      </div>
+    </section>`;
+}
+
 function screenArrive() {
   const r = state.guide.route;
   return {
@@ -402,7 +463,8 @@ function screenArrive() {
         ${icon('flag', 24)}
         <h2 class="screen-title" tabindex="-1">${esc(nodeName(state.dest))}に到着しました</h2>
         <p class="lead">${esc(r.label)}の経路で ${km(r.distanceM)} km、約 ${r.timeMin} 分、料金 ${r.tollYen.toLocaleString('ja-JP')} 円、運転負荷 ${r.load.toFixed(1)} 点でした。</p>
-      </div>`,
+      </div>
+      ${reportSection(r)}`,
     foot: `<span class="grow"></span><button type="button" class="f2-btn f2-btn--primary" data-action="new">${icon('search')}新しい目的地を探す</button>`,
   };
 }
@@ -439,7 +501,10 @@ document.addEventListener('click', (e) => {
   if (!t || t.dataset.action === 'select') return;
   if (t.getAttribute('aria-disabled') === 'true') { e.preventDefault(); return; }
   const a = t.dataset.action;
-  if (a === 'pick') { state.dest = t.dataset.id; if (state.via === state.dest) state.via = ''; render(); }
+  if (a === 'pick') { state.dest = t.dataset.id; state.vias = state.vias.map((v) => (v === state.dest ? '' : v)); render(); }
+  else if (a === 'via-add') { if (state.vias.length < MAX_VIAS) state.vias = [...state.vias, '']; render(); document.getElementById(`via-${state.vias.length - 1}`)?.focus(); }
+  else if (a === 'via-remove') { const i = +t.dataset.index; state.vias = state.vias.filter((_, j) => j !== i); state.announce = `経由地 ${i + 1} を外しました。`; render(); }
+  else if (a === 'via-up') { const i = +t.dataset.index, v = [...state.vias]; [v[i - 1], v[i]] = [v[i], v[i - 1]]; state.vias = v; state.announce = `経由地を ${i} 番目にしました。`; render(); document.querySelector(`[data-action=via-up][data-index="${i - 1}"]`)?.focus(); }
   else if (a === 'decide') { state.calc = null; state.result = null; state.selected = 'recommended'; recalc(); state.announce = ''; go('compare'); }
   else if (a === 'back') { state.editing = false; go('search'); }
   else if (a === 'recalc') { recalc(); render(); }
@@ -471,17 +536,37 @@ document.addEventListener('click', (e) => {
     render();
   }
   else if (a === 'end') { state.guide = null; go('compare'); }
-  else if (a === 'new') { state.dest = null; state.via = ''; state.query = ''; state.result = null; state.calc = null; state.guide = null; go('search'); }
+  else if (a === 'send-report') {
+    const d = state.reportDraft, r = state.guide.route, v = state.vehicle;
+    const draft = { kind: d.kind, reportedOn: today(), comment: d.comment,
+      widthClass: classOfWidth(v.widthM).id, lengthClass: lengthClassOf(v.lengthM).id,
+      ...(REPORT_KINDS[d.kind]?.perLink ? { linkId: d.linkId || null } : { routeSignature: r.signature }) };
+    const res = validateReport(draft);
+    if (!res.ok) { state.reportErrors = res.errors; render(); document.querySelector('.f2-errsum')?.focus(); return; }
+    state.reports = [...state.reports, res.value]; saveReports(state.reports);
+    state.reportDraft = { kind: '', linkId: '', comment: '' }; state.reportErrors = [];
+    state.announce = `「${REPORT_KINDS[res.value.kind].label}」の報告を保存しました。次に経路を計算するときから反映します。`;
+    render();
+  }
+  else if (a === 'clear-reports') { state.reports = []; saveReports([]); state.announce = 'この端末の報告をすべて消しました。'; render(); }
+  else if (a === 'new') { state.dest = null; state.vias = []; state.query = ''; state.result = null; state.calc = null; state.guide = null; go('search'); }
 });
 
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.dataset.input === 'query') { state.query = t.value; render(); }
   else if (t.dataset.draft) { state.draft[t.dataset.draft] = t.value; }
+  else if (t.dataset.input === 'rcomment') {
+    state.reportDraft.comment = t.value;
+    const n = t.value.trim().length, el = document.getElementById('r-count');
+    if (el) { el.textContent = `${n} / ${REPORT_RULES.commentMaxChars}`; el.classList.toggle('f2-hint--error', n > REPORT_RULES.commentMaxChars); }
+  }
 });
 document.addEventListener('change', (e) => {
   const t = e.target;
-  if (t.dataset.input === 'via') { state.via = t.value; render(); }
+  if (t.dataset.input === 'via') { const v = [...state.vias]; v[+t.dataset.index] = t.value; state.vias = v; render(); }
+  else if (t.dataset.input === 'rkind') { state.reportDraft.kind = t.value; state.reportErrors = []; render(); }
+  else if (t.dataset.input === 'rlink') { state.reportDraft.linkId = t.value; }
   else if (t.dataset.input === 'spec') {
     const v = t.value ? vehicleFromSpec(t.value) : DEFAULT_VEHICLE;
     state.draft = { ...v, specId: t.value }; state.errors = {};

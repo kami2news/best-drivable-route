@@ -18,6 +18,14 @@ with sync_playwright() as p:
         assert pg.inner_text('.screen-title') == '目的地を探す'
         pg.fill('#q', 'モール')
         pg.click('[data-action=pick]')
+        # 経由地を 2 か所足して入れ替え、1 か所外す
+        pg.click('[data-action=via-add]'); pg.select_option('#via-0', 'm1')
+        pg.click('[data-action=via-add]'); pg.select_option('#via-1', 'r2')
+        pg.click('[data-action=via-up][data-index="1"]')
+        assert pg.input_value('#via-0') == 'r2' and pg.input_value('#via-1') == 'm1'
+        pg.screenshot(path=str(out / f'{name}-1b-vias.png'), full_page=True)
+        pg.click('[data-action=via-remove][data-index="0"]')
+        pg.click('[data-action=via-remove][data-index="0"]')
         pg.click('[data-action=decide]')
         assert pg.inner_text('.screen-title') == 'ルートの条件と候補', '目的地決定後は必ず比較画面'
         assert pg.get_attribute('[data-action=start]', 'aria-disabled') is None
@@ -59,6 +67,14 @@ with sync_playwright() as p:
             if pg.inner_text('.screen-title') != '案内中': break
             pg.click('[data-action=next]')
         assert 'に到着しました' in pg.inner_text('.screen-title')
+        # 道路の報告: 道を選ばずに保存 → エラー、選んで保存 → 件数が出る
+        pg.click('input[name=rkind][value=impassable]')
+        pg.click('[data-action=send-report]')
+        assert 'f2-errsum' in pg.content()
+        pg.select_option('#r-link', index=1)
+        pg.fill('#r-comment', '試験の報告です')
+        pg.click('[data-action=send-report]')
+        assert '保存した報告 1 件' in pg.content()
         pg.screenshot(path=str(out / f'{name}-7-arrive.png'), full_page=True)
         # ダーク
         pg.click('[data-action=new]')

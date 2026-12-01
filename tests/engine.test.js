@@ -189,6 +189,19 @@ test('サンプル市: 3 つの評価軸の候補が出て、判定に使った�
   for (const c of r.candidates) { assert.ok(c.reasons.length > 0); assert.ok(c.stars >= 1 && c.stars <= 5); }
 });
 
+test('有料道路回避の候補（§15）: おすすめが有料区間を使うときだけ足す', () => {
+  const g = new RoadGraph(SAMPLE_AREA);
+  const r = planRoutes(g, ['c0', 'T'], V);
+  assert.equal(r.candidates.find((c) => c.id === 'recommended').tollYen > 0, true);
+  const nt = r.candidates.find((c) => c.id === 'noToll');
+  assert.ok(nt);
+  assert.equal(nt.tollYen, 0);
+  assert.ok(nt.arcs.every((a) => !a.link.tollRoad));
+  assert.match(nt.reasons[0], /おすすめより料金が 330 円安く、4 分長くなります/);
+  assert.ok(!planRoutes(g, ['S', 'T'], V).candidates.some((c) => c.id === 'noToll'), 'おすすめが無料なら足さない');
+  assert.ok(!planRoutes(g, ['c0', 'T'], V, { tollPolicy: 'never' }).candidates.some((c) => c.id === 'noToll'));
+});
+
 test('サンプル市: 車幅 1.80 m・全高 2.2 m では高さ制限の区間を除外しても経路は見つかる', () => {
   const g = new RoadGraph(SAMPLE_AREA);
   const r = planRoutes(g, ['S', 'T'], { ...V, widthM: 1.8, heightM: 2.2 });
@@ -198,4 +211,21 @@ test('サンプル市: 車幅 1.80 m・全高 2.2 m では高さ制限の区間�
 
 test('係数の状態: 提案値であることを明示している', () => {
   assert.ok(PARAMS.timeBenefit.maxLoadPerMinuteSaved > 0);
+});
+
+test('経由地（§50）: 5 か所まで、順番どおりに通る。6 か所はエラー', async () => {
+  const { RoadGraph, planRoutes, DEFAULT_VEHICLE } = await import('../engine/index.js');
+  const { SAMPLE_AREA } = await import('../data/sample-area.js');
+  const g = new RoadGraph(SAMPLE_AREA);
+  const vias = ['m1', 'r2', 'm2'];
+  const r = planRoutes(g, ['S', ...vias, 'T'], DEFAULT_VEHICLE);
+  assert.equal(r.ok, true);
+  for (const c of r.candidates) {
+    const idx = vias.map((v) => c.nodeIds.indexOf(v));
+    assert.ok(idx.every((x) => x > 0) && idx.every((x, i) => i === 0 || x > idx[i - 1]), `${c.id}: ${c.nodeIds.join('>')}`);
+  }
+  const six = planRoutes(g, ['S', 'm0', 'm1', 'm2', 'm3', 'r2', 'c0', 'T'], DEFAULT_VEHICLE);
+  assert.equal(six.ok, false);
+  assert.match(six.message, /5 か所まで/);
+  assert.equal(planRoutes(g, ['S', 'S'], DEFAULT_VEHICLE).ok, false);
 });

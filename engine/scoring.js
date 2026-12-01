@@ -104,7 +104,9 @@ export function classThresholds(params = PARAMS) {
 }
 
 /** 道路の Confidence（v0.9 §27）。データに明示があればそれを使う */
-export function confidenceOf(link, width) {
+export function confidenceOf(link, width, options = {}) {
+  // 利用者の報告がたまっている道（未確認）と、自分が報告した道は安全側に「低」（v0.9 §27・§28）
+  if (link.reportFlags?.needsCheck || options.ownReports?.get(link.id)?.lowConfidence) return 'low';
   if (link.confidence) return link.confidence;
   if (width.status !== 'measured') return 'low';
   return link.verified ? 'high' : 'medium';
@@ -125,6 +127,11 @@ export function checkPassable(link, vehicle, options, params = PARAMS) {
     reasons.push({ kind: 'legal', text: `${link.name}: 高さ制限 ${r.maxHeightM} m（車両 ${vehicle.heightM} m）` });
   if (Number.isFinite(r.maxLengthM) && vehicle.lengthM > r.maxLengthM)
     reasons.push({ kind: 'legal', text: `${link.name}: 長さ制限 ${r.maxLengthM} m（車両 ${vehicle.lengthM} m）` });
+
+  // 通行止め（運営が確認した報告や規制情報、v0.9 §62・§63）
+  if (link.closure) reasons.push({ kind: 'closure', text: `${link.name}: 通行止め（${link.closure.reason}${link.closure.until ? `、${link.closure.until} まで` : ''}）` });
+  // 自分が「通行不可・工事中」と報告した道は、自分の経路では避ける
+  if (options.ownReports?.get(link.id)?.avoid) reasons.push({ kind: 'preference', text: `${link.name}: あなたが通行できないと報告した道` });
 
   const w = resolveWidth(link, vehicle, params);
   // 物理的に入らない（どの出典でも全幅＋余裕に足りない）
@@ -155,7 +162,7 @@ export function roadLoad(link, vehicle, options = {}, params = PARAMS) {
   const km = link.lengthM / 1000;
   const w = resolveWidth(link, vehicle, params);
   const policy = params.narrow.policy[options.narrowPolicy || 'standard'];
-  const conf = confidenceOf(link, w);
+  const conf = confidenceOf(link, w, options);
   const widthPer = (w.level >= 5 ? params.narrow.penaltyPerKm[4] * 2 : params.narrow.penaltyPerKm[w.level]) * policy.factor;
   const parts = {
     width: widthPer,

@@ -146,4 +146,36 @@ CREATE TABLE IF NOT EXISTS link_class_levels (
   FOREIGN KEY (params_version, class_id) REFERENCES class_rules(params_version, class_id)
 );
 
+-- ---- ユーザー報告（v0.9 §28）。人や端末の ID、時刻、位置の軌跡は持たない（§29・§53） ----
+CREATE TABLE IF NOT EXISTS user_reports (
+  report_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  area_id         TEXT NOT NULL REFERENCES areas(area_id),
+  link_id         TEXT,                     -- 道路についての報告（狭い・通行不可・工事中・走りにくい）
+  route_signature TEXT,                     -- ルートについての報告（案内がおかしい・このルートの方がよい）
+  kind            TEXT NOT NULL CHECK (kind IN ('narrow', 'impassable', 'construction', 'hard_to_drive', 'wrong_guidance', 'better_route')),
+  width_class     TEXT REFERENCES vehicle_classes(class_id),        -- 報告した車の区分だけ
+  length_class    TEXT REFERENCES length_classes(length_class_id),
+  comment         TEXT CHECK (comment IS NULL OR length(comment) <= 200),
+  reported_on     TEXT NOT NULL,            -- 日付だけ（時刻は持たない）
+  status          TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'accepted', 'rejected')),
+  review_note     TEXT,
+  reviewed_on     TEXT,
+  CHECK (link_id IS NOT NULL OR route_signature IS NOT NULL),
+  FOREIGN KEY (area_id, link_id) REFERENCES links(area_id, link_id)
+);
+CREATE INDEX IF NOT EXISTS idx_reports_open ON user_reports (area_id, status, link_id, reported_on);
+
+-- 通行止め（運営が確認した報告や規制情報。v0.9 §62・§63 の手動修正）
+CREATE TABLE IF NOT EXISTS link_closures (
+  closure_id  INTEGER PRIMARY KEY AUTOINCREMENT,
+  area_id     TEXT NOT NULL,
+  link_id     TEXT NOT NULL,
+  reason      TEXT NOT NULL,
+  from_on     TEXT NOT NULL,
+  until_on    TEXT,                         -- NULL は解除するまで
+  report_id   INTEGER REFERENCES user_reports(report_id),
+  created_at  TEXT NOT NULL,
+  FOREIGN KEY (area_id, link_id) REFERENCES links(area_id, link_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_levels_by_class ON link_class_levels (params_version, class_id, level);

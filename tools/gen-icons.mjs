@@ -5,7 +5,7 @@ import path from 'node:path';
 const dir = process.argv[2];
 const names = ['location', 'search', 'map', 'settings', 'arrow-left', 'arrow-up', 'arrow-right', 'clock', 'money',
   'status-info', 'status-warning', 'status-success', 'status-error', 'play', 'pause', 'flag', 'refresh', 'edit', 'add',
-  'dismiss', 'chevron-right', 'check', 'shield', 'filter', 'history'];
+  'dismiss', 'chevron-right', 'check', 'shield', 'filter', 'history', 'send', 'chat'];
 const out = {};
 for (const n of names) {
   for (const size of [20, 24]) {

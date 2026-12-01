@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RoadGraph, intersectionLoad, classifyTurn, confidenceOf, resolveWidth, isStale, DEFAULT_VEHICLE, validateArea } from '../engine/index.js';
+import { RoadGraph, intersectionLoad, classifyTurn, confidenceOf, resolveWidth, isOutdated, DEFAULT_VEHICLE, validateArea } from '../engine/index.js';
 import { link, W } from './helpers.js';
 
 // 東から来て B で北へ左折／南へ右折。extraLegs 本の道を B に足して多差路にする
@@ -36,7 +36,7 @@ test('データの鮮度（§61）: 幅員の観測が 5 年より古い道は C
   const l = link('L', 'A', 'B', { widths: [{ valueM: 6, source: '台帳', date: '2020-04-01' }] });
   const w = resolveWidth(l, DEFAULT_VEHICLE);
   assert.equal(confidenceOf(l, w), 'medium', 'today を渡さなければ下げない');
-  assert.equal(isStale(l, '2024-12-01'), false);
+  assert.equal(isOutdated(l, '2024-12-01'), false);
   assert.equal(confidenceOf(l, w, { today: '2026-12-01' }), 'low');
   assert.equal(confidenceOf({ ...l, verified: true }, w, { today: '2026-12-01' }), 'medium');
 });

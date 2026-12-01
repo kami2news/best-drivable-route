@@ -3,20 +3,33 @@
 // 要件 2-2: 条件を変えたら再計算するまで案内を始められない。
 import {
   RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS, VEHICLE_LIMITS, VEHICLE_CLASSES, classOfWidth, lengthClassOf, validateVehicle, describeVehicle,
-  planRoutes, buildGuidance, MAX_VIAS, PARAMS_STATUS, PARAMS, REPORT_KINDS, REPORT_RULES, validateReport, ownReportEffects,
+  planRoutes, buildGuidance, MAX_VIAS, PARAMS_STATUS, PARAMS, REPORT_KINDS, REPORT_RULES, validateReport, ownReportEffects, resolveWidth,
 } from '../engine/index.js';
 import { SAMPLE_AREA } from '../data/sample-area.js';
+import { TSURUGAMINE_AREA } from '../data/tsurugamine-area.js';
 import { VEHICLE_SPECS, vehicleFromSpec, specName } from '../data/vehicles.js';
 import { icon } from './icons.js';
 
-const graph = new RoadGraph(SAMPLE_AREA);
+// 道路網（エリア）。サンプル市は施設名で探す。鶴ヶ峰は国土地理院の実データで、施設名がないので地図で地点を選ぶ
+const AREAS = {
+  sample: { label: 'サンプル市（架空データ）', data: SAMPLE_AREA, origin: 'S', attribution: 'サンプル市（架空データ）・地図表示は試作の模式図' },
+  tsurugamine: { label: '鶴ヶ峰駅周辺（国土地理院の実データ）', data: TSURUGAMINE_AREA, origin: null,
+    attribution: '出典：国土地理院（道路中心線・道路縁から計算した幅員）。一方通行・規制は未収録で、実際の案内には使えません' },
+};
+let graph = new RoadGraph(SAMPLE_AREA);
+let pois = [];
 const STORE_KEY = 'navi-proto.vehicle.v1';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const km = (m) => (m / 1000).toFixed(1);
 const fmtDist = (m) => (m >= 1000 ? `${km(m)} km` : `${Math.round(m / 10) * 10} m`);
 const clock = (date) => `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
-const nodeName = (id) => graph.node(id).name || '名前のない交差点';
+const nodeName = (id) => {
+  if (!id) return '';
+  const n = graph.node(id);
+  if (n.name) return n.name;
+  return state.area === 'sample' ? '名前のない交差点' : `地図で選んだ地点（北緯 ${n.lat?.toFixed(4)}、東経 ${n.lon?.toFixed(4)}）`;
+};
 
 function loadVehicle() {
   try {
@@ -37,6 +50,7 @@ function saveReports(list) { try { localStorage.setItem(REPORT_KEY, JSON.stringi
 
 const state = {
   screen: 'search',
+  area: 'sample', pick: 'dest', showNarrow: false,
   origin: 'S', dest: null, vias: [], query: '',
   vehicle: loadVehicle(),
   options: { ...DEFAULT_OPTIONS },
@@ -52,7 +66,14 @@ const state = {
   reportErrors: [],
 };
 
-const pois = [...graph.nodes.values()].filter((n) => n.poi);
+function setArea(id) {
+  const a = AREAS[id];
+  state.area = id;
+  graph = new RoadGraph(a.data);
+  pois = [...graph.nodes.values()].filter((n) => n.poi);
+  Object.assign(state, { origin: a.origin, dest: null, vias: [], query: '', result: null, calc: null, guide: null, pick: a.origin ? 'dest' : 'origin', showNarrow: !a.origin });
+}
+setArea('sample');
 
 // ------------------------------------------------------------------ 計算
 function stops() { return [state.origin, ...state.vias.filter(Boolean), state.dest]; }
@@ -73,80 +94,86 @@ function uniqueCands() { return state.result?.ok ? state.result.candidates : [];
 function selectedRoute() { return uniqueCands().find((c) => c.id === state.selected) || null; }
 
 // ------------------------------------------------------------------ 地図
+// 狭路レベルの色（KM1 の状態色）。L0〜1 は色を付けない
+const NARROW_COLOR = { 2: 'var(--warning-ink)', 3: 'var(--danger)', 4: 'var(--danger-ink)', 5: 'var(--ink)' };
+
 function mapSvg() {
-  const xs = [...graph.nodes.values()].map((n) => n.x), ys = [...graph.nodes.values()].map((n) => -n.y);
-  const pad = 300, padRight = 760; // 右側は地名の文字の分だけ広く取る
+  const nodes = [...graph.nodes.values()];
+  const xs = nodes.map((n) => n.x), ys = nodes.map((n) => -n.y);
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  const k = span / 3600; // 線の太さ・文字の大きさの倍率（サンプル市が 1）
+  const pad = 300 * k, padRight = (state.area === 'sample' ? 760 : 300) * k; // サンプル市は右側に地名の文字の分を取る
   const vb = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) - Math.min(...xs) + pad + padRight, Math.max(...ys) - Math.min(...ys) + pad * 2];
   const P = (id) => { const n = graph.node(id); return [n.x, -n.y]; };
+  const linkPts = (l, dir = 'f') => { const pts = [P(l.from), ...(l.shape || []).map(([x, y]) => [x, -y]), P(l.to)]; return dir === 'f' ? pts : pts.reverse(); };
+  const d = (pts) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
   const width = { expressway: 30, motorway: 30, national: 34, major_local: 34, prefectural: 24, municipal: 18, residential: 14, alley: 10 };
+  const v = state.vehicle;
   const roads = [...graph.links.values()].map((l) => {
-    const [x1, y1] = P(l.from), [x2, y2] = P(l.to);
-    const w = width[l.roadClass] || 16;
-    const d = `M${x1} ${y1}L${x2} ${y2}`;
-    const unknown = !(l.widths && l.widths.length);
-    return `<path class="road road-casing" d="${d}" stroke-width="${w + 10}"/>` +
-      `<path class="road road-fill" d="${d}" stroke-width="${w}"${l.expressway ? ' style="stroke:var(--surface-sunken)"' : ''}/>` +
-      (unknown ? `<path class="road road-unknown" d="${d}" style="stroke-width:6;stroke-dasharray:10 18"/>` : '');
+    const path = d(linkPts(l));
+    const w = (width[l.roadClass] || 16) * k;
+    const unknown = !(l.widths && l.widths.length) && !l.widthRange;
+    let out = `<path class="road road-casing" d="${path}" stroke-width="${w + 10 * k}"/>` +
+      `<path class="road road-fill" d="${path}" stroke-width="${w}"${l.expressway ? ' style="stroke:var(--surface-sunken)"' : ''}/>`;
+    if (state.showNarrow) {
+      const lv = resolveWidth(l, v).level;
+      if (NARROW_COLOR[lv]) out += `<path class="road" d="${path}" stroke-width="${w * 0.6}" style="stroke:${NARROW_COLOR[lv]}"/>`;
+    }
+    if (unknown) out += `<path class="road road-unknown" d="${path}" style="stroke-width:${6 * k};stroke-dasharray:${10 * k} ${18 * k}"/>`;
+    return out;
   }).join('');
 
   let routes = '', blocked = '', marks = '';
   const sel = state.screen === 'guide' || state.screen === 'arrive' ? state.guide?.route : (isStale() ? null : selectedRoute());
-  const polyline = (ids) => ids.map((id, i) => `${i ? 'L' : 'M'}${P(id).join(' ')}`).join('');
+  const routePath = (c) => d(c.arcs.flatMap((a, i) => { const pts = linkPts(a.link, a.from === a.link.from ? 'f' : 'r'); return i ? pts.slice(1) : pts; }));
   if (state.screen === 'compare' && state.result?.ok && !isStale()) {
     const seen = new Set();
     for (const c of state.result.candidates) {
       if (c.id === state.selected || c.sameAs || seen.has(c.signature)) continue;
       seen.add(c.signature);
-      routes += `<path class="route-alt" d="${polyline(c.nodeIds)}" style="stroke-width:16;stroke-dasharray:36 26"/>`;
+      routes += `<path class="route-alt" d="${routePath(c)}" style="stroke-width:${16 * k};stroke-dasharray:${36 * k} ${26 * k}"/>`;
       const mid = c.nodeIds[Math.floor(c.nodeIds.length / 2)];
       const [mx, my] = P(mid);
-      routes += `<g transform="translate(${mx} ${my - 70})"><rect x="-130" y="-34" width="260" height="56" rx="8" fill="var(--surface)" stroke="var(--stroke-strong)" stroke-width="3"/><text class="alt-label" text-anchor="middle" y="6" style="font-size:34px">${esc(c.label)}</text></g>`;
+      routes += `<g transform="translate(${mx} ${my - 70 * k}) scale(${k})"><rect x="-130" y="-34" width="260" height="56" rx="8" fill="var(--surface)" stroke="var(--stroke-strong)" stroke-width="3"/><text class="alt-label" text-anchor="middle" y="6" style="font-size:34px">${esc(c.label)}</text></g>`;
     }
-    for (const l of graph.links.values()) {
-      const r = state.result.blocked.find((b) => b.text.startsWith(l.name + ':'));
-      if (!r) continue;
-      if (!blockedIds().has(l.id)) continue;
-      const [x1, y1] = P(l.from), [x2, y2] = P(l.to);
-      blocked += `<path class="blocked" d="M${x1} ${y1}L${x2} ${y2}" style="stroke-width:10;stroke-dasharray:12 14"/>`;
-    }
+    const ids = blockedIds();
+    for (const l of graph.links.values()) if (ids.has(l.id)) blocked += `<path class="blocked" d="${d(linkPts(l))}" style="stroke-width:${10 * k};stroke-dasharray:${12 * k} ${14 * k}"/>`;
   }
   if (sel) {
-    const ids = sel.nodeIds;
-    routes += `<path class="route-sel-halo" d="${polyline(ids)}" style="stroke-width:44"/><path class="route-sel" d="${polyline(ids)}" style="stroke-width:26"/>`;
+    const path = routePath(sel);
+    routes += `<path class="route-sel-halo" d="${path}" style="stroke-width:${44 * k}"/><path class="route-sel" d="${path}" style="stroke-width:${26 * k}"/>`;
     if (state.guide && state.screen === 'guide') {
       const step = state.guide.steps[state.guide.idx];
-      const upto = ids.indexOf(step.nodeId);
-      if (upto > 0) routes += `<path class="route-done" d="${polyline(ids.slice(0, upto + 1))}" style="stroke-width:26"/>`;
+      const upto = sel.nodeIds.indexOf(step.nodeId);
+      if (upto > 0) routes += `<path class="route-done" d="${routePath({ arcs: sel.arcs.slice(0, upto) })}" style="stroke-width:${26 * k}"/>`;
       const [vx, vy] = P(step.nodeId);
-      marks += `<g transform="translate(${vx} ${vy})"><circle r="46" fill="var(--surface)" stroke="var(--brand)" stroke-width="10"/><circle r="22" fill="var(--brand)"/></g>`;
+      marks += `<g transform="translate(${vx} ${vy}) scale(${k})"><circle r="46" fill="var(--surface)" stroke="var(--brand)" stroke-width="10"/><circle r="22" fill="var(--brand)"/></g>`;
     }
   }
   // 地名
   let labels = '';
   const pinned = new Set([state.origin, ...state.vias, state.dest].filter(Boolean));
-  for (const n of graph.nodes.values()) {
+  for (const n of nodes) {
     if (!n.name) continue;
     const major = n.poi;
     const below = pinned.has(n.id); // 旗と重ならないよう、旗のある地点は下に書く
-    labels += `<text class="node-label${major ? '' : ' node-label--minor'}" x="${n.x + 40}" y="${-n.y + (below ? 90 : -40)}" style="font-size:${major ? 56 : 44}px;stroke-width:14px">${esc(n.name)}</text>`;
+    labels += `<text class="node-label${major ? '' : ' node-label--minor'}" x="${n.x + 40 * k}" y="${-n.y + (below ? 90 : -40) * k}" style="font-size:${(major ? 56 : 44) * k}px;stroke-width:${14 * k}px">${esc(n.name)}</text>`;
   }
   const pin = (id, text) => {
     if (!id) return '';
     const [x, y] = P(id);
-    return `<g transform="translate(${x} ${y})"><rect x="-74" y="-118" width="148" height="70" rx="8" fill="var(--brand)"/><path d="M-18 -50L0 -18L18 -50Z" fill="var(--brand)"/><text class="pin-text" text-anchor="middle" y="-71" style="font-size:38px">${text}</text></g>`;
+    return `<g transform="translate(${x} ${y}) scale(${k})"><rect x="-74" y="-118" width="148" height="70" rx="8" fill="var(--brand)"/><path d="M-18 -50L0 -18L18 -50Z" fill="var(--brand)"/><text class="pin-text" text-anchor="middle" y="-71" style="font-size:38px">${text}</text></g>`;
   };
-  marks += pin(state.origin, '出発') + state.vias.map((v, i) => pin(v, state.vias.length > 1 ? `経由${i + 1}` : '経由')).join('') + pin(state.dest, '目的地');
+  marks += pin(state.origin, '出発') + state.vias.map((vi, i) => pin(vi, state.vias.length > 1 ? `経由${i + 1}` : '経由')).join('') + pin(state.dest, '目的地');
 
-  const label = sel ? `地図。選んだ経路は ${sel.nodeIds.map(nodeName).join('、')} を通ります。` : '地図。サンプル市の道路網です。';
-  return `<svg class="mapsvg" viewBox="${vb.join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(label)}">${roads}${blocked}${routes}${labels}${marks}</svg>`;
+  const picking = state.screen === 'search' && !pois.length;
+  const label = sel ? `地図。選んだ経路は ${sel.nodeIds.length} か所の交差点を通ります。` : `地図。${AREAS[state.area].label}の道路網です。${picking ? '押した場所にいちばん近い交差点を選びます。' : ''}`;
+  return `<svg class="mapsvg${picking ? ' mapsvg--pick' : ''}" viewBox="${vb.join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(label)}">${roads}${blocked}${routes}${labels}${marks}</svg>`;
 }
 
 function blockedIds() {
   // 条件で通れないリンク（選択中の条件に基づく）
-  const set = new Set();
-  if (!state.result) return set;
-  for (const l of graph.links.values()) if (state.result.blocked.some((b) => b.text.startsWith(l.name + ':'))) set.add(l.id);
-  return set;
+  return new Set(state.result?.blocked?.map((b) => b.linkId).filter(Boolean) || []);
 }
 
 function legend() {
@@ -158,21 +185,80 @@ function legend() {
     items.push([sw('stroke="var(--ink-tertiary)" stroke-width="3" stroke-dasharray="6 4"'), 'ほかの候補（破線）']);
     items.push([sw('stroke="var(--danger)" stroke-width="2" stroke-dasharray="2 3"'), '条件で除外（点線）']);
   }
+  if (state.showNarrow) {
+    items.push([sw('stroke="var(--warning-ink)" stroke-width="4"'), 'やや狭い（L2）']);
+    items.push([sw('stroke="var(--danger)" stroke-width="4"'), 'すれ違い困難（L3）']);
+    items.push([sw('stroke="var(--danger-ink)" stroke-width="4"'), '非常に狭い（L4）']);
+    items.push([sw('stroke="var(--ink)" stroke-width="4"'), '通れない（L5）']);
+  }
   items.push([sw('stroke="var(--ink-tertiary)" stroke-width="1.5" stroke-dasharray="1 3"'), '幅員データなし']);
-  return `<div class="legend" aria-label="凡例">${items.map(([s, t]) => `<span>${s}${t}</span>`).join('')}</div>`;
+  return `<div class="legend" aria-label="凡例">${items.map(([sv, t]) => `<span>${sv}${t}</span>`).join('')}</div>`;
 }
 
 // ------------------------------------------------------------------ 画面
+function narrowSwitch() {
+  return `<label class="f2-switch" for="o-showNarrow">
+      <input id="o-showNarrow" type="checkbox" role="switch" class="f2-switch__track" data-input="showNarrow" ${state.showNarrow ? 'checked' : ''}>
+      <span>道の狭さを色で表示（いまの車両で判定）</span><span class="f2-switch__state" aria-hidden="true">${state.showNarrow ? 'オン' : 'オフ'}</span>
+    </label>`;
+}
+
+function areaSection() {
+  return `
+      <section class="section" aria-labelledby="h-area">
+        <h3 id="h-area">エリア</h3>
+        <div class="f2-field">
+          <label class="f2-label" for="area">道路データ</label>
+          <select id="area" class="f2-select" data-input="area">
+            ${Object.entries(AREAS).map(([id, a]) => `<option value="${id}" ${state.area === id ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}
+          </select>
+        </div>
+        ${narrowSwitch()}
+      </section>`;
+}
+
+function pickSection() {
+  const place = (id, kind) => `<div class="place">${icon('location')}<div><div class="place__kind">${kind}</div><div class="place__name">${id ? esc(nodeName(id)) : '<span class="muted">まだ選んでいません</span>'}</div></div></div>`;
+  return `
+      <section class="section" aria-labelledby="h-pick">
+        <h3 id="h-pick">出発地と目的地</h3>
+        <p class="small muted">このエリアには施設名のデータがないので、地図を押して選びます（押した場所にいちばん近い交差点になります）。</p>
+        <fieldset class="f2-radiogroup">
+          <legend class="f2-radiogroup__legend">地図を押したときに設定するもの</legend>
+          <label class="f2-radio"><input class="f2-radio__dot" type="radio" name="pick" value="origin" data-input="pick" ${state.pick === 'origin' ? 'checked' : ''}>出発地</label>
+          <label class="f2-radio"><input class="f2-radio__dot" type="radio" name="pick" value="dest" data-input="pick" ${state.pick === 'dest' ? 'checked' : ''}>目的地</label>
+        </fieldset>
+        ${place(state.origin, '出発地')}
+        ${place(state.dest, '目的地')}
+      </section>`;
+}
+
 function screenSearch() {
   const q = state.query.trim();
   const list = pois.filter((n) => n.id !== state.origin && (!q || n.name.includes(q)));
-  const canGo = !!state.dest;
+  const canGo = !!state.dest && !!state.origin;
+  if (!pois.length) {
+    return {
+      body: `
+      <div>
+        <h2 class="screen-title" tabindex="-1">出発地と目的地を選ぶ</h2>
+        <p class="lead">目的地を決めると、案内を始める前にルートの条件と候補を確認する画面に進みます。</p>
+      </div>
+      ${areaSection()}
+      ${pickSection()}`,
+      foot: `
+      <span class="grow"></span>
+      <button type="button" class="f2-btn f2-btn--primary" data-action="decide" ${canGo ? '' : 'aria-disabled="true" aria-describedby="decide-why"'}>${icon('flag')}目的地に決定</button>
+      ${canGo ? '' : '<span class="f2-hint" id="decide-why">地図で出発地と目的地を選ぶと決定できます。</span>'}`,
+    };
+  }
   return {
     body: `
       <div>
         <h2 class="screen-title" tabindex="-1">目的地を探す</h2>
         <p class="lead">目的地を決めると、案内を始める前にルートの条件と候補を確認する画面に進みます。</p>
       </div>
+      ${areaSection()}
       <section class="section" aria-labelledby="h-from">
         <h3 id="h-from">出発地</h3>
         <div class="place">${icon('location')}<div><div class="place__kind">現在地</div><div class="place__name">${esc(nodeName(state.origin))}</div></div></div>
@@ -294,6 +380,7 @@ function optionsSection() {
       <div class="switches">
         ${sw('useExpressway', '高速道路を使う')}
         ${sw('hasEtc', 'ETC 車載器あり')}
+        ${narrowSwitch()}
       </div>
     </section>`;
 }
@@ -475,7 +562,9 @@ function render() {
   const view = { search: screenSearch, compare: screenCompare, guide: screenGuide, arrive: screenArrive }[state.screen]();
   const focusId = document.activeElement?.id;
   const sel = document.activeElement && 'selectionStart' in document.activeElement ? document.activeElement.selectionStart : null;
-  document.getElementById('map').innerHTML = mapSvg() + legend() + `<span class="attribution">${esc(SAMPLE_AREA.meta.name)}・地図表示は試作の模式図</span>`;
+  const badge = document.getElementById('data-badge');
+  if (badge) badge.textContent = state.area === 'sample' ? '架空データ' : '実データ（試験）';
+  document.getElementById('map').innerHTML = mapSvg() + legend() + `<span class="attribution">${esc(AREAS[state.area].attribution)}</span>`;
   document.getElementById('panel').innerHTML = `<div class="panel__scroll" id="scroll">${view.body}</div><div class="panel__foot">${view.foot}</div>`;
   document.getElementById('live').textContent = state.announce;
   state.announce = '';
@@ -495,6 +584,20 @@ function advance() {
   const g = state.guide;
   if (g.idx < g.steps.length - 2) { g.idx++; render(); } else { stopAuto(); g.idx = g.steps.length - 1; go('arrive'); }
 }
+
+// 地図を押して地点を選ぶ（施設名のないエリア）
+document.getElementById('map').addEventListener('click', (e) => {
+  const svg = e.target.closest('svg.mapsvg--pick');
+  if (!svg) return;
+  const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+  const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+  let best = null, bd = Infinity;
+  for (const n of graph.nodes.values()) { const dd = Math.hypot(n.x - p.x, -n.y - p.y); if (dd < bd) { bd = dd; best = n; } }
+  if (!best) return;
+  if (state.pick === 'origin') { state.origin = best.id; if (state.dest === best.id) state.dest = null; state.pick = 'dest'; state.announce = '出発地を選びました。次に目的地を選んでください。'; }
+  else { if (best.id === state.origin) { state.announce = '出発地と同じ地点です。別の場所を選んでください。'; render(); return; } state.dest = best.id; state.announce = '目的地を選びました。'; }
+  render();
+});
 
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-action]');
@@ -549,7 +652,7 @@ document.addEventListener('click', (e) => {
     render();
   }
   else if (a === 'clear-reports') { state.reports = []; saveReports([]); state.announce = 'この端末の報告をすべて消しました。'; render(); }
-  else if (a === 'new') { state.dest = null; state.vias = []; state.query = ''; state.result = null; state.calc = null; state.guide = null; go('search'); }
+  else if (a === 'new') { state.dest = null; state.vias = []; state.query = ''; if (!pois.length) state.pick = 'dest'; state.result = null; state.calc = null; state.guide = null; go('search'); }
 });
 
 document.addEventListener('input', (e) => {
@@ -564,6 +667,9 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', (e) => {
   const t = e.target;
+  if (t.dataset.input === 'area') { setArea(t.value); state.announce = `${AREAS[t.value].label}に切り替えました。`; render(); return; }
+  if (t.dataset.input === 'showNarrow') { state.showNarrow = t.checked; render(); return; }
+  if (t.dataset.input === 'pick') { state.pick = t.value; render(); return; }
   if (t.dataset.input === 'via') { const v = [...state.vias]; v[+t.dataset.index] = t.value; state.vias = v; render(); }
   else if (t.dataset.input === 'rkind') { state.reportDraft.kind = t.value; state.reportErrors = []; render(); }
   else if (t.dataset.input === 'rlink') { state.reportDraft.linkId = t.value; }

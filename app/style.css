@@ -173,3 +173,5 @@ details.blocked-list .kind { color: var(--ink-tertiary); font-size: 12px; }
 .empty svg.f2-icon { width: 32px; height: 32px; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+.mapsvg--pick { cursor: crosshair; }

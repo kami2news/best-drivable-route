@@ -46,7 +46,7 @@ export function prepare(graph, vehicle, options = DEFAULT_OPTIONS, params = PARA
     pass.set(link.id, c.passable);
     const rn = reportNote(link, opts.ownReports?.get(link.id));
     if (rn) reportNotes.set(link.id, rn);
-    if (!c.passable) blocked.push(...c.reasons);
+    if (!c.passable) blocked.push(...c.reasons.map((r) => ({ ...r, linkId: link.id })));
     notes.push(...c.notes);
     load.set(link.id, roadLoad(link, vehicle, opts, params));
   }

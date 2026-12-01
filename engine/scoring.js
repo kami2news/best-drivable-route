@@ -116,11 +116,11 @@ export function confidenceOf(link, width, options = {}) {
   // 利用者の報告がたまっている道（未確認）と、自分が報告した道は安全側に「低」（v0.9 §27・§28）
   if (link.reportFlags?.needsCheck || options.ownReports?.get(link.id)?.lowConfidence) return 'low';
   const base = link.confidence || (width.status !== 'measured' ? 'low' : link.verified ? 'high' : 'medium');
-  return isStale(link, options.today, options.params) ? ({ high: 'medium', medium: 'low', low: 'low' })[base] : base;
+  return isOutdated(link, options.today, options.params) ? ({ high: 'medium', medium: 'low', low: 'low' })[base] : base;
 }
 
 /** 幅員の観測がすべて古いか（v0.9 §61）。today を渡さなければ判定しない */
-export function isStale(link, today, params = PARAMS) {
+export function isOutdated(link, today, params = PARAMS) {
   if (!today) return false;
   const dates = (link.widths || []).map((w) => w.date).filter(Boolean);
   if (!dates.length) return false;

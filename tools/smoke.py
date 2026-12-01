@@ -81,6 +81,18 @@ with sync_playwright() as p:
         pg.evaluate("document.documentElement.dataset.theme='dark'")
         pg.fill('#q', 'モール'); pg.click('[data-action=pick]'); pg.click('[data-action=decide]')
         pg.screenshot(path=str(out / f'{name}-8-dark.png'), full_page=True)
+        # 実データのエリア: 地図を押して出発地・目的地を選ぶ
+        pg.click('[data-action=back]')
+        pg.select_option('#area', 'tsurugamine')
+        assert pg.inner_text('.screen-title') == '出発地と目的地を選ぶ'
+        box = pg.locator('svg.mapsvg').bounding_box()
+        pg.mouse.click(box['x'] + box['width'] * 0.45, box['y'] + box['height'] * 0.6)
+        pg.mouse.click(box['x'] + box['width'] * 0.5, box['y'] + box['height'] * 0.3)
+        assert pg.get_attribute('[data-action=decide]', 'aria-disabled') is None
+        pg.click('[data-action=decide]')
+        assert pg.inner_text('.screen-title') == 'ルートの条件と候補'
+        assert pg.locator('.cand').count() >= 1
+        pg.screenshot(path=str(out / f'{name}-9-real.png'), full_page=True)
         pg.evaluate("localStorage.clear()")
         pg.close()
     b.close()

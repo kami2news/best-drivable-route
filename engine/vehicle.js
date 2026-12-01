@@ -14,6 +14,32 @@ export const DEFAULT_VEHICLE = Object.freeze({
   note: 'フリード AIR（FF）の諸元。車種を選ぶか、車検証の寸法で上書きしてください。',
 });
 
+/**
+ * 車格の 4 区分（DEC-010）。狭路の判定は実際の車幅ではなく、区分の「判定幅」で行う。
+ * 判定幅＝区分の上限幅（安全側）。軽と小型の上限は道路運送車両法の規格、
+ * 普通は 1.80 m で区切り、大型は入力の上限 2.00 m。
+ * 区分ごとに閾値が 1 組に決まるので、道路ごとの狭路レベルを区分別に DB へ前計算して溜められる。
+ */
+export const VEHICLE_CLASSES = Object.freeze({
+  kei: Object.freeze({ id: 'kei', label: '軽自動車', judgeWidthM: 1.48 }),
+  compact: Object.freeze({ id: 'compact', label: '小型（5ナンバー）', judgeWidthM: 1.70 }),
+  mid: Object.freeze({ id: 'mid', label: '普通（全幅 1.80 m まで）', judgeWidthM: 1.80 }),
+  large: Object.freeze({ id: 'large', label: '大型（全幅 1.80 m 超）', judgeWidthM: 2.00 }),
+});
+export const CLASS_ORDER = Object.freeze(['kei', 'compact', 'mid', 'large']);
+
+/** 全幅から区分を決める（判定幅が全幅以上になる最小の区分） */
+export function classOfWidth(widthM) {
+  const id = CLASS_ORDER.find((c) => widthM <= VEHICLE_CLASSES[c].judgeWidthM + 1e-9);
+  return VEHICLE_CLASSES[id ?? 'large'];
+}
+
+/** 狭路の判定に使う車両（全幅を区分の判定幅に置き換えたもの）。規制（車幅制限など）の判定には使わない */
+export function judgeVehicle(vehicle) {
+  const cls = classOfWidth(vehicle.widthM);
+  return { ...vehicle, cls: cls.id, widthM: cls.judgeWidthM };
+}
+
 /** 入力の妥当性の範囲（普通乗用車として扱う範囲。範囲外は入力の誤りとみなす） */
 export const VEHICLE_LIMITS = Object.freeze({
   lengthM: { min: 2.5, max: 5.5, label: '全長' },

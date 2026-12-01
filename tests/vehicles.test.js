@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VEHICLE_SPECS, VEHICLE_CLASSES, specToVehicle, vehicleFromSpec } from '../data/vehicles.js';
-import { validateVehicle, narrowLevelOf, narrowThresholds } from '../engine/index.js';
+import { VEHICLE_SPECS, specToVehicle, vehicleFromSpec } from '../data/vehicles.js';
+import { validateVehicle, narrowLevelOf, narrowThresholds, VEHICLE_CLASSES, classOfWidth } from '../engine/index.js';
 
 const MAKER_DOMAINS = ['toyota.jp', 'honda.co.jp', 'nissan.co.jp', 'suzuki.co.jp', 'daihatsu.co.jp', 'mazda.co.jp'];
 
@@ -15,13 +15,10 @@ test('車種データ: id が重複せず、すべて入力検査を通る', () 
   }
 });
 
-test('車種データ: 車格の区分と全幅が合っている', () => {
-  const order = ['kei', 'compact', 'mid', 'large'];
+test('車種データ: 区分は全幅から決まる区分と一致する', () => {
   for (const s of VEHICLE_SPECS) {
-    const i = order.indexOf(s.cls);
-    assert.ok(i >= 0, `${s.id}: 区分が不明`);
-    assert.ok(s.widthMm <= VEHICLE_CLASSES[s.cls].maxWidthMm, `${s.id}: 区分の上限を超えている`);
-    if (i > 0) assert.ok(s.widthMm > VEHICLE_CLASSES[order[i - 1]].maxWidthMm, `${s.id}: 1 つ下の区分に入る`);
+    assert.ok(VEHICLE_CLASSES[s.cls], `${s.id}: 区分が不明`);
+    assert.equal(classOfWidth(s.widthMm / 1000).id, s.cls, s.id);
   }
 });
 

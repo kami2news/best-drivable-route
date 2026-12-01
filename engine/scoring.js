@@ -1,5 +1,6 @@
 // 通行可否（ハード）と快適性コスト（ソフト）を分けて評価する（v0.9 §8〜§13・§27・§46）
 import { PARAMS } from './params.js';
+import { VEHICLE_CLASSES, CLASS_ORDER, classOfWidth } from './vehicle.js';
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
@@ -40,28 +41,53 @@ export function narrowThresholds(vehicle, params = PARAMS) {
 }
 
 /**
- * 幅員を解決する。
+ * 幅員を区分ごとに解決する（DB に前計算して溜める値と同じもの）。
  * - measured: 出典が 1 つ、または出典どうしの差が 1.0 m 以内（小さい方を使う）
  * - conflict: 出典の差が 1.0 m を超える。快適性は小さい方（安全側）、除外の判定は大きい方（断定しない）
  * - unknown: データなし。道路種別ごとに「この程度に狭いかもしれない」レベルとみなす（安全側）
+ * hardBlocked: どの出典でも「判定幅＋余裕」に足りない（物理的に入らない）
  */
-export function resolveWidth(link, vehicle, params = PARAMS) {
+export function resolveWidthByClass(link, clsId, params = PARAMS) {
+  const cls = VEHICLE_CLASSES[clsId];
+  const jv = { widthM: cls.judgeWidthM };
   // 有効幅員（路肩・常時の駐車などを除いた幅、v0.9 §26 effective_width）があればそれを優先する
   const values = Number.isFinite(link.effectiveWidthM)
     ? [link.effectiveWidthM]
     : (link.widths || []).map((w) => w.valueM).filter((v) => Number.isFinite(v));
   if (values.length === 0) {
     const level = params.unknownWidthLevel[link.roadClass] ?? 4; // 種別も不明なら細街路と同じ扱い
-    return { status: 'unknown', level, passLevel: null, values, widthM: null,
+    return { cls: clsId, status: 'unknown', level, passLevel: null, widthM: null, maxM: null, hardBlocked: false,
       note: `幅員不明（安全側に狭路レベル ${level} とみなす）` };
   }
   const min = Math.min(...values), max = Math.max(...values);
-  const level = narrowLevelOf(min, link.oneway, vehicle, params);
+  const level = narrowLevelOf(min, link.oneway, jv, params);
+  const hardBlocked = max < cls.judgeWidthM + params.hard.minClearanceM;
   if (max - min > 1.0) {
-    return { status: 'conflict', level, passLevel: narrowLevelOf(max, link.oneway, vehicle, params), values, widthM: min,
+    return { cls: clsId, status: 'conflict', level, passLevel: narrowLevelOf(max, link.oneway, jv, params), widthM: min, maxM: max, hardBlocked,
       note: `出典により幅員が ${min}〜${max} m と食い違う（安全側に ${min} m で評価）` };
   }
-  return { status: 'measured', level, passLevel: level, values, widthM: min, note: `幅員 ${min} m` };
+  return { cls: clsId, status: 'measured', level, passLevel: level, widthM: min, maxM: max, hardBlocked, note: `幅員 ${min} m` };
+}
+
+/**
+ * 車両に対して幅員を解決する。狭路の判定は車両の区分（判定幅）で行う。
+ * リンクに DB から読んだ区分別の値（classLevels）があり、係数の版が同じならそれを使う。
+ */
+export function resolveWidth(link, vehicle, params = PARAMS) {
+  const clsId = classOfWidth(vehicle.widthM).id;
+  const stored = link.classLevels;
+  if (stored && stored.version === params.version && stored[clsId]) return stored[clsId];
+  return resolveWidthByClass(link, clsId, params);
+}
+
+/** 区分ごとの閾値（DB の class_thresholds に入れる表） */
+export function classThresholds(params = PARAMS) {
+  return CLASS_ORDER.map((id) => {
+    const c = VEHICLE_CLASSES[id];
+    return { cls: id, label: c.label, judgeWidthM: c.judgeWidthM,
+      hardMinWidthM: Math.round((c.judgeWidthM + params.hard.minClearanceM) * 100) / 100,
+      levels: narrowThresholds({ widthM: c.judgeWidthM }, params) };
+  });
 }
 
 /** 道路の Confidence（v0.9 §27）。データに明示があればそれを使う */
@@ -89,8 +115,8 @@ export function checkPassable(link, vehicle, options, params = PARAMS) {
 
   const w = resolveWidth(link, vehicle, params);
   // 物理的に入らない（どの出典でも全幅＋余裕に足りない）
-  if (w.passLevel !== null && w.values.length && Math.max(...w.values) < vehicle.widthM + params.hard.minClearanceM) {
-    reasons.push({ kind: 'physical', text: `${link.name}: 幅員 ${Math.max(...w.values)} m で車幅＋${params.hard.minClearanceM} m に足りない` });
+  if (w.passLevel !== null && w.hardBlocked) {
+    reasons.push({ kind: 'physical', text: `${link.name}: 幅員 ${w.maxM} m で判定幅 ${VEHICLE_CLASSES[w.cls].judgeWidthM} m＋${params.hard.minClearanceM} m に足りない` });
   } else if (w.passLevel !== null) {
     const policy = params.narrow.policy[options.narrowPolicy || 'standard'];
     if (w.passLevel >= policy.excludeFrom) {

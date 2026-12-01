@@ -1288,8 +1288,11 @@ details.blocked-list .kind { color: var(--ink-tertiary); font-size: 12px; }
 // 単位の約束: 運転負荷は「点」。おすすめ候補では 1 点 = 30 秒の遠回りに相当する（Time Benefit から決まる）。
 
 const PARAMS_STATUS = '提案値 v2（未承認）';
+/** 係数の版。DB に保存する区分別の狭路レベルは、この版と組にして持つ */
+const PARAMS_VERSION = 'v2';
 
 const PARAMS = Object.freeze({
+  version: PARAMS_VERSION,
   // ---- 狭路レベル（v0.9 §11.1）。W = 有効幅員、v = 車両全幅 ----
   // 一方通行は余裕 m = W − v、双方向はすれ違いの余裕 p = W − 2v も見る（どちらか悪い方）
   narrow: {
@@ -1396,6 +1399,32 @@ const DEFAULT_VEHICLE = Object.freeze({
   minTurnRadiusM: 5.2,
   note: 'フリード AIR（FF）の諸元。車種を選ぶか、車検証の寸法で上書きしてください。',
 });
+
+/**
+ * 車格の 4 区分（DEC-010）。狭路の判定は実際の車幅ではなく、区分の「判定幅」で行う。
+ * 判定幅＝区分の上限幅（安全側）。軽と小型の上限は道路運送車両法の規格、
+ * 普通は 1.80 m で区切り、大型は入力の上限 2.00 m。
+ * 区分ごとに閾値が 1 組に決まるので、道路ごとの狭路レベルを区分別に DB へ前計算して溜められる。
+ */
+const VEHICLE_CLASSES = Object.freeze({
+  kei: Object.freeze({ id: 'kei', label: '軽自動車', judgeWidthM: 1.48 }),
+  compact: Object.freeze({ id: 'compact', label: '小型（5ナンバー）', judgeWidthM: 1.70 }),
+  mid: Object.freeze({ id: 'mid', label: '普通（全幅 1.80 m まで）', judgeWidthM: 1.80 }),
+  large: Object.freeze({ id: 'large', label: '大型（全幅 1.80 m 超）', judgeWidthM: 2.00 }),
+});
+const CLASS_ORDER = Object.freeze(['kei', 'compact', 'mid', 'large']);
+
+/** 全幅から区分を決める（判定幅が全幅以上になる最小の区分） */
+function classOfWidth(widthM) {
+  const id = CLASS_ORDER.find((c) => widthM <= VEHICLE_CLASSES[c].judgeWidthM + 1e-9);
+  return VEHICLE_CLASSES[id ?? 'large'];
+}
+
+/** 狭路の判定に使う車両（全幅を区分の判定幅に置き換えたもの）。規制（車幅制限など）の判定には使わない */
+function judgeVehicle(vehicle) {
+  const cls = classOfWidth(vehicle.widthM);
+  return { ...vehicle, cls: cls.id, widthM: cls.judgeWidthM };
+}
 
 /** 入力の妥当性の範囲（普通乗用車として扱う範囲。範囲外は入力の誤りとみなす） */
 const VEHICLE_LIMITS = Object.freeze({
@@ -1524,6 +1553,7 @@ const MANEUVER_LABEL = {
 // ---- engine/scoring.js
 // 通行可否（ハード）と快適性コスト（ソフト）を分けて評価する（v0.9 §8〜§13・§27・§46）
 
+
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
 /** 幅員と車幅から狭路レベル 0〜5 を求める（v0.9 §11.1） */
@@ -1563,28 +1593,53 @@ function narrowThresholds(vehicle, params = PARAMS) {
 }
 
 /**
- * 幅員を解決する。
+ * 幅員を区分ごとに解決する（DB に前計算して溜める値と同じもの）。
  * - measured: 出典が 1 つ、または出典どうしの差が 1.0 m 以内（小さい方を使う）
  * - conflict: 出典の差が 1.0 m を超える。快適性は小さい方（安全側）、除外の判定は大きい方（断定しない）
  * - unknown: データなし。道路種別ごとに「この程度に狭いかもしれない」レベルとみなす（安全側）
+ * hardBlocked: どの出典でも「判定幅＋余裕」に足りない（物理的に入らない）
  */
-function resolveWidth(link, vehicle, params = PARAMS) {
+function resolveWidthByClass(link, clsId, params = PARAMS) {
+  const cls = VEHICLE_CLASSES[clsId];
+  const jv = { widthM: cls.judgeWidthM };
   // 有効幅員（路肩・常時の駐車などを除いた幅、v0.9 §26 effective_width）があればそれを優先する
   const values = Number.isFinite(link.effectiveWidthM)
     ? [link.effectiveWidthM]
     : (link.widths || []).map((w) => w.valueM).filter((v) => Number.isFinite(v));
   if (values.length === 0) {
     const level = params.unknownWidthLevel[link.roadClass] ?? 4; // 種別も不明なら細街路と同じ扱い
-    return { status: 'unknown', level, passLevel: null, values, widthM: null,
+    return { cls: clsId, status: 'unknown', level, passLevel: null, widthM: null, maxM: null, hardBlocked: false,
       note: `幅員不明（安全側に狭路レベル ${level} とみなす）` };
   }
   const min = Math.min(...values), max = Math.max(...values);
-  const level = narrowLevelOf(min, link.oneway, vehicle, params);
+  const level = narrowLevelOf(min, link.oneway, jv, params);
+  const hardBlocked = max < cls.judgeWidthM + params.hard.minClearanceM;
   if (max - min > 1.0) {
-    return { status: 'conflict', level, passLevel: narrowLevelOf(max, link.oneway, vehicle, params), values, widthM: min,
+    return { cls: clsId, status: 'conflict', level, passLevel: narrowLevelOf(max, link.oneway, jv, params), widthM: min, maxM: max, hardBlocked,
       note: `出典により幅員が ${min}〜${max} m と食い違う（安全側に ${min} m で評価）` };
   }
-  return { status: 'measured', level, passLevel: level, values, widthM: min, note: `幅員 ${min} m` };
+  return { cls: clsId, status: 'measured', level, passLevel: level, widthM: min, maxM: max, hardBlocked, note: `幅員 ${min} m` };
+}
+
+/**
+ * 車両に対して幅員を解決する。狭路の判定は車両の区分（判定幅）で行う。
+ * リンクに DB から読んだ区分別の値（classLevels）があり、係数の版が同じならそれを使う。
+ */
+function resolveWidth(link, vehicle, params = PARAMS) {
+  const clsId = classOfWidth(vehicle.widthM).id;
+  const stored = link.classLevels;
+  if (stored && stored.version === params.version && stored[clsId]) return stored[clsId];
+  return resolveWidthByClass(link, clsId, params);
+}
+
+/** 区分ごとの閾値（DB の class_thresholds に入れる表） */
+function classThresholds(params = PARAMS) {
+  return CLASS_ORDER.map((id) => {
+    const c = VEHICLE_CLASSES[id];
+    return { cls: id, label: c.label, judgeWidthM: c.judgeWidthM,
+      hardMinWidthM: Math.round((c.judgeWidthM + params.hard.minClearanceM) * 100) / 100,
+      levels: narrowThresholds({ widthM: c.judgeWidthM }, params) };
+  });
 }
 
 /** 道路の Confidence（v0.9 §27）。データに明示があればそれを使う */
@@ -1612,8 +1667,8 @@ function checkPassable(link, vehicle, options, params = PARAMS) {
 
   const w = resolveWidth(link, vehicle, params);
   // 物理的に入らない（どの出典でも全幅＋余裕に足りない）
-  if (w.passLevel !== null && w.values.length && Math.max(...w.values) < vehicle.widthM + params.hard.minClearanceM) {
-    reasons.push({ kind: 'physical', text: `${link.name}: 幅員 ${Math.max(...w.values)} m で車幅＋${params.hard.minClearanceM} m に足りない` });
+  if (w.passLevel !== null && w.hardBlocked) {
+    reasons.push({ kind: 'physical', text: `${link.name}: 幅員 ${w.maxM} m で判定幅 ${VEHICLE_CLASSES[w.cls].judgeWidthM} m＋${params.hard.minClearanceM} m に足りない` });
   } else if (w.passLevel !== null) {
     const policy = params.narrow.policy[options.narrowPolicy || 'standard'];
     if (w.passLevel >= policy.excludeFrom) {
@@ -2083,16 +2138,9 @@ const SAMPLE_AREA = {
 
 const VEHICLES_CHECKED = '2026-12-01';
 
-/** 車格の区分。軽と小型（5 ナンバー）の上限は道路運送車両法の規格 */
-const VEHICLE_CLASSES = Object.freeze({
-  kei: { label: '軽自動車', maxWidthMm: 1480 },
-  compact: { label: '小型（5ナンバー）', maxWidthMm: 1700 },
-  mid: { label: '普通（全幅 1.70〜1.80 m）', maxWidthMm: 1800 },
-  large: { label: '大型（全幅 1.80 m 超）', maxWidthMm: 2000 },
-});
 
 /**
- * @typedef {{id:string, maker:string, model:string, variant?:string, cls:keyof VEHICLE_CLASSES,
+ * @typedef {{id:string, maker:string, model:string, variant?:string, cls:'kei'|'compact'|'mid'|'large',
  *   lengthMm:number, widthMm:number, heightMm:number, minTurnRadiusM:number, source:string}} VehicleSpec
  */
 
@@ -2390,7 +2438,8 @@ function vehicleSection() {
           <dt>全高</dt><dd>${state.vehicle.heightM} m</dd>
           <dt>最小回転半径</dt><dd>${state.vehicle.minTurnRadiusM} m</dd>
         </dl>
-        ${state.vehicle.id === DEFAULT_VEHICLE.id ? '<p class="small muted">標準の寸法で判定しています。車種を選ぶと、狭い道の判定がお使いの車に合います。</p>' : ''}
+        <p class="small" style="margin:0">判定区分: <strong>${esc(classOfWidth(state.vehicle.widthM).label)}</strong>（狭い道は全幅 ${classOfWidth(state.vehicle.widthM).judgeWidthM.toFixed(2)} m の車として判定）</p>
+        ${state.vehicle.id === DEFAULT_VEHICLE.id ? '<p class="small muted" style="margin:0">標準の寸法で判定しています。車種を選ぶと、狭い道の判定がお使いの車に合います。</p>' : ''}
         <div class="row"><button type="button" class="f2-btn f2-btn--outline" data-action="edit-vehicle">${icon('edit')}車両を編集</button></div>
       </section>`;
   }

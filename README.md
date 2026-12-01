@@ -20,20 +20,22 @@ engine/            経路エンジン（依存なしの JavaScript、ブラウ�
 prep/              データの下ごしらえ（道路縁から幅員を計算する試作）
 data/sample-area.js  架空の検証用道路網
 data/vehicles.js     日本車 23 車種の寸法（メーカー諸元、出典つき）
+db/                schema.sql（道路・車両 DB の表）、store.mjs（読み書き）。npm run db で data/navi.sqlite を作る
 app/               画面試作（KM1 準拠。検索 → 条件と候補 → 案内中 → 到着）
-tests/             検証ケース、v0.9 の例の校正、データ形式、幅員計算、A* の検証、車種データ（46 件）
+tests/             検証ケース、v0.9 の例の校正、データ形式、幅員計算、A* の検証、車種データ、DB（52 件）
 tools/             1 ファイル化・画面の通し確認・アイコン抽出・車種ごとの狭路の境目の表
 docs/              要件定義 v0.9（原本）、決定の記録、評価モデルの仕様案（N-04）、トレーサビリティ表（N-02）、
-                   道路データモデル、データ調査表（N-03）、日本車の車幅調査
+                   道路データモデル、データ調査表（N-03）、日本車の車幅調査、車格 4 区分と DB の設計
 dist/navi-prototype.html  1 ファイルにまとめた画面試作（ダブルクリックで開ける）
 ```
 
 ## 動かし方
 
-Node.js 20 以上。外部パッケージは不要です。GitHub Actions でも push のたびに `npm test` を実行します。
+Node.js 22.5 以上（DB に組み込みの node:sqlite を使うため）。外部パッケージは不要です。GitHub Actions でも push のたびに `npm test` を実行します。
 
 ```bash
 npm test                 # エンジンのテスト（node --test）
+npm run db               # 道路・車両 DB（data/navi.sqlite）を作る／更新する
 npm run build            # dist/navi-prototype.html を作り直す
 npm run serve            # http://localhost:8080/app/ で開発用の画面を開く
 python3 tools/smoke.py dist/navi-prototype.html shots/   # 画面の通し確認（Playwright が必要）

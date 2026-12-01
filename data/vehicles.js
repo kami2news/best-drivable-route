@@ -8,16 +8,9 @@
 
 export const VEHICLES_CHECKED = '2026-12-01';
 
-/** 車格の区分。軽と小型（5 ナンバー）の上限は道路運送車両法の規格 */
-export const VEHICLE_CLASSES = Object.freeze({
-  kei: { label: '軽自動車', maxWidthMm: 1480 },
-  compact: { label: '小型（5ナンバー）', maxWidthMm: 1700 },
-  mid: { label: '普通（全幅 1.70〜1.80 m）', maxWidthMm: 1800 },
-  large: { label: '大型（全幅 1.80 m 超）', maxWidthMm: 2000 },
-});
 
 /**
- * @typedef {{id:string, maker:string, model:string, variant?:string, cls:keyof VEHICLE_CLASSES,
+ * @typedef {{id:string, maker:string, model:string, variant?:string, cls:'kei'|'compact'|'mid'|'large',
  *   lengthMm:number, widthMm:number, heightMm:number, minTurnRadiusM:number, source:string}} VehicleSpec
  */
 

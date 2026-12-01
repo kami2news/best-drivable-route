@@ -5,8 +5,11 @@
 // 単位の約束: 運転負荷は「点」。おすすめ候補では 1 点 = 30 秒の遠回りに相当する（Time Benefit から決まる）。
 
 export const PARAMS_STATUS = '提案値 v2（未承認）';
+/** 係数の版。DB に保存する区分別の狭路レベルは、この版と組にして持つ */
+export const PARAMS_VERSION = 'v2';
 
 export const PARAMS = Object.freeze({
+  version: PARAMS_VERSION,
   // ---- 狭路レベル（v0.9 §11.1）。W = 有効幅員、v = 車両全幅 ----
   // 一方通行は余裕 m = W − v、双方向はすれ違いの余裕 p = W − 2v も見る（どちらか悪い方）
   narrow: {

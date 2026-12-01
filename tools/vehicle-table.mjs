@@ -1,6 +1,7 @@
 // 車種ごとの狭路レベルの境目を Markdown の表にする（docs/vehicle-survey.md 用）
 // 使い方: node tools/vehicle-table.mjs
-import { VEHICLE_SPECS, VEHICLE_CLASSES, specToVehicle, specName } from '../data/vehicles.js';
+import { VEHICLE_SPECS, specToVehicle, specName } from '../data/vehicles.js';
+import { VEHICLE_CLASSES } from '../engine/vehicle.js';
 import { narrowThresholds } from '../engine/scoring.js';
 const f = (x) => x.toFixed(2);
 const f3 = (x) => x.toFixed(3);

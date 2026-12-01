@@ -229,3 +229,13 @@ test('経由地（§50）: 5 か所まで、順番どおりに通る。6 か所�
   assert.match(six.message, /5 か所まで/);
   assert.equal(planRoutes(g, ['S', 'S'], DEFAULT_VEHICLE).ok, false);
 });
+
+test('ルート上の狭い区間（比較画面で事前に見せる）: L3 以上が続くところを 1 つにまとめる', async () => {
+  const { RoadGraph, planRoutes, DEFAULT_VEHICLE } = await import('../engine/index.js');
+  const { SAMPLE_AREA } = await import('../data/sample-area.js');
+  const r = planRoutes(new RoadGraph(SAMPLE_AREA), ['S', 'T'], DEFAULT_VEHICLE);
+  const fast = r.candidates.find((c) => c.id === 'fast');
+  assert.ok(fast.narrowSpots.length >= 1);
+  assert.equal(Math.round(fast.narrowSpots.reduce((a, s) => a + s.lengthM, 0)), Math.round(fast.narrowM));
+  assert.ok(fast.narrowSpots.every((s) => s.maxLevel >= 3 && s.names.length >= 1));
+});

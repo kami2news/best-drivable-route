@@ -411,6 +411,9 @@ function candCard(c, stale, maxLoad) {
         <span><span class="num__label">走りやすさ</span><span class="stars" aria-label="5 段階中 ${c.stars}">${'★'.repeat(c.stars)}<span class="stars__off">${'★'.repeat(5 - c.stars)}</span></span></span>
         <span><span class="num__label">狭路量（レベル 3 以上）</span><span class="cand__narrow">${km(c.narrowM)} km</span></span>
       </span>
+      ${c.narrowSpots?.length ? `<details class="small" style="margin-top:var(--space-xs)"><summary>狭い区間 ${c.narrowSpots.length} か所（合計 ${fmtDist(c.narrowM)}）</summary>
+        <ul style="margin:var(--space-xs) 0 0;padding-left:20px">${[...c.narrowSpots].sort((a, b) => b.maxLevel - a.maxLevel || b.lengthM - a.lengthM).slice(0, 6).map((sp) =>
+          `<li>${esc(sp.names.join('・'))}　${fmtDist(sp.lengthM)}、${{ 3: 'すれ違い困難', 4: '非常に狭い', 5: '通れないおそれ' }[sp.maxLevel]}（L${sp.maxLevel}）${sp.minWidthM ? `、幅 ${sp.minWidthM.toFixed(1)} m${sp.unknownWidth ? ' 以上と推定' : ''}` : '、幅は不明'}</li>`).join('')}</ul></details>` : ''}
       ${c.reportedM ? `<span class="small" style="display:block;margin-top:var(--space-xs)"><span class="f2-badge f2-badge--warning">報告のある道 ${fmtDist(c.reportedM)}</span> ${c.reportNotes.map(esc).join('。')}</span>` : ''}
       <ul class="reasons" aria-label="推奨の根拠">${c.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
       ${c.caveats.length ? `<ul class="caveats" aria-label="データについての注意">${c.caveats.map((t) => `<li>${icon('status-info')}<span>${esc(t)}</span></li>`).join('')}</ul>` : ''}

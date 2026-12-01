@@ -129,6 +129,9 @@ export function summarize(ctx, arcs, stops = []) {
   const notes = [];
   const reportNotes = [];
   let reportedM = 0;
+  // ルート上の狭い区間（L3 以上が続くところを 1 つにまとめる）。比較画面で事前に見せる
+  const narrowSpots = [];
+  let spot = null;
 
   arcs.forEach((arc, i) => {
     const L = ctx.load.get(arc.link.id);
@@ -140,6 +143,14 @@ export function summarize(ctx, arcs, stops = []) {
     for (const k of Object.keys(breakdown)) breakdown[k] += L.parts[k] || 0;
     levelM[L.level] += len;
     if (L.level >= 3) narrowM += len; // 狭路量（v0.9 §16）＝ L3 以上の長さ
+    if (L.level >= 3) {
+      if (!spot) { spot = { startIndex: i, names: [], lengthM: 0, maxLevel: 0, minWidthM: null, unknownWidth: false }; narrowSpots.push(spot); }
+      spot.lengthM += len;
+      spot.maxLevel = Math.max(spot.maxLevel, L.level);
+      if (!spot.names.includes(arc.link.name)) spot.names.push(arc.link.name);
+      if (Number.isFinite(L.width.widthM)) spot.minWidthM = spot.minWidthM === null ? L.width.widthM : Math.min(spot.minWidthM, L.width.widthM);
+      if (L.width.status !== 'measured') spot.unknownWidth = true;
+    } else spot = null;
     confM[L.confidence] += len;
     if (L.width.status === 'unknown') unknownWidthM += len;
     if (L.width.status === 'range') rangeWidthM += len;
@@ -172,7 +183,7 @@ export function summarize(ctx, arcs, stops = []) {
     load, roadPts, interPts, breakdown,
     stars: starsOf(distanceM ? load / (distanceM / 1000) : 0, params),
     narrowM, levelM, unknownWidthM, rangeWidthM, conflictCount, rightTurns, unsignalRight,
-    visibilityUnknown, unknownAttrs: [...unknownAttrs], reportedM, reportNotes,
+    visibilityUnknown, unknownAttrs: [...unknownAttrs], reportedM, reportNotes, narrowSpots,
     confidence, confidenceShare: { high: share(confM.high), medium: share(confM.medium), low: share(confM.low) }, notes,
     usesExpressway: arcs.some((a) => a.link.expressway),
     maneuvers,

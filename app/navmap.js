@@ -9,7 +9,7 @@ const point = (c, props = {}) => ({ type: 'Feature', properties: props, geometry
 
 // 実際の幅の道路の色（navstyle の道路の色と合わせる）
 const REAL_DAY = { highway: '#2f9a4e', highwayCase: '#1d6b34', national: '#e4572e', nationalCase: '#a8381a', pref: '#f6c945', prefCase: '#b98c12',
-  wide: '#ffffff', wideCase: '#8f8a80', normal: '#ffffff', normalCase: '#a7a197', narrow: '#ffffff', narrowCase: '#c2bcb1' };
+  wide: '#ffffff', wideCase: '#8a8478', normal: '#ffffff', normalCase: '#9c958a', narrow: '#ffffff', narrowCase: '#aaa398' };
 const REAL_NIGHT = { highway: '#36a35b', highwayCase: '#14472a', national: '#e0653f', nationalCase: '#6e2a14', pref: '#d6b03e', prefCase: '#5f4a0f',
   wide: '#6f7f9c', wideCase: '#26324a', normal: '#56657f', normalCase: '#202b40', narrow: '#46536b', narrowCase: '#1c2638' };
 
@@ -45,7 +45,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     const RC = (k) => (dark ? REAL_NIGHT : REAL_DAY)[k];
     const byCls = (key) => ['match', ['get', 'cls'], 'highway', RC('highway' + key), 'national', RC('national' + key), 'pref', RC('pref' + key), 'wide', RC('wide' + key), 'normal', RC('normal' + key), RC('narrow' + key)];
     add({ id: 'real-case', type: 'line', source: 'real', minzoom: 16, layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['/', ['get', 'w'], 1] },
-      paint: { 'line-color': byCls('Case'), 'line-width': wpx(2.2), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 16, 0, 16.4, 1] } }, 'bldg-3d');
+      paint: { 'line-color': byCls('Case'), 'line-width': wpx(3), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 16, 0, 16.4, 1] } }, 'bldg-3d');
     add({ id: 'real-fill', type: 'line', source: 'real', minzoom: 16, layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['/', ['get', 'w'], 1] },
       paint: { 'line-color': byCls(''), 'line-width': wpx(0), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 16, 0, 16.4, 1] } }, 'bldg-3d');
     add({ id: 'region', type: 'line', source: 'region', paint: { 'line-color': C.region, 'line-width': 1.5, 'line-dasharray': [3, 3], 'line-opacity': 0.7 } });
@@ -108,7 +108,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     vis('road-name', level < 2);
     vis('d-speed', !driving);
   }
-  map.on('style.load', () => { addOverlays(); applyMode(); });
+  map.on('style.load', () => { addOverlays(); applyMode(); applyBaseRoads(); });
   await new Promise((r) => map.once('load', r));
   // 出典の表示は、狭い画面で地図を覆うので畳んだ状態から始める
   container.querySelector?.('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
@@ -119,6 +119,13 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
   for (const t of ['dragstart', 'rotatestart', 'pitchstart']) map.on(t, (ev) => { if (ev.originalEvent) onUserMove?.(); });
 
   const set = (id, d) => { data[id] = d; map.getSource(id)?.setData(d); };
+  let hideBaseRoads = false;
+  const applyBaseRoads = () => {
+    for (const l of map.getStyle()?.layers ?? []) {
+      if (!/^road-(highway|national|pref|wide|normal|narrow)(-case)?$/.test(l.id)) continue;
+      map.setPaintProperty(l.id, 'line-opacity', hideBaseRoads ? ['interpolate', ['linear'], ['zoom'], 16, 1, 16.4, 0] : 1);
+    }
+  };
   let me = null, popup = null;
 
   const api = {
@@ -127,7 +134,12 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     setDark(v) { if (v === dark) return; dark = v; map.setStyle(navStyle({ dark, anno }), { diff: false }); },
     setPins(from, to) { set('pins', { type: 'FeatureCollection', features: [from && point(from, { kind: 'from' }), to && point(to, { kind: 'to' })].filter(Boolean) }); },
     setDetail(feats) { set('detail', { type: 'FeatureCollection', features: feats }); },
-    setRealRoads(feats) { set('real', { type: 'FeatureCollection', features: feats }); },
+    setRealRoads(feats) {
+      set('real', { type: 'FeatureCollection', features: feats });
+      // 実際の幅の道路があるところでは、地理院の中心線の道路（幅が記号の太さ）を消し、二重の縁が出ないようにする
+      hideBaseRoads = feats.length > 0;
+      applyBaseRoads();
+    },
     setRegulations(feats) { set('regs', { type: 'FeatureCollection', features: feats.map((f) => line(f.coords, { kind: f.kind, tip: f.tip })) }); },
     setNarrow(feats) { set('narrow', { type: 'FeatureCollection', features: feats.map((f) => line(f.coords, { lv: f.lv })) }); },
     setRoutes(alts, sel) {

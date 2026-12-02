@@ -20,7 +20,7 @@ export const GSI_ATTRIBUTION = '<a href="https://maps.gsi.go.jp/vector/" target=
 const PALETTE = {
   // 昼: 純正・市販カーナビ風（高速＝緑、国道＝赤、県道＝黄、一般道＝白に縁取り、建物は輪郭つき）
   day: {
-    bg: '#f3efe6', water: '#a9d2f0', waterLine: '#7fb6e2', bldg: '#e7dfcf', bldgLine: '#c9bb9f', rail: '#3d3d3d', railBg: '#ffffff',
+    bg: '#f3efe6', water: '#a9d2f0', waterLine: '#7fb6e2', bldg: '#e4ddd0', bldgLine: '#bfb39c', rail: '#3d3d3d', railBg: '#ffffff',
     highway: '#2f9a4e', highwayCase: '#1d6b34', national: '#e4572e', nationalCase: '#a8381a', pref: '#f6c945', prefCase: '#b98c12',
     wide: '#ffffff', wideCase: '#8f8a80', normal: '#ffffff', normalCase: '#a7a197', narrow: '#ffffff', narrowCase: '#c2bcb1',
     text: '#2b2a28', halo: '#ffffff', adm: '#b4aec6',
@@ -166,8 +166,8 @@ export function navStyle({ dark = false, anno }) {
           'text-field': ['step', ['zoom'], '', 16.5, ['get', 'name']], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 0.9], 'text-optional': true, 'icon-padding': 6 },
         paint: { 'text-color': P.poiText, 'text-halo-color': P.halo, 'text-halo-width': 1.5, 'icon-opacity': dark ? 0.85 : 1 } },
       // 純正ナビのように、拡大したら身の回りの施設を記号で出す（17.2 以上で名前も）
-      { id: 'poi-info', type: 'symbol', source: 'o', 'source-layer': 'poi', minzoom: 16,
-        filter: ['all', ['in', ['get', 'class'], ['literal', INFO_CLASSES]], ['<=', ['get', 'rank'], 30]],
+      { id: 'poi-info', type: 'symbol', source: 'o', 'source-layer': 'poi', minzoom: 16.8,
+        filter: ['all', ['in', ['get', 'class'], ['literal', INFO_CLASSES]], ['<=', ['get', 'rank'], 20]],
         layout: { 'icon-image': ['get', 'class'], 'icon-size': 0.85, 'icon-padding': 4,
           'text-field': ['step', ['zoom'], '', 17.2, ['coalesce', ['get', 'name:ja'], ['get', 'name']]], 'text-font': FONT, 'text-size': 10.5,
           'text-anchor': 'top', 'text-offset': [0, 0.8], 'text-optional': true, 'text-max-width': 8 },

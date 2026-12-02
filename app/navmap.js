@@ -34,9 +34,9 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     add({ id: 'region', type: 'line', source: 'region', paint: { 'line-color': C.region, 'line-width': 1.5, 'line-dasharray': [3, 3], 'line-opacity': 0.7 } });
     add({ id: 'narrow', type: 'line', source: 'narrow', minzoom: 15, layout: { 'line-cap': 'round' },
       paint: { 'line-color': C.narrow, 'line-opacity': 0.55, 'line-width': ['interpolate', ['linear'], ['zoom'], 15, ['case', ['>=', ['get', 'lv'], 5], 3, 2], 18, ['case', ['>=', ['get', 'lv'], 5], 8, 5]] } });
-    add({ id: 'reg-line', type: 'line', source: 'regs', minzoom: 13, filter: ['!=', ['get', 'kind'], 'oneway'],
-      paint: { 'line-color': ['match', ['get', 'kind'], 'closed', C.closed, C.timed], 'line-width': ['interpolate', ['linear'], ['zoom'], 13, 2, 18, 6],
-        'line-dasharray': ['match', ['get', 'kind'], 'closed', ['literal', [2, 1]], ['literal', [1, 1]]] } });
+    for (const [kind, color, dash] of [['closed', C.closed, [2, 1]], ['timed', C.timed, [1, 1]]])
+      add({ id: `reg-${kind}`, type: 'line', source: 'regs', minzoom: 13, filter: ['==', ['get', 'kind'], kind],
+        paint: { 'line-color': color, 'line-width': ['interpolate', ['linear'], ['zoom'], 13, 2, 18, 6], 'line-dasharray': dash } });
     add({ id: 'oneway', type: 'symbol', source: 'regs', minzoom: 15.5, filter: ['==', ['get', 'kind'], 'oneway'],
       layout: { 'symbol-placement': 'line', 'symbol-spacing': 80, 'text-field': '→', 'text-font': ['NotoSansJP-Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 15.5, 12, 19, 22], 'text-keep-upright': false, 'text-allow-overlap': true },
       paint: { 'text-color': C.oneway, 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.5 } });

@@ -37,7 +37,6 @@ const DRIVABLE = ['!', ['in', ['get', 'vt_code'], ['literal', [2721, 2722, 2723,
 
 const zw = (base) => ['interpolate', ['exponential', 1.6], ['zoom'], 10, base * 0.25, 13, base * 0.7, 15, base * 1.6, 17, base * 4.2, 19, base * 12];
 const WIDTH = { highway: 4.2, national: 3.8, pref: 3.2, wide: 2.6, normal: 1.8, narrow: 1.0 };
-const widthExpr = (extra = 0) => ['match', ROAD_KIND, ...Object.entries(WIDTH).flatMap(([k, w]) => [k, zw(w + extra)]), zw(1)];
 const ORDER = ['narrow', 'normal', 'wide', 'pref', 'national', 'highway'];
 
 /**
@@ -51,8 +50,8 @@ export function navStyle({ dark = false, anno }) {
     filter: ['all', DRIVABLE, ['==', ROAD_KIND, kind]],
     layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'vt_lvorder'] },
     paint: casing
-      ? { 'line-color': P[`${kind}Case`], 'line-width': widthExpr(1.1) }
-      : { 'line-color': P[kind], 'line-width': widthExpr(0) },
+      ? { 'line-color': P[`${kind}Case`], 'line-width': zw(WIDTH[kind] + 1.1) }
+      : { 'line-color': P[kind], 'line-width': zw(WIDTH[kind]) },
   });
   const annoLayers = anno.layers.map((l) => {
     const paint = { ...(l.paint || {}) };

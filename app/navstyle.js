@@ -122,10 +122,14 @@ export function navStyle({ dark = false, anno }) {
       ...annoLayers,
       // ---- 運転に役立つ施設のアイコン（OpenStreetMap）: ガソリンスタンド・駐車場・コンビニ・スーパー
       { id: 'poi-drive', type: 'symbol', source: 'o', 'source-layer': 'poi', minzoom: 15,
-        filter: ['any', ['in', ['get', 'class'], ['literal', ['fuel', 'parking']]], ['in', ['get', 'subclass'], ['literal', ['convenience', 'supermarket']]]],
+        filter: ['any', ['==', ['get', 'class'], 'fuel'], ['in', ['get', 'subclass'], ['literal', ['convenience', 'supermarket']]]],
         layout: { 'icon-image': ['match', ['get', 'class'], 'fuel', 'ofm:fuel', 'parking', 'ofm:parking', 'ofm:grocery'], 'icon-size': 0.9,
           'text-field': ['step', ['zoom'], '', 16.5, ['get', 'name']], 'text-font': ['NotoSansJP-Regular'], 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 0.9], 'text-optional': true, 'icon-padding': 6 },
         paint: { 'text-color': P.poiText, 'text-halo-color': P.halo, 'text-halo-width': 1.5, 'icon-opacity': dark ? 0.85 : 1 } },
+      // 駐車場は小さな月極まで載っていて地図が埋まるため、名前のあるものを 17 以上でだけ出す
+      { id: 'poi-parking', type: 'symbol', source: 'o', 'source-layer': 'poi', minzoom: 17, filter: ['all', ['==', ['get', 'class'], 'parking'], ['has', 'name']],
+        layout: { 'icon-image': 'ofm:parking', 'icon-size': 0.8, 'text-field': ['get', 'name'], 'text-font': ['NotoSansJP-Regular'], 'text-size': 10, 'text-anchor': 'top', 'text-offset': [0, 0.9], 'text-optional': true, 'icon-padding': 8 },
+        paint: { 'text-color': P.poiText, 'text-halo-color': P.halo, 'text-halo-width': 1.5 } },
     ],
   };
 }

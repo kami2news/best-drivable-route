@@ -16,7 +16,7 @@ export const REGION = Object.freeze({
   osm: 'data/regions/yokohama-west-osm.json.gz',
 });
 
-export const LIVE_ATTRIBUTION = '地図・道路：国土地理院（地理院タイル）／規制：JARTIC 交通規制情報／信号・施設・バス路線：© OpenStreetMap contributors';
+export const LIVE_ATTRIBUTION = '地図：国土地理院ベクトルタイルを加工／道路：国土地理院／規制：JARTIC 交通規制情報／信号・施設・バス路線：© OpenStreetMap contributors';
 
 const Z = 16;
 const tileX = (lon) => Math.floor(((lon + 180) / 360) * 2 ** Z);

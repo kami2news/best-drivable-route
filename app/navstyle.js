@@ -11,9 +11,9 @@ export const GSI_ATTRIBUTION = '<a href="https://maps.gsi.go.jp/vector/" target=
 
 const PALETTE = {
   day: {
-    bg: '#f2f0eb', water: '#bcd6ee', waterLine: '#9cc0e3', bldg: '#e3dfd7', bldgLine: '#d6d1c7', rail: '#a19f9a', railBg: '#ffffff',
+    bg: '#ebe8e1', water: '#bcd6ee', waterLine: '#9cc0e3', bldg: '#dedad1', bldgLine: '#d2cdc2', rail: '#a19f9a', railBg: '#ffffff',
     highway: '#f0a050', highwayCase: '#b8691f', national: '#ffd36b', nationalCase: '#c79a2d', pref: '#fff0a6', prefCase: '#c9b76a',
-    wide: '#ffffff', wideCase: '#c8c3b8', normal: '#ffffff', normalCase: '#d3cec4', narrow: '#fbfaf7', narrowCase: '#dedad2',
+    wide: '#ffffff', wideCase: '#a9a397', normal: '#ffffff', normalCase: '#b5afa3', narrow: '#fdfcfa', narrowCase: '#c8c2b6',
     text: '#3b3a39', halo: '#ffffff', adm: '#b4aec6',
   },
   night: {
@@ -35,7 +35,7 @@ const ROAD_KIND = ['case',
 // 徒歩道・庭園路・石段（vt_code 2721〜2734）は車の地図には出さない
 const DRIVABLE = ['!', ['in', ['get', 'vt_code'], ['literal', [2721, 2722, 2723, 2724, 2731, 2732, 2733, 2734]]]];
 
-const zw = (base) => ['interpolate', ['exponential', 1.6], ['zoom'], 10, base * 0.25, 13, base * 0.7, 15, base * 1.6, 17, base * 4.2, 19, base * 12];
+const zw = (base) => ['interpolate', ['exponential', 1.6], ['zoom'], 10, base * 0.3, 13, base * 0.95, 15, base * 2.0, 17, base * 4.6, 19, base * 12];
 const WIDTH = { highway: 4.2, national: 3.8, pref: 3.2, wide: 2.6, normal: 1.8, narrow: 1.0 };
 const ORDER = ['narrow', 'normal', 'wide', 'pref', 'national', 'highway'];
 

@@ -40,7 +40,7 @@ globalThis.navMap = nm.map; // 確認用（開発者ツールから地図を動�
 const detailCtl = attachMapDetail(nm, { base: BASE });
 const inset = nm.createInset(document.getElementById('inset'));
 // 地図の設定（施設の種類・向き・立体の建物）。docs/map-elements-research.md の 6
-const mapOpts = store.get('navi-live.mapopts', { poiKinds: ['fuel', 'grocery'], north: false, b3d: true });
+const mapOpts = store.get('navi-live.mapopts', { poiKinds: ['fuel', 'grocery'], north: false, b3d: false });
 nm.setOptions(mapOpts);
 const drawPins = () => nm.setPins(state.from && [state.from.lon, state.from.lat], state.to && [state.to.lon, state.to.lat]);
 

@@ -27,7 +27,7 @@ const PALETTE = {
     bldg3d: '#ebe8e2', bldg3dTall: '#e0ddd7', roadName: '#4a4845', poiText: '#5a5856', placeText: '#6b6863', stationText: '#1d3f7a',
   },
   night: {
-    bg: '#1b1f27', water: '#1d3550', waterLine: '#2a4a6b', bldg: '#252a34', bldgLine: '#2c323d', rail: '#5d636e', railBg: '#1b1f27',
+    bg: '#1b1f27', water: '#1d3550', waterLine: '#2a4a6b', bldg: '#252a34', bldgLine: '#2c323d', rail: '#7c8390', railBg: '#1b1f27',
     highway: '#c9773a', highwayCase: '#7a4318', national: '#b8964a', nationalCase: '#6f5a26', pref: '#8a8158', prefCase: '#4f4a33',
     wide: '#5a6170', wideCase: '#2f3440', normal: '#4b515e', normalCase: '#2c313b', narrow: '#3a3f4a', narrowCase: '#2a2e37',
     text: '#e6e6e6', halo: '#14171d', adm: '#55506a',

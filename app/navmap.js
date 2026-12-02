@@ -54,7 +54,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
       layout: { 'icon-image': 'nav-isec', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 6, 3, 6], 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'],
         'text-size': ['interpolate', ['linear'], ['zoom'], 15, 10, 18, 13], 'text-anchor': 'bottom', 'text-offset': [0, -1.1], 'text-padding': 6 },
       paint: { 'text-color': '#ffffff' } });
-    add({ id: 'd-crossing', type: 'symbol', source: 'detail', minzoom: 14.5, filter: ['==', ['get', 'kind'], 'crossing'],
+    add({ id: 'd-crossing', type: 'symbol', source: 'detail', minzoom: 15.5, filter: ['==', ['get', 'kind'], 'crossing'],
       layout: { 'icon-image': 'nav-crossing', 'icon-size': ['interpolate', ['linear'], ['zoom'], 14.5, 0.7, 18, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
     add({ id: 'd-landmark', type: 'symbol', source: 'detail', minzoom: 14, filter: ['==', ['get', 'kind'], 'landmark'],
       layout: { 'icon-image': 'nav-landmark', 'icon-size': 0.9, 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 12,
@@ -69,7 +69,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
   }
   let narrowOn = true;
   // 表示の切り替え（走行中・速さ・設定）。地図の配色を変えたあとも同じ状態に戻す
-  const mode = { driving: false, level: 0, poiKinds: ['fuel', 'grocery'], north: false, b3d: true };
+  const mode = { driving: false, level: 0, poiKinds: ['fuel', 'grocery'], north: false, b3d: false };
   const vis = (id, on) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
   function applyMode() {
     const { driving, level } = mode;

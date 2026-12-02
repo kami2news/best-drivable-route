@@ -7,6 +7,7 @@ import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inR
 import { icon } from './icons.js';
 import { createNavMap } from './navmap.js';
 import { attachMapDetail } from './mapdetail.js';
+import { loadSearchIndex, searchIndex } from './search.js';
 import { buildDriveModel, snapToRoute, driveState, shortText, subText, voiceFor, hazardText, hazardVoice } from './guidance.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -342,6 +343,21 @@ function endNav() {
 
 const ARROW = { straight: 'arrow-up', 'slight-left': 'arrow-left', left: 'arrow-left', 'sharp-left': 'arrow-left', 'slight-right': 'arrow-right', right: 'arrow-right', 'sharp-right': 'arrow-right' };
 
+function hitsHtml(k) {
+  const hits = state.hits[k];
+  if (!hits) return '';
+  if (!hits.length) return '<p class="small muted">見つかりませんでした。地図をタップして選ぶこともできます。</p>';
+  return `<ul class="hits">${hits.map((h, i) => `<li><button type="button" data-hit="${k}:${i}" ${h.in ? '' : 'class="out"'}>${icon('location')}<span class="hit__t"><span>${esc(h.name)}</span>
+    <span class="small muted">${esc([h.sub, h.distM != null ? fmtDist(h.distM) : '', h.in ? '' : '対象の地域の外'].filter(Boolean).join('・'))}</span></span></button></li>`).join('')}</ul>`;
+}
+const renderHits = (k) => { const el = document.getElementById(`hits-${k}`); if (el) el.innerHTML = hitsHtml(k); };
+/** 探す: 地域の索引（施設・駅・バス停）を先に、国土地理院の住所・地名検索を後に。近い順 */
+const SEARCH_URL = new URL('data/regions/yokohama-west-search.json.gz', BASE).href;
+function nearPoint() { const c = nm.map.getCenter(); return state.from && state.from.label !== '現在地' ? { lon: c.lng, lat: c.lat } : state.from ?? { lon: c.lng, lat: c.lat }; }
+async function localHits(q) {
+  try { return searchIndex(await loadSearchIndex(SEARCH_URL), q, nearPoint(), 15); } catch { return []; }
+}
+
 function pointBlock(k) {
   const p = state[k], label = k === 'from' ? '出発地' : '目的地';
   const hits = state.hits[k];
@@ -350,12 +366,11 @@ function pointBlock(k) {
       <span class="pt__dot pt__dot--${k}" aria-hidden="true"></span>
       <span class="pt__name">${label}：${p ? esc(p.label) : '<span class="muted">未設定</span>'}</span>
       <form class="pt__row" data-search="${k}" role="search">
-        <input class="f2-input" type="search" name="q" placeholder="住所・駅・施設名で検索" aria-label="${label}を検索" value="${esc(state.query[k])}" autocomplete="off">
+        <input class="f2-input" type="search" name="q" placeholder="店名・駅・住所（例: セブン 鶴ヶ峰）" aria-label="${label}を検索" value="${esc(state.query[k])}" autocomplete="off">
         <button type="submit" class="f2-btn f2-btn--secondary">${icon('search')}検索</button>
         ${k === 'from' ? `<button type="button" class="f2-btn f2-btn--subtle" data-action="here">${icon('location')}現在地</button>` : ''}
       </form>
-      ${hits ? (hits.length ? `<ul class="hits">${hits.map((h, i) => `<li><button type="button" data-hit="${k}:${i}" ${h.in ? '' : 'class="out"'}>${icon('location')}<span>${esc(h.name)}${h.in ? '' : '（対象の地域の外）'}</span></button></li>`).join('')}</ul>`
-        : '<p class="small muted pt__row">見つかりませんでした。地図をタップして選ぶこともできます。</p>') : ''}
+      <div class="hits-wrap" id="hits-${k}">${hitsHtml(k)}</div>
     </div>`;
 }
 
@@ -512,13 +527,26 @@ panel.addEventListener('submit', async (ev) => {
   const q = ev.target.q.value.trim();
   state.query[k] = q;
   if (!q) return;
-  try {
-    const hits = await searchPlaces(q);
-    state.hits[k] = hits.map((h) => ({ ...h, in: inRegion(h) })).sort((a, b) => b.in - a.in);
-  } catch (e) { state.hits[k] = []; state.error = String(e.message || e); }
-  render();
+  const [local, gsi] = await Promise.all([localHits(q), searchPlaces(q).catch(() => [])]);
+  const near = nearPoint();
+  const merged = [...local, ...gsi.map((h) => ({ ...h, sub: '住所・地名', distM: Math.round(Math.hypot((h.lon - near.lon) * 91000, (h.lat - near.lat) * 111000)) }))];
+  state.hits[k] = merged.map((h) => ({ ...h, in: inRegion(h) })).sort((a, b) => b.in - a.in).slice(0, 25);
+  renderHits(k);
 });
-panel.addEventListener('input', (ev) => { const f = ev.target.closest('form[data-search]'); if (f) state.query[f.dataset.search] = ev.target.value; });
+// 打ちながら候補を出す（地域の索引だけ。住所の検索は「検索」を押したとき）
+let typeTimer = null;
+panel.addEventListener('input', (ev) => {
+  const f = ev.target.closest('form[data-search]');
+  if (!f) return;
+  const k = f.dataset.search, q = ev.target.value;
+  state.query[k] = q;
+  clearTimeout(typeTimer);
+  typeTimer = setTimeout(async () => {
+    if (q.trim().length < 2) { state.hits[k] = null; renderHits(k); return; }
+    state.hits[k] = (await localHits(q)).map((h) => ({ ...h, in: true }));
+    renderHits(k);
+  }, 180);
+});
 panel.addEventListener('change', (ev) => {
   const o = ev.target.dataset.opt;
   if (o === 'poi') { const k = ev.target.value; mapOpts.poiKinds = ev.target.checked ? [...new Set([...mapOpts.poiKinds, k])] : mapOpts.poiKinds.filter((x) => x !== k); }

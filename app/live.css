@@ -62,6 +62,9 @@
 .hits button:hover { background: var(--surface-hover); }
 .hits button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .hits .out { color: var(--ink-tertiary); }
+.hit__t { display: flex; flex-direction: column; min-width: 0; }
+.hits-wrap { grid-column: 2; }
+.hits-wrap .hits { grid-column: auto; }
 
 .row { display: flex; gap: var(--space-sm); align-items: center; flex-wrap: wrap; }
 .row .grow { flex: 1; }

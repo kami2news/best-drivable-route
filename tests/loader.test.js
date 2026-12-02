@@ -58,3 +58,12 @@ test('JARTIC の切り出し: 地域のファイルを読み、範囲で絞れ�
   assert.ok(ow.segments[0].length >= 2 && ow.windows.length >= 1);
   for (const [lon, lat] of ow.segments[0]) assert.ok(lon > 139.4 && lon < 139.7 && lat > 35.4 && lat < 35.6);
 });
+
+test('OSM の切り出し: 信号・施設・バス路線を範囲で絞って戻す', async () => {
+  const { decodeCompactOsm } = await import('../app/loader.js');
+  const json = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('../data/regions/yokohama-west-osm.json.gz', import.meta.url))));
+  const all = decodeCompactOsm(json), some = decodeCompactOsm(json, [139.54, 35.47, 139.55, 35.48]);
+  assert.ok(all.signals.length > 1000 && all.bus.length > 100 && all.pois.length > 500);
+  assert.ok(some.signals.length > 0 && some.signals.length < all.signals.length / 5);
+  assert.ok(all.bus[0].pts.length >= 2 && all.bus[0].pts.every(([lon, lat]) => lon > 139.3 && lat > 35.3));
+});

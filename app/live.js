@@ -179,10 +179,21 @@ function select(id) { state.selected = id; drawRoutes(); render(); }
 
 // ---------------------------------------------------------------- 案内（GPS で現在地を追う）
 
+/** 道路データの切れ目でできた、ごく短い「やや右・やや左」の案内を前後にまとめる */
+export function tidySteps(steps) {
+  const out = [];
+  for (let k = 0; k < steps.length; k++) {
+    const st = steps[k], nx = steps[k + 1];
+    if (k > 0 && nx && nx.kind !== 'arrive' && /^slight-/.test(st.maneuver || '') && (st.distanceM < 20 || nx.distanceM < 20)) { steps[k + 1] = { ...nx, distanceM: nx.distanceM + st.distanceM }; continue; }
+    out.push(st);
+  }
+  return out;
+}
+
 function startNav() {
   const c = state.result?.candidates.find((x) => x.id === state.selected);
   if (!c) return;
-  const steps = buildGuidance(state.net.graph, c);
+  const steps = tidySteps(buildGuidance(state.net.graph, c));
   const line = routeLatLngs(c);
   const mLon = 111320 * Math.cos((line[0][0] * Math.PI) / 180);
   const xy = line.map(([lat, lon]) => [lon * mLon, lat * 111320]);

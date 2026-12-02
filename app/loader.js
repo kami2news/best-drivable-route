@@ -13,6 +13,7 @@ import { decodeCompactJartic, applyJartic, applyWidthEvidence, attachSignalEstim
 export const REGION = Object.freeze({
   id: 'yokohama-west', name: '横浜市 旭区・瀬谷区・保土ケ谷区・緑区とその周辺',
   bbox: [139.455, 35.425, 139.625, 35.555], jartic: 'data/regions/yokohama-west-jartic.json.gz', jarticMonth: '2026-10',
+  osm: 'data/regions/yokohama-west-osm.json.gz',
 });
 
 export const LIVE_ATTRIBUTION = '地図・道路：国土地理院（地理院タイル）／規制：JARTIC 交通規制情報／信号・施設・バス路線：© OpenStreetMap contributors';
@@ -239,6 +240,34 @@ async function pool(items, n, fn, onDone) {
   return out;
 }
 
+/**
+ * OpenStreetMap の切り出し（信号・バス路線・施設）を読む。
+ * 形式: {meta:{base:[lon0,lat0], scale, date}, sig:[[x,y,kind,name]], poi:[[x,y,kind,name]], bus:[[name, "dx,dy;dx,dy;…"]]}
+ * x・y は base からの差（scale 倍の整数）。範囲 bbox にかかるものだけ返す
+ */
+export function decodeCompactOsm(json, bbox = null) {
+  const [L0, A0] = json.meta.base, K = json.meta.scale;
+  const ll = (x, y) => [L0 + x / K, A0 + y / K];
+  const inB = (p) => { const [lon, lat] = Array.isArray(p) ? p : [p.lon, p.lat]; return !bbox || (lon >= bbox[0] && lon <= bbox[2] && lat >= bbox[1] && lat <= bbox[3]); };
+  const pt = (arr) => arr.map(([x, y, kind, name]) => { const [lon, lat] = ll(x, y); return { kind, name, lon, lat }; }).filter(inB);
+  const bus = [];
+  json.bus.forEach(([name, coords], i) => {
+    let x = 0, y = 0;
+    const pts = coords.split(';').map((p) => { const [dx, dy] = p.split(',').map(Number); x += dx; y += dy; return ll(x, y); });
+    if (pts.some(inB)) bus.push({ kind: 'bus', wayId: i, tags: name, pts });
+  });
+  return { signals: pt(json.sig), pois: pt(json.poi), bus };
+}
+
+let osmCache = null;
+async function loadOsmStatic(base, fetchFn) {
+  if (osmCache) return osmCache;
+  const res = await fetchFn(new URL(REGION.osm, base).href);
+  if (!res.ok) throw new Error(`OSM の切り出しを読めませんでした（${res.status}）`);
+  osmCache = JSON.parse(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text());
+  return osmCache;
+}
+
 let jarticCache = null;
 async function loadJartic(base, fetchFn) {
   if (jarticCache) return jarticCache;
@@ -306,6 +335,11 @@ export async function loadNetwork(points, opt = {}) {
   say('信号と施設を読み込み中', 0.7);
   let osm = { signals: [], bus: [], pois: [] };
   try {
+    const j = await loadOsmStatic(base, fetchFn);
+    osm = decodeCompactOsm(j, bbox);
+    stats.osmDate = j.meta.date;
+  } catch (e) { stats.osmStaticError = String(e.message || e); }
+  if (!osm.signals.length) try {
     const res = await fetchFn('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(overpassQuery(bbox)), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
     if (res.ok) osm = splitOverpass(await res.json());
     else stats.osmError = res.status;

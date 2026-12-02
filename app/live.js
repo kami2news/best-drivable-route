@@ -5,8 +5,8 @@ import { RoadGraph, DEFAULT_OPTIONS, planRoutes, buildGuidance, resolveWidth, de
 import { VEHICLE_SPECS, specName, specToVehicle } from '../data/vehicles.js';
 import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, nearestNode, toLonLat, searchPlaces } from './loader.js';
 import { icon } from './icons.js';
+import { createNavMap } from './navmap.js';
 
-const L = globalThis.L;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const km = (m) => (m / 1000).toFixed(1);
 const fmtDist = (m) => (m >= 1000 ? `${km(m)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
@@ -25,34 +25,19 @@ const state = {
 };
 const vehicle = () => { const s = VEHICLE_SPECS.find((x) => x.id === state.vehicleId) || VEHICLE_SPECS[0]; return specToVehicle(s); };
 
-// ---------------------------------------------------------------- 地図
-const map = L.map('map', { zoomControl: true, preferCanvas: true }).setView([35.475, 139.535], 13);
-L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
-  maxZoom: 19, maxNativeZoom: 18, minZoom: 10,
-  attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>',
-}).addTo(map);
-map.attributionControl.setPrefix(false);
-const [w, s, e, n] = REGION.bbox;
-L.rectangle([[s, w], [n, e]], { color: '#5b5fc7', weight: 1, dashArray: '4 6', fill: false, interactive: false }).addTo(map);
-const canvas = L.canvas({ padding: 0.3 });
-const layers = { reg: L.layerGroup().addTo(map), narrow: L.layerGroup(), routes: L.layerGroup().addTo(map), pins: L.layerGroup().addTo(map), me: L.layerGroup().addTo(map) };
-const legend = L.control({ position: 'bottomleft' });
-legend.onAdd = () => { const d = L.DomUtil.create('div', 'map-legend small'); d.innerHTML = '<span><i style="border-color:#c50f1f"></i>通行止め</span>　<span><i style="border-color:#bc4b09;border-top-style:dashed"></i>時間帯規制</span>　<span><i style="border-color:#5b5fc7"></i>一方通行</span>　<span><i style="border-color:#e3008c"></i>この車には狭い道（拡大時）</span>'; return d; };
-legend.addTo(map);
-// 狭い道の色は、拡大したときだけ出す（広く見ると地図が埋まるため）
-const syncNarrow = () => { const on = map.getZoom() >= 16; if (on && !map.hasLayer(layers.narrow)) layers.narrow.addTo(map); if (!on && map.hasLayer(layers.narrow)) map.removeLayer(layers.narrow); };
-map.on('zoomend', syncNarrow);
+// ---------------------------------------------------------------- 地図（ナビ用に描き直した地理院ベクトル地図）
+let follow = true;
+const nm = await createNavMap('map', {
+  center: [139.535, 35.475], zoom: 12.5, region: REGION.bbox,
+  onClick: (at) => onMapClick(at),
+  onUserMove: () => { if (state.nav && follow) { follow = false; render(); } },
+});
+nm.onAltClick = (id) => select(id);
+const drawPins = () => nm.setPins(state.from && [state.from.lon, state.from.lat], state.to && [state.to.lon, state.to.lat]);
 
-const pinIcon = (k) => L.divIcon({ className: '', html: `<div class="pin pin--${k}"></div>`, iconSize: [22, 22], iconAnchor: [11, 22] });
-function drawPins() {
-  layers.pins.clearLayers();
-  if (state.from) L.marker([state.from.lat, state.from.lon], { icon: pinIcon('from'), title: '出発地' }).addTo(layers.pins);
-  if (state.to) L.marker([state.to.lat, state.to.lon], { icon: pinIcon('to'), title: '目的地' }).addTo(layers.pins);
-}
-
-map.on('click', (ev) => {
+function onMapClick([lon, lat]) {
   if (state.nav) return;
-  const p = { lon: +ev.latlng.lng.toFixed(6), lat: +ev.latlng.lat.toFixed(6) };
+  const p = { lon: +lon.toFixed(6), lat: +lat.toFixed(6) };
   const div = document.createElement('div');
   div.className = 'map-pop';
   div.innerHTML = inRegion(p)
@@ -62,20 +47,20 @@ map.on('click', (ev) => {
     const k = e2.target.closest('button')?.dataset.k;
     if (!k) return;
     setPoint(k, { ...p, label: `地図で選んだ地点（${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}）` });
-    map.closePopup();
+    nm.closePopup();
   });
-  L.popup().setLatLng(ev.latlng).setContent(div).openOn(map);
-});
+  nm.popup([lon, lat], div);
+}
 
 function setPoint(k, p) {
   state[k] = p;
   store.set(`navi-live.${k}`, p);
   state.hits[k] = null;
   state.result = null; state.selected = null;
-  layers.routes.clearLayers();
+  nm.setRoutes([], null);
   drawPins();
   render();
-  if (state.from && state.to) map.fitBounds([[state.from.lat, state.from.lon], [state.to.lat, state.to.lon]], { padding: [40, 40] });
+  if (state.from && state.to) nm.fit([[state.from.lon, state.from.lat], [state.to.lon, state.to.lat]], 60);
 }
 
 // ---------------------------------------------------------------- 道路網と経路
@@ -117,26 +102,25 @@ function loadInWorker(points, onProgress) {
   });
 }
 
-const linkLatLngs = (net, link, dir = 'f') => {
+const linkCoords = (net, link, dir = 'f') => {
   const a = net.graph.node(link.from), b = net.graph.node(link.to);
-  const pts = [[a.lat, a.lon], ...(link.shape || []).map((xy) => { const [lon, lat] = toLonLat(net.origin, xy); return [lat, lon]; }), [b.lat, b.lon]];
+  const pts = [[a.lon, a.lat], ...(link.shape || []).map((xy) => toLonLat(net.origin, xy)), [b.lon, b.lat]];
   return dir === 'f' ? pts : pts.reverse();
 };
 
 function drawRegulations() {
   const net = state.net;
-  layers.reg.clearLayers(); layers.narrow.clearLayers();
-  if (!net) return;
-  const v = vehicle();
+  if (!net) { nm.setRegulations([]); nm.setNarrow([]); return; }
+  const v = vehicle(), regs = [], narrow = [];
   for (const l of net.area.links) {
-    let style = null, tip = '';
-    if (l.restrictions?.noEntry) { style = { color: '#c50f1f', weight: 4 }; tip = '通行止め（JARTIC）'; }
-    else if (l.timeRules?.length) { style = { color: '#bc4b09', weight: 3, dashArray: '6 5' }; tip = l.timeRules.map((r) => r.label).join('、'); }
-    else if (l.oneway) { style = { color: '#5b5fc7', weight: 2, opacity: 0.7 }; tip = '一方通行（JARTIC）'; }
-    if (style) L.polyline(linkLatLngs(net, l), { ...style, renderer: canvas, interactive: !!tip }).bindTooltip(tip, { sticky: true }).addTo(layers.reg);
+    if (l.restrictions?.noEntry) regs.push({ kind: 'closed', coords: linkCoords(net, l) });
+    else if (l.timeRules?.length) regs.push({ kind: 'timed', coords: linkCoords(net, l), tip: l.timeRules.map((r) => r.label).join('、') });
+    else if (l.oneway) regs.push({ kind: 'oneway', coords: linkCoords(net, l) });
     const lv = resolveWidth(l, v).level;
-    if (lv >= 4) L.polyline(linkLatLngs(net, l), { color: '#e3008c', weight: lv >= 5 ? 4 : 2, opacity: 0.5, renderer: canvas, interactive: false }).addTo(layers.narrow);
+    if (lv >= 4) narrow.push({ lv, coords: linkCoords(net, l) });
   }
+  nm.setRegulations(regs);
+  nm.setNarrow(narrow);
 }
 
 async function findRoutes() {
@@ -163,20 +147,16 @@ async function findRoutes() {
   }
 }
 
-const routeLatLngs = (c) => c.arcs.flatMap((a, i) => { const pts = linkLatLngs(state.net, a.link, a.from === a.link.from ? 'f' : 'r'); return i ? pts.slice(1) : pts; });
+const routeCoords = (c) => c.arcs.flatMap((a, i) => { const pts = linkCoords(state.net, a.link, a.from === a.link.from ? 'f' : 'r'); return i ? pts.slice(1) : pts; });
 
 function drawRoutes() {
-  layers.routes.clearLayers();
   const r = state.result;
-  if (!r?.ok) return;
+  if (!r?.ok) { nm.setRoutes([], null); return; }
   const sel = r.candidates.find((c) => c.id === state.selected);
-  for (const c of r.candidates) if (c !== sel && !c.sameAs) L.polyline(routeLatLngs(c), { color: '#8a8886', weight: 6, opacity: 0.75 }).on('click', () => select(c.id)).addTo(layers.routes);
-  if (sel) {
-    const ll = routeLatLngs(sel);
-    L.polyline(ll, { color: '#ffffff', weight: 10, opacity: 0.9, interactive: false }).addTo(layers.routes);
-    L.polyline(ll, { color: '#5b5fc7', weight: 6, interactive: false }).addTo(layers.routes);
-    if (!state.nav) map.fitBounds(L.latLngBounds(ll), { padding: [40, 40] });
-  }
+  const alts = r.candidates.filter((c) => c !== sel && !c.sameAs).map((c) => ({ id: c.id, coords: routeCoords(c) }));
+  const selCoords = sel ? routeCoords(sel) : null;
+  nm.setRoutes(alts, selCoords);
+  if (sel && !state.nav) nm.fit(selCoords, 60);
 }
 
 function select(id) { state.selected = id; drawRoutes(); render(); }
@@ -198,18 +178,18 @@ function startNav() {
   const c = state.result?.candidates.find((x) => x.id === state.selected);
   if (!c) return;
   const steps = tidySteps(buildGuidance(state.net.graph, c));
-  const line = routeLatLngs(c);
-  const mLon = 111320 * Math.cos((line[0][0] * Math.PI) / 180);
-  const xy = line.map(([lat, lon]) => [lon * mLon, lat * 111320]);
+  const line = routeCoords(c);
+  const mLon = 111320 * Math.cos((line[0][1] * Math.PI) / 180);
+  const xy = line.map(([lon, lat]) => [lon * mLon, lat * 111320]);
   const cumLine = [0];
   for (let i = 1; i < xy.length; i++) cumLine.push(cumLine[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
   let acc = 0;
   const cum = steps.map((st) => (acc += st.distanceM));
-  state.nav = { route: c, steps, cum, xy, cumLine, mLon, idx: 0, pos: null, along: 0, offRoute: false, watch: null, followed: true };
+  state.nav = { route: c, steps, cum, xy, cumLine, mLon, idx: 0, pos: null, along: 0, offRoute: false, watch: null };
+  follow = true;
   if ('geolocation' in navigator) {
     state.nav.watch = navigator.geolocation.watchPosition(onPos, (err) => { state.nav && (state.nav.gpsError = err.message || '現在地を取得できません'); render(); }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
   }
-  map.on('dragstart', () => { if (state.nav) state.nav.followed = false; });
   render();
 }
 
@@ -231,16 +211,26 @@ function onPos(p) {
   nav.along = along;
   nav.idx = Math.max(0, nav.cum.findIndex((c) => c > along + 8) - 1);
   if (nav.idx < 0) nav.idx = nav.steps.length - 1;
-  layers.me.clearLayers();
-  L.marker([lat, lon], { icon: L.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), interactive: false }).addTo(layers.me);
-  if (nav.followed) map.setView([lat, lon], Math.max(map.getZoom(), 17));
+  // 向き: 経路の上なら経路の向き、外れていれば GPS の進行方向
+  let bearing = p.coords.heading;
+  if (!nav.offRoute || bearing == null || Number.isNaN(bearing)) bearing = routeBearing(nav, along);
+  nav.bearing = bearing;
+  nm.setMe([lon, lat], bearing, follow);
   render();
+}
+
+function routeBearing(nav, along) {
+  let i = nav.cumLine.findIndex((c) => c > along + 15);
+  if (i < 1) i = nav.xy.length - 1;
+  const [ax, ay] = nav.xy[Math.max(0, i - 1)], [bx, by] = nav.xy[i];
+  return ((Math.atan2(bx - ax, by - ay) * 180) / Math.PI + 360) % 360;
 }
 
 function endNav() {
   if (state.nav?.watch != null) navigator.geolocation.clearWatch(state.nav.watch);
   state.nav = null;
-  layers.me.clearLayers();
+  nm.setMe(null);
+  nm.resetView();
   drawRoutes();
   render();
 }
@@ -318,6 +308,8 @@ function screenPlan() {
     <section class="section" aria-labelledby="h-pts"><h2 id="h-pts" class="screen-title">どこへ行きますか</h2>
       ${pointBlock('from')}${pointBlock('to')}
       <p class="small muted">地図をタップしても選べます。対象は点線の枠の中（${esc(REGION.name)}）です。</p>
+      <p class="small muted">地図の線：<span style="color:#c50f1f">━ 通行止め</span>　<span style="color:#bc4b09">┅ 時間帯規制</span>　<span style="color:#5b5fc7">→ 一方通行</span>　<span style="color:#e3008c">━ この車には狭い道</span>（規制と狭い道は拡大すると出ます）</p>
+      <div class="row"><button type="button" class="f2-btn f2-btn--subtle f2-btn--sm" data-action="theme">${nm.dark ? '昼の地図にする' : '夜の地図にする'}</button></div>
     </section>
     <section class="section" aria-labelledby="h-veh"><h3 id="h-veh">車両</h3>
       <div class="f2-field"><label class="f2-label" for="veh">車種</label>
@@ -363,8 +355,8 @@ function screenNav() {
       <button type="button" class="f2-btn f2-btn--primary" data-action="reroute">${icon('refresh')}現在地から探し直す</button>` : ''}
     <ol class="steps-live">${steps.map((st, k) => `<li ${k === nav.idx + 1 ? 'aria-current="step"' : ''} data-done="${k <= nav.idx}"><span>${esc(st.text)}</span><span class="d">${k ? fmtDist(st.distanceM) : ''}</span></li>`).join('')}</ol>
     <div class="row">
-      <button type="button" class="f2-btn f2-btn--subtle" data-action="end">案内を終了</button><span class="grow"></span>
-      ${nav.followed ? '' : `<button type="button" class="f2-btn f2-btn--secondary" data-action="follow">${icon('location')}現在地に戻る</button>`}
+      <button type="button" class="f2-btn f2-btn--subtle" data-action="end">案内を終了</button><button type="button" class="f2-btn f2-btn--subtle f2-btn--sm" data-action="theme">${nm.dark ? '昼の地図にする' : '夜の地図にする'}</button><span class="grow"></span>
+      ${follow ? '' : `<button type="button" class="f2-btn f2-btn--secondary" data-action="follow">${icon('location')}現在地に戻る</button>`}
     </div>
     <p class="small muted">音声・車線の案内はまだありません。運転中は画面を操作しないでください。</p>`;
 }
@@ -394,8 +386,8 @@ panel.addEventListener('submit', async (ev) => {
 panel.addEventListener('input', (ev) => { const f = ev.target.closest('form[data-search]'); if (f) state.query[f.dataset.search] = ev.target.value; });
 panel.addEventListener('change', (ev) => {
   const a = ev.target.dataset.action;
-  if (a === 'vehicle') { state.vehicleId = ev.target.value; store.set('navi-live.vehicle', state.vehicleId); state.result = null; layers.routes.clearLayers(); drawRegulations(); render(); }
-  if (a === 'usetime') { state.useTime = ev.target.checked; state.result = null; layers.routes.clearLayers(); render(); }
+  if (a === 'vehicle') { state.vehicleId = ev.target.value; store.set('navi-live.vehicle', state.vehicleId); state.result = null; nm.setRoutes([], null); drawRegulations(); render(); }
+  if (a === 'usetime') { state.useTime = ev.target.checked; state.result = null; nm.setRoutes([], null); render(); }
   if (a === 'select') select(ev.target.value);
 });
 panel.addEventListener('click', (ev) => {
@@ -415,7 +407,8 @@ panel.addEventListener('click', (ev) => {
   else if (a === 'start') startNav();
   else if (a === 'end') endNav();
   else if (a === 'reroute') rerouteFromHere();
-  else if (a === 'follow') { state.nav.followed = true; if (state.nav.pos) map.setView([state.nav.pos.lat, state.nav.pos.lon], 17); render(); }
+  else if (a === 'follow') { follow = true; if (state.nav.pos) nm.setMe([state.nav.pos.lon, state.nav.pos.lat], state.nav.bearing, true); render(); }
+  else if (a === 'theme') { nm.setDark(!nm.dark); render(); }
   else if (a === 'here') {
     if (!('geolocation' in navigator)) { state.error = 'この端末では現在地を使えません。'; render(); return; }
     navigator.geolocation.getCurrentPosition((p) => {
@@ -429,4 +422,4 @@ panel.addEventListener('click', (ev) => {
 
 drawPins();
 render();
-if (state.from && state.to) map.fitBounds([[state.from.lat, state.from.lon], [state.to.lat, state.to.lon]], { padding: [40, 40] });
+if (state.from && state.to) nm.fit([[state.from.lon, state.from.lat], [state.to.lon, state.to.lat]], 60);

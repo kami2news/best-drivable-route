@@ -51,16 +51,26 @@ export function resolveWidthByClass(link, clsId, params = PARAMS) {
   const cls = VEHICLE_CLASSES[clsId];
   const jv = { widthM: cls.judgeWidthM };
   // 有効幅員（路肩・常時の駐車などを除いた幅、v0.9 §26 effective_width）があればそれを優先する
-  const values = Number.isFinite(link.effectiveWidthM)
+  // 上限・下限の手がかり（DEC-015）: 上限＝建物のすき間（道はこれより広くない）、下限＝バス路線など（少なくともこれだけある）
+  const upper = Number.isFinite(link.widthBounds?.upperM) ? link.widthBounds.upperM : Infinity;
+  const lower = Number.isFinite(link.widthBounds?.lowerM) ? link.widthBounds.lowerM : 0;
+  const raw = Number.isFinite(link.effectiveWidthM)
     ? [link.effectiveWidthM]
     : (link.widths || []).map((w) => w.valueM).filter((v) => Number.isFinite(v));
+  // 建物のすき間より広い観測は、歩道や空き地まで含んでいるとみて上限で抑える
+  const values = raw.map((v) => Math.min(v, upper));
+  const capped = raw.some((v) => v > upper);
   // 幅員が区分（範囲）でしか分からない道（国土地理院の道路中心線の幅員区分など）:
   // 快適性は範囲の下限（安全側）、除外の判定は上限（断定しない）。食い違いと同じ考え方（v0.9 §46）
+  // 上限・下限の手がかりがあれば範囲を狭める（ただし下限 ≦ 上限を保つ）
   if (values.length === 0 && link.widthRange && Number.isFinite(link.widthRange.minM) && Number.isFinite(link.widthRange.maxM)) {
-    const { minM, maxM } = link.widthRange;
+    let { minM, maxM } = link.widthRange;
+    const notes = [];
+    if (lower > minM && lower <= maxM) { minM = lower; notes.push(`下限 ${lower} m（${link.widthBounds.lowerSource ?? '手がかり'}）`); }
+    if (upper < maxM && upper >= minM) { maxM = Math.round(upper * 100) / 100; notes.push(`上限 ${maxM} m（${link.widthBounds.upperSource ?? '手がかり'}）`); }
     return { cls: clsId, status: 'range', level: narrowLevelOf(minM, link.oneway, jv, params), passLevel: narrowLevelOf(maxM, link.oneway, jv, params),
       widthM: minM, maxM, hardBlocked: maxM < cls.judgeWidthM + params.hard.minClearanceM,
-      note: `幅員区分 ${link.widthRange.label ?? `${minM}〜${maxM} m`}（安全側に ${minM} m で評価）` };
+      note: `幅員区分 ${link.widthRange.label ?? `${link.widthRange.minM}〜${link.widthRange.maxM} m`}${notes.length ? `、${notes.join('、')}` : ''}（安全側に ${minM} m で評価）` };
   }
   if (values.length === 0) {
     const level = params.unknownWidthLevel[link.roadClass] ?? 4; // 種別も不明なら細街路と同じ扱い
@@ -74,7 +84,8 @@ export function resolveWidthByClass(link, clsId, params = PARAMS) {
     return { cls: clsId, status: 'conflict', level, passLevel: narrowLevelOf(max, link.oneway, jv, params), widthM: min, maxM: max, hardBlocked,
       note: `出典により幅員が ${min}〜${max} m と食い違う（安全側に ${min} m で評価）` };
   }
-  return { cls: clsId, status: 'measured', level, passLevel: level, widthM: min, maxM: max, hardBlocked, note: `幅員 ${min} m` };
+  return { cls: clsId, status: 'measured', level, passLevel: level, widthM: min, maxM: max, hardBlocked,
+    note: `幅員 ${min} m${capped ? `（建物のすき間 ${upper} m で抑えた）` : ''}` };
 }
 
 /**
@@ -130,6 +141,20 @@ export function isOutdated(link, today, params = PARAMS) {
 }
 
 /**
+ * 時間帯規制（JARTIC の一方通行・通行止めのうち時間が決まっているもの、DEC-015）が、時刻 at（'HH:MM'）に効いているか。
+ * 曜日つきの規制は、曜日を扱えるまでは効いていると断定しない（注意書きにとどめる）。
+ */
+export function timeRuleActive(rule, at) {
+  if (!at) return false;
+  const t = Number(String(at).replace(':', ''));
+  return (rule.windows || []).some((w) => {
+    if (w.weekday) return false;
+    const a = Number(w.from), b = Number(w.to);
+    return a <= b ? t >= a && t < b : t >= a || t < b;
+  });
+}
+
+/**
  * 通行可否。規制（legal）・物理（physical）・設定（preference）を分けて理由を返す。
  * options.endpoints: 出発地・経由地・目的地のノード。狭路レベル 5 の道でも、これに接する区間は例外として通す。
  */
@@ -146,6 +171,11 @@ export function checkPassable(link, vehicle, options, params = PARAMS) {
     reasons.push({ kind: 'legal', text: `${link.name}: 長さ制限 ${r.maxLengthM} m（車両 ${vehicle.lengthM} m）` });
 
   // 通行止め（運営が確認した報告や規制情報、v0.9 §62・§63）
+  // 時間帯規制（出発時刻 departAt を指定したときだけ効かせる。一方通行の向きは探索の側で見る）
+  for (const rule of link.timeRules || []) {
+    if (rule.kind === 'closed' && timeRuleActive(rule, options.departAt))
+      reasons.push({ kind: 'legal', text: `${link.name}: ${rule.label}（${options.departAt} 出発）` });
+  }
   if (link.closure) reasons.push({ kind: 'closure', text: `${link.name}: 通行止め（${link.closure.reason}${link.closure.until ? `、${link.closure.until} まで` : ''}）` });
   // 自分が「通行不可・工事中」と報告した道は、自分の経路では避ける
   if (options.ownReports?.get(link.id)?.avoid) reasons.push({ kind: 'preference', text: `${link.name}: あなたが通行できないと報告した道` });

@@ -39,6 +39,16 @@
 
 v0.9 §26 にない項目で持つもの：`name`（道路名、案内文用）、`lengthM`、`speedKmh`、`oneway`、`tollRoad`・`toll {cashYen, etcYen}`・`etcOnly`・`expressway`、`verified`（実走で確認済み）。
 
+データの融合（DEC-015）で足した項目：
+
+| 項目 | 型 | 備考 |
+|---|---|---|
+| `widthRange` | `{minM, maxM, label}` | 幅員の区分（国土地理院の道路中心線など）。観測がないときだけ使う |
+| `widthBounds` | `{upperM, upperSource, lowerM, lowerSource}` | 上限（建物のすき間）・下限（バス路線、車線数）。区分の範囲を狭め、建物のすき間より広い観測を抑える |
+| `timeRules` | `[{kind: 'oneway' \| 'closed', allowed?: 'f' \| 'r', windows: [{from, to, weekday, vehicle}], label}]` | 時間帯の規制。出発時刻 `departAt` を指定したときだけ効く |
+| `regulations` | `[{kind, source, date, windows, vehicleSpecific?}]` | 当てはめた規制の記録（JARTIC）。特定の車種だけのものは注意書き |
+| `busRoute` | true | バス路線（OpenStreetMap） |
+
 ## 道路種別（v0.9 §8 の 8 種）
 
 | 値 | 意味 | 幅員不明のときにみなす狭路レベル |
@@ -60,6 +70,9 @@ v0.9 §26 にない項目で持つもの：`name`（道路名、案内文用）�
 | `x`・`y` | 数値 | 座標 |
 | `name` | 文字列 / null | 交差点名。案内文（§18）に使う |
 | `city` | 文字列 | 市区町村。案内中の表示（§17）に使う |
-| `signal` | true / false / null | 信号の有無 |
+| `signal` | true / false / null | 信号の有無（観測） |
+| `signalEstimate` | `{p, why[], source}` / なし | 信号の推定（DEC-015）。観測ではないので案内の数え上げには使わない |
+| `regulationHints` | `{stop, crosswalk, turnBan}` | JARTIC の一時停止・横断歩道・指定方向外進行禁止の数 |
+| `mapillarySignal` | true / なし | 路上写真の信号機の検出（Mapillary） |
 | `visibility` | 上と同じ 4 段階 / null | 交差点の見通し |
 | `complexity` | simple / normal / complex / null | 交差点の複雑さ |

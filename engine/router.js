@@ -3,7 +3,7 @@
 import { reportNote } from './reports.js';
 import { PARAMS } from './params.js';
 import { classifyTurn, MANEUVER_LABEL } from './graph.js';
-import { checkPassable, roadLoad, intersectionLoad, linkTimeS, turnDelayS, tollYen, starsOf } from './scoring.js';
+import { checkPassable, timeRuleActive, roadLoad, intersectionLoad, linkTimeS, turnDelayS, tollYen, starsOf } from './scoring.js';
 
 export const DEFAULT_OPTIONS = Object.freeze({ useExpressway: true, tollPolicy: 'standard', narrowPolicy: 'standard', hasEtc: true });
 
@@ -40,7 +40,7 @@ function lambdas(profile, params, options) {
 /** 探索の準備: 条件に応じた通行可否と、リンクごとの負荷をまとめて求める */
 export function prepare(graph, vehicle, options = DEFAULT_OPTIONS, params = PARAMS, stops = []) {
   const opts = { ...DEFAULT_OPTIONS, ...options, endpoints: new Set(stops) };
-  const pass = new Map(), load = new Map(), blocked = [], notes = [], reportNotes = new Map();
+  const pass = new Map(), load = new Map(), blocked = [], notes = [], reportNotes = new Map(), arcBlocked = new Set();
   for (const link of graph.links.values()) {
     const c = checkPassable(link, vehicle, opts, params);
     pass.set(link.id, c.passable);
@@ -49,8 +49,12 @@ export function prepare(graph, vehicle, options = DEFAULT_OPTIONS, params = PARA
     if (!c.passable) blocked.push(...c.reasons.map((r) => ({ ...r, linkId: link.id })));
     notes.push(...c.notes);
     load.set(link.id, roadLoad(link, vehicle, opts, params));
+    // 時間帯の一方通行: 出発時刻に効いているなら、許されない向きの弧を使わない
+    for (const rule of link.timeRules || []) {
+      if (rule.kind === 'oneway' && timeRuleActive(rule, opts.departAt)) arcBlocked.add(`${link.id}:${rule.allowed === 'f' ? 'r' : 'f'}`);
+    }
   }
-  return { graph, vehicle, options: opts, params, pass, load, blocked, notes, reportNotes };
+  return { graph, vehicle, options: opts, params, pass, arcBlocked, load, blocked, notes, reportNotes };
 }
 
 function arcCost(ctx, arc, lam) {
@@ -79,7 +83,7 @@ export function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = t
   ctx.expanded = 0;
   const seed = (arc, c) => { if (c < (dist.get(arc.id) ?? Infinity)) { dist.set(arc.id, c); prev.set(arc.id, null); heap.push(c + h(arc.to), arc); } };
   for (const arc of graph.out.get(fromId)) {
-    if (!ctx.pass.get(arc.link.id)) continue;
+    if (!ctx.pass.get(arc.link.id) || ctx.arcBlocked?.has(arc.id)) continue;
     if (startArc && arc.link === startArc.link) continue; // 経由地で U ターンしない
     const c0 = startArc ? turnCost(ctx, startArc, arc, lam) : 0;
     seed(arc, c0 + arcCost(ctx, arc, lam));
@@ -96,7 +100,7 @@ export function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = t
     }
     for (const b of graph.out.get(a.to)) {
       if (b.link === a.link) continue; // その場での U ターンは候補にしない
-      if (!ctx.pass.get(b.link.id)) continue;
+      if (!ctx.pass.get(b.link.id) || ctx.arcBlocked?.has(b.id)) continue;
       const nc = c + turnCost(ctx, a, b, lam) + arcCost(ctx, b, lam);
       if (nc < (dist.get(b.id) ?? Infinity)) { dist.set(b.id, nc); prev.set(b.id, a); heap.push(nc + h(b.to), b); }
     }
@@ -128,6 +132,7 @@ export function summarize(ctx, arcs, stops = []) {
   const maneuvers = [];
   const notes = [];
   const reportNotes = [];
+  const regulationNotes = [];
   let reportedM = 0;
   // ルート上の狭い区間（L3 以上が続くところを 1 つにまとめる）。比較画面で事前に見せる
   const narrowSpots = [];
@@ -157,6 +162,16 @@ export function summarize(ctx, arcs, stops = []) {
     if (L.width.status === 'conflict') { conflictCount++; notes.push(`${arc.link.name}: ${L.width.note}`); }
     if (ctx.reportNotes?.has(arc.link.id)) { reportedM += len; if (!reportNotes.includes(ctx.reportNotes.get(arc.link.id))) reportNotes.push(ctx.reportNotes.get(arc.link.id)); }
     L.unknown.forEach((u) => unknownAttrs.add(u));
+    // 時間帯の規制（出発時刻によっては通れない）と、特定の車種だけの規制は注意書きにする（DEC-015）
+    for (const rule of arc.link.timeRules || []) {
+      const t = `${arc.link.name}: ${rule.label}`;
+      if (!regulationNotes.includes(t)) regulationNotes.push(t);
+    }
+    for (const r of arc.link.regulations || []) {
+      if (!r.vehicleSpecific) continue;
+      const t = `${arc.link.name}: ${r.kind}${r.windows ? `（${r.windows}）` : ''}の規制あり（対象の車種は未確認）`;
+      if (!regulationNotes.includes(t)) regulationNotes.push(t);
+    }
     if (i > 0) {
       const a = arcs[i - 1];
       const turn = classifyTurn(graph, a, arc);
@@ -183,7 +198,7 @@ export function summarize(ctx, arcs, stops = []) {
     load, roadPts, interPts, breakdown,
     stars: starsOf(distanceM ? load / (distanceM / 1000) : 0, params),
     narrowM, levelM, unknownWidthM, rangeWidthM, conflictCount, rightTurns, unsignalRight,
-    visibilityUnknown, unknownAttrs: [...unknownAttrs], reportedM, reportNotes, narrowSpots,
+    visibilityUnknown, unknownAttrs: [...unknownAttrs], reportedM, reportNotes, regulationNotes, narrowSpots,
     confidence, confidenceShare: { high: share(confM.high), medium: share(confM.medium), low: share(confM.low) }, notes,
     usesExpressway: arcs.some((a) => a.link.expressway),
     maneuvers,
@@ -284,6 +299,7 @@ function addReasons(cands, params) {
     if (c.rangeWidthM > 0) caveats.push(`幅員が区分でしか分からない区間 ${km1(c.rangeWidthM)} km は区分の下限（安全側）で評価`);
     if (c.conflictCount) caveats.push(`出典の食い違い ${c.conflictCount} か所（狭い方の値で評価）`);
     if (c.visibilityUnknown) caveats.push(`曲がる交差点の見通し ${c.visibilityUnknown} か所は不明`);
+    if (c.regulationNotes?.length) caveats.push(`時間帯・車種による規制 ${c.regulationNotes.length} か所（${c.regulationNotes.slice(0, 2).join('、')}${c.regulationNotes.length > 2 ? ' ほか' : ''}）`);
     if (c.unknownAttrs.length) caveats.push(`${c.unknownAttrs.join('・')}のデータがない区間あり（負荷 0 として計算）`);
     c.reasons = r;
     c.caveats = caveats;

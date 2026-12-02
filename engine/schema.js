@@ -54,6 +54,16 @@ export function validateArea(area) {
     if (!nodeIds.has(l.from)) err(`${w}: from ${l.from} がノードにない`);
     if (!nodeIds.has(l.to)) err(`${w}: to ${l.to} がノードにない`);
     if (l.widthRange && !(Number.isFinite(l.widthRange.minM) && Number.isFinite(l.widthRange.maxM) && l.widthRange.minM <= l.widthRange.maxM)) err(`${w}: widthRange は minM ≦ maxM の数値`);
+    if (l.widthBounds) {
+      const { lowerM, upperM } = l.widthBounds;
+      if (lowerM !== undefined) inRange(w, 'widthM', lowerM);
+      if (upperM !== undefined && !(upperM > 0)) err(`${w}: widthBounds.upperM は正の数`);
+    }
+    for (const [i, r] of (l.timeRules || []).entries()) {
+      if (r.kind !== 'oneway' && r.kind !== 'closed') err(`${w} 時間帯規制[${i}]: kind は oneway / closed`);
+      if (r.kind === 'oneway' && r.allowed !== 'f' && r.allowed !== 'r') err(`${w} 時間帯規制[${i}]: allowed は f / r`);
+      if (!(r.windows || []).every((x) => /^\d{4}$/.test(x.from) && /^\d{4}$/.test(x.to))) err(`${w} 時間帯規制[${i}]: windows の時刻は HHMM`);
+    }
     if (l.from === l.to) err(`${w}: from と to が同じ`);
     if (!l.name) warn(`${w}: 道路名がない（案内文に使う）`);
     if (!ROAD_CLASSES.includes(l.roadClass)) err(`${w}: roadClass = ${JSON.stringify(l.roadClass)} は ${ROAD_CLASSES.join(' / ')} のどれでもない`);

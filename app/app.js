@@ -14,7 +14,7 @@ import { icon } from './icons.js';
 const AREAS = {
   sample: { label: 'サンプル市（架空データ）', data: SAMPLE_AREA, origin: 'S', attribution: 'サンプル市（架空データ）・地図表示は試作の模式図' },
   tsurugamine: { label: '鶴ヶ峰駅周辺（国土地理院の実データ）', data: TSURUGAMINE_AREA, origin: null, pickOnMap: true,
-    attribution: '出典：国土地理院（道路中心線・道路縁から計算した幅員）、地物 © OpenStreetMap contributors。一方通行・規制は未収録で、実際の案内には使えません' },
+    attribution: '出典：国土地理院（道路中心線・道路縁・建物・空中写真）、PLATEAU（国土交通省）、JARTIC 交通規制情報、地物 © OpenStreetMap contributors。規制は一部だけで、実際の案内には使えません' },
 };
 let graph = new RoadGraph(SAMPLE_AREA);
 let pois = [];
@@ -124,6 +124,10 @@ function mapSvg() {
       const lv = resolveWidth(l, v).level;
       if (NARROW_COLOR[lv]) out += `<path class="road" d="${path}" stroke-width="${w * 0.6}" style="stroke:${NARROW_COLOR[lv]}"/>`;
     }
+    // 規制（JARTIC）: 終日の一方通行は矢印、終日の通行止めは赤の点線、時間帯規制は橙の点線
+    if (l.oneway) out += `<path class="road road-oneway" d="${path}" style="stroke-width:${3 * k};stroke-dasharray:${4 * k} ${40 * k}"/>` + onewayArrow(linkPts(l), k);
+    if (l.restrictions?.noEntry) out += `<path class="road road-closed" d="${path}" style="stroke-width:${7 * k};stroke-dasharray:${8 * k} ${10 * k}"/>`;
+    else if (l.timeRules?.length) out += `<path class="road road-timed" d="${path}" style="stroke-width:${6 * k};stroke-dasharray:${14 * k} ${12 * k}"><title>${esc(l.timeRules.map((r) => r.label).join('、'))}</title></path>`;
     if (unknown) out += `<path class="road road-unknown" d="${path}" style="stroke-width:${6 * k};stroke-dasharray:${10 * k} ${18 * k}"/>`;
     return out;
   }).join('');
@@ -166,6 +170,8 @@ function mapSvg() {
   }
   // 信号（実データ。OpenStreetMap）
   if (graph.pois.length) for (const n of nodes) if (n.signal) labels += `<rect x="${n.x - 10 * k}" y="${-n.y - 10 * k}" width="${20 * k}" height="${20 * k}" rx="${4 * k}" class="signal-mark"><title>信号${n.name ? `（${esc(n.name)}）` : ''}</title></rect>`;
+  // 信号の推定（観測ではない。JARTIC 規制・航空写真・道路種別から。案内の「◯つ目の信号」には数えない）
+  if (graph.pois.length) for (const n of nodes) if (n.signalEstimate) labels += `<rect x="${n.x - 10 * k}" y="${-n.y - 10 * k}" width="${20 * k}" height="${20 * k}" rx="${4 * k}" class="signal-mark signal-mark--est" style="stroke-width:${4 * k}"><title>信号（推定 ${Math.round(n.signalEstimate.p * 100)}%：${esc(n.signalEstimate.why.join('・'))}）</title></rect>`;
   // 地物（目印）。実データのエリアだけ。駅・役所・コンビニは名前も出す
   if (graph.pois.length) {
     const named = new Set(['駅', '役所', 'コンビニ', 'ガソリンスタンド']);
@@ -184,6 +190,23 @@ function mapSvg() {
   const picking = state.screen === 'search' && !!AREAS[state.area].pickOnMap;
   const label = sel ? `地図。選んだ経路は ${sel.nodeIds.length} か所の交差点を通ります。` : `地図。${AREAS[state.area].label}の道路網です。${picking ? '押した場所にいちばん近い交差点を選びます。' : ''}`;
   return `<svg class="mapsvg${picking ? ' mapsvg--pick' : ''}" viewBox="${vb.join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(label)}">${roads}${blocked}${routes}${labels}${marks}</svg>`;
+}
+
+/** 一方通行の向きの矢印（リンクの中ほどに 1 つ） */
+function onewayArrow(pts, k) {
+  let total = 0;
+  const seg = pts.slice(1).map((p, i) => { const L = Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]); total += L; return L; });
+  let acc = 0;
+  for (let i = 0; i < seg.length; i++) {
+    if (acc + seg[i] >= total / 2 && seg[i] > 0) {
+      const t = (total / 2 - acc) / seg[i];
+      const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+      const x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t, a = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+      return `<path class="oneway-arrow" d="M-14 -10L10 0L-14 10Z" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${a.toFixed(0)}) scale(${k})"><title>一方通行（JARTIC）</title></path>`;
+    }
+    acc += seg[i];
+  }
+  return '';
 }
 
 function blockedIds() {
@@ -206,7 +229,13 @@ function legend() {
     items.push([sw('stroke="var(--danger-ink)" stroke-width="4"'), '非常に狭い（L4）']);
     items.push([sw('stroke="var(--ink)" stroke-width="4"'), '通れない（L5）']);
   }
-  if (graph.pois.length) items.push(['<svg width="14" height="14" aria-hidden="true"><rect x="2" y="2" width="10" height="10" rx="2" class="signal-mark"/></svg>', '信号']);
+  if (graph.pois.length) {
+    items.push(['<svg width="14" height="14" aria-hidden="true"><rect x="2" y="2" width="10" height="10" rx="2" class="signal-mark"/></svg>', '信号']);
+    items.push(['<svg width="14" height="14" aria-hidden="true"><rect x="2" y="2" width="10" height="10" rx="2" class="signal-mark signal-mark--est"/></svg>', '信号（推定）']);
+    items.push(['<svg width="28" height="10" aria-hidden="true"><path class="oneway-arrow" d="M8 1L20 5L8 9Z"/></svg>', '一方通行']);
+    items.push([sw('stroke="var(--danger)" stroke-width="3" stroke-dasharray="3 3"'), '通行止め']);
+    items.push([sw('stroke="var(--warning-ink)" stroke-width="3" stroke-dasharray="6 4"'), '時間帯の規制']);
+  }
   items.push([sw('stroke="var(--ink-tertiary)" stroke-width="1.5" stroke-dasharray="1 3"'), '幅員データなし']);
   // 狭い画面では折りたたむ（地図が隠れないように）。開閉の状態は覚えておく
   const open = state.legendOpen ?? (typeof window !== 'undefined' && window.innerWidth >= 700);
@@ -407,6 +436,11 @@ function optionsSection() {
       <div class="vform">
         ${sel('tollPolicy', '有料道路', PARAMS.toll)}
         ${sel('narrowPolicy', '狭い道路', PARAMS.narrow.policy)}
+        <div class="f2-field">
+          <label class="f2-label" for="o-departAt">出発時刻（時間帯の規制に使う）</label>
+          <input id="o-departAt" class="f2-input" type="time" data-option="departAt" value="${esc(state.options.departAt ?? '')}" aria-describedby="o-departAt-hint">
+          <span id="o-departAt-hint" class="f2-hint">空欄なら時間帯の規制は注意書きだけにします</span>
+        </div>
       </div>
       <div class="switches">
         ${sw('useExpressway', '高速道路を使う')}

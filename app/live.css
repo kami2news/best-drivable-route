@@ -88,3 +88,4 @@ html, body { margin: 0; height: 100%; background: var(--surface); color: var(--i
 .app { padding: 0; max-width: none; }
 .pt__now { margin: 0 0 var(--space-xs); }
 .km1-field + .km1-field { margin-top: var(--space-lg); }
+@media (max-width: 359px) { .live__area { display: none; } }

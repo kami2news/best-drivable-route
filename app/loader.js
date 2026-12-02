@@ -7,7 +7,7 @@
 // どれも利用者のブラウザから直接読む（このサイトのサーバーは使わない）。
 import { rdclToArea, largestComponent } from '../prep/gsi-rdcl.js';
 import { attachPois } from '../prep/poi.js';
-import { decodeCompactJartic, applyJartic, applyWidthEvidence, attachSignalEstimates } from '../prep/fusion.js';
+import { decodeCompactJartic, applyJartic, applyWidthEvidence, attachSignalEstimates, nodesNear } from '../prep/fusion.js';
 
 /** 対象の地域（この範囲の JARTIC を置いている） */
 export const REGION = Object.freeze({
@@ -349,7 +349,7 @@ export async function loadNetwork(points, opt = {}) {
   for (const s of osm.signals) {
     const [x, y] = P([s.lon, s.lat]);
     let best = null, bd = Infinity;
-    for (const n of area.nodes) { const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; best = n; } }
+    for (const n of nodesNear(area, x, y, 25)) { const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; best = n; } }
     if (best && bd <= (s.kind === '信号' ? 25 : 15)) { best.signal = true; if (s.name && !best.name) best.name = s.name; }
   }
   area = attachPois(area, osm.pois, { origin });
@@ -367,6 +367,48 @@ export async function loadNetwork(points, opt = {}) {
   area.meta = { ...area.meta, note: '地理院の道路中心線と道路縁、JARTIC の規制、OpenStreetMap の信号を、表示した範囲だけ重ねた道路網。規制はすべてではなく、実際の運転では現地の標識に従ってください。' };
   say('経路を計算中', 0.95);
   return { area, bbox, origin, stats };
+}
+
+// ---------------------------------------------------------------- DB から書き出した区画を読む（DEC-017）
+
+const chunkIndexCache = new Map();
+const tileKey = (z, lon, lat) => { const r = (lat * Math.PI) / 180; return [Math.floor(((lon + 180) / 360) * 2 ** z), Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z)]; };
+
+async function gunzipJson(res) {
+  return JSON.parse(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text());
+}
+
+/**
+ * 前もって作った道路網（data/regions/<id>/）から、地点を囲む区画だけを読んでつなぐ。
+ * 区画の境目のリンクは両方の区画に入っているので、ID で重複を除く。
+ * @returns {Promise<{area, bbox, origin, stats}>}
+ */
+export async function loadRegionChunks(points, opt = {}) {
+  const fetchFn = opt.fetchFn ?? fetch.bind(globalThis);
+  const base = opt.base ?? (typeof location !== 'undefined' ? location.href : 'http://localhost/');
+  const say = opt.onProgress ?? (() => {});
+  const dir = new URL(`data/regions/${REGION.id}/`, base).href;
+  let index = chunkIndexCache.get(dir);
+  if (!index) {
+    const res = await fetchFn(dir + 'index.json');
+    if (!res.ok) throw Object.assign(new Error(`区画の一覧を読めませんでした（${res.status}）`), { noChunks: true });
+    index = await res.json();
+    chunkIndexCache.set(dir, index);
+  }
+  const bbox = boundsFor(points, opt.marginM ?? 1500);
+  const [x0, y1] = tileKey(index.z, bbox[0], bbox[1]), [x1, y0] = tileKey(index.z, bbox[2], bbox[3]);
+  const have = new Set(index.chunks), keys = [];
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (have.has(`${x}-${y}`)) keys.push(`${x}-${y}`);
+  const nodes = new Map(), links = new Map();
+  await pool(keys, 6, async (k) => {
+    const res = await fetchFn(`${dir}c/${k}.json.gz`);
+    if (!res.ok) throw new Error(`道路データの区画 ${k} を読めませんでした（${res.status}）`);
+    const c = await gunzipJson(res);
+    for (const nd of c.nodes) nodes.set(nd.id, nd);
+    for (const l of c.links) links.set(l.id, l);
+  }, (d, n) => say(`道路データを読み込み中（${d}/${n}）`, 0.1 + (0.8 * d) / n));
+  const area = largestComponent({ meta: { name: index.name, note: index.note, builtOn: index.builtOn }, nodes: [...nodes.values()], links: [...links.values()] });
+  return { area, bbox, origin: index.origin, stats: { chunks: keys.length, builtOn: index.builtOn, paramsVersion: index.paramsVersion, nodes: area.nodes.length, links: area.links.length } };
 }
 
 /** 道路網の座標（m）を緯度経度に戻す */

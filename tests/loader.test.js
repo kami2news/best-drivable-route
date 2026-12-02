@@ -67,3 +67,18 @@ test('OSM の切り出し: 信号・施設・バス路線を範囲で絞って�
   assert.ok(some.signals.length > 0 && some.signals.length < all.signals.length / 5);
   assert.ok(all.bus[0].pts.length >= 2 && all.bus[0].pts.every(([lon, lat]) => lon > 139.3 && lat > 35.3));
 });
+
+test('区画: DB から書き出した道路網を地点のまわりだけ読み、経路が出る', async () => {
+  const { loadRegionChunks, nearestNode } = await import('../app/loader.js');
+  const { RoadGraph, planRoutes, DEFAULT_VEHICLE } = await import('../engine/index.js');
+  const fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+  const pts = [{ lon: 139.5455, lat: 35.4745 }, { lon: 139.5323, lat: 35.4633 }];
+  const r = await loadRegionChunks(pts, { fetchFn, base: new URL('../', import.meta.url).href });
+  assert.ok(r.stats.chunks > 0 && r.stats.chunks < 20);
+  assert.equal(new Set(r.area.links.map((l) => l.id)).size, r.area.links.length); // 境目の重複がない
+  assert.ok(r.area.links.some((l) => l.classLevels)); // 区分別レベルが DB から入っている
+  const a = nearestNode(r.area, r.origin, pts[0]), b = nearestNode(r.area, r.origin, pts[1]);
+  assert.ok(a.distM < 80 && b.distM < 80);
+  const res = planRoutes(new RoadGraph(r.area), [a.node.id, b.node.id], DEFAULT_VEHICLE);
+  assert.ok(res.ok && res.candidates[0].distanceM > 1500 && res.candidates[0].distanceM < 4000);
+});

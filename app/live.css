@@ -84,3 +84,7 @@ html, body { margin: 0; height: 100%; background: var(--surface); color: var(--i
 /* 現在地の矢印（地図の上の記号） */
 .me-arrow { width: 32px; height: 32px; background: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23ffffff'/%3E%3Cpath d='M16 5 L24 25 L16 20 L8 25 Z' fill='%2310218b'/%3E%3C/svg%3E"); }
 .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-inner { display: none; }
+/* KM1 の単体 HTML の外枠（main.app）の余白を外し、地図を画面いっぱいにする */
+.app { padding: 0; max-width: none; }
+.pt__now { margin: 0 0 var(--space-xs); }
+.km1-field + .km1-field { margin-top: var(--space-lg); }

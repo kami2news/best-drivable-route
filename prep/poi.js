@@ -1,3 +1,4 @@
+import { nodesNear } from './fusion.js';
 // 地物（コンビニ・駅・役所など）を読み、案内の目印と施設検索に使う形にする
 // 入力は data/real/*-poi.txt（種類|名前|経度×1e5|緯度×1e5）。出典は OpenStreetMap（ODbL）。
 
@@ -33,7 +34,7 @@ export function attachPois(area, pois, { origin, maxM = 60, maxDupM = 80 } = {})
     const x = Math.round((p.lon - lon0) * mLon * 10) / 10, y = Math.round((p.lat - lat0) * mLat * 10) / 10;
     if (kept.some((k) => k.name === p.name && Math.hypot(k.x - x, k.y - y) < maxDupM)) continue;
     let best = null, bd = Infinity;
-    for (const n of area.nodes) { const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; best = n; } }
+    for (const n of nodesNear(area, x, y, maxM)) { const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; best = n; } }
     kept.push({ id: `p${kept.length}`, kind: p.kind, name: p.name, x, y, nodeId: bd <= maxM ? best.id : null, distM: Math.round(bd) });
   }
   return { ...area, pois: kept };

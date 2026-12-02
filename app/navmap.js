@@ -76,11 +76,11 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     popup(at, el) { popup?.remove(); popup = new ml.Popup({ closeButton: true, maxWidth: '260px' }).setLngLat(at).setDOMContent(el).addTo(map); },
     closePopup() { popup?.remove(); popup = null; },
     /** 現在地（向き付き）。follow なら進行方向を上にして追う */
-    setMe(pos, bearing, follow) {
+    setMe(pos, bearing, follow, zoom = 17) {
       if (!pos) { me?.remove(); me = null; return; }
       if (!me) { const el = document.createElement('div'); el.className = 'me-arrow'; me = new ml.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat(pos).addTo(map); }
       me.setLngLat(pos).setRotation(bearing ?? 0);
-      if (follow) map.easeTo({ center: pos, bearing: bearing ?? map.getBearing(), pitch: 50, zoom: Math.max(map.getZoom(), 17), padding: { top: 0, bottom: Math.round(map.getContainer().clientHeight * 0.35), left: 0, right: 0 }, duration: 900 });
+      if (follow) map.easeTo({ center: pos, bearing: bearing ?? map.getBearing(), pitch: 50, zoom, padding: { top: Math.round(map.getContainer().clientHeight * 0.25), bottom: 0, left: 0, right: 0 }, duration: 600 });
     },
     resetView() { map.easeTo({ bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 500 }); },
     onAltClick: null,

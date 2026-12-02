@@ -1,11 +1,12 @@
 // 実地図版（DEC-016）: 旭区・瀬谷区・保土ケ谷区・緑区とその周辺で、実際の道路データから経路を出す。
 // 流れ: 出発地（現在地・住所検索・地図をタップ）と目的地を決める → 車両を選ぶ → 経路を探す
 //       → 候補を比べる（自動では案内を始めない。要件 2-1）→ 案内開始（GPS で現在地を追う）
-import { RoadGraph, DEFAULT_OPTIONS, planRoutes, buildGuidance, resolveWidth, describeVehicle, PARAMS_STATUS } from '../engine/index.js';
+import { RoadGraph, DEFAULT_OPTIONS, planRoutes, resolveWidth, describeVehicle, PARAMS_STATUS } from '../engine/index.js';
 import { VEHICLE_SPECS, specName, specToVehicle } from '../data/vehicles.js';
 import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, nearestNode, toLonLat, searchPlaces } from './loader.js';
 import { icon } from './icons.js';
 import { createNavMap } from './navmap.js';
+import { buildDriveModel, snapToRoute, driveState, shortText, subText, voiceFor, hazardText } from './guidance.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const km = (m) => (m / 1000).toFixed(1);
@@ -163,84 +164,123 @@ function select(id) { state.selected = id; drawRoutes(); render(); }
 
 // ---------------------------------------------------------------- 案内（GPS で現在地を追う）
 
-/** 道路データの切れ目でできた、ごく短い「やや右・やや左」の案内を前後にまとめる */
-export function tidySteps(steps) {
-  const out = [];
-  for (let k = 0; k < steps.length; k++) {
-    const st = steps[k], nx = steps[k + 1];
-    if (k > 0 && nx && nx.kind !== 'arrive' && /^slight-/.test(st.maneuver || '') && (st.distanceM < 20 || nx.distanceM < 20)) { steps[k + 1] = { ...nx, distanceM: nx.distanceM + st.distanceM }; continue; }
-    out.push(st);
-  }
-  return out;
-}
+// ---------------------------------------------------------------- 走行中の案内（DEC-019）
 
-function startNav() {
-  const c = state.result?.candidates.find((x) => x.id === state.selected);
-  if (!c) return;
-  const steps = tidySteps(buildGuidance(state.net.graph, c));
-  const line = routeCoords(c);
-  const mLon = 111320 * Math.cos((line[0][1] * Math.PI) / 180);
-  const xy = line.map(([lon, lat]) => [lon * mLon, lat * 111320]);
-  const cumLine = [0];
-  for (let i = 1; i < xy.length; i++) cumLine.push(cumLine[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
-  let acc = 0;
-  const cum = steps.map((st) => (acc += st.distanceM));
-  state.nav = { route: c, steps, cum, xy, cumLine, mLon, idx: 0, pos: null, along: 0, offRoute: false, watch: null };
+const speech = {
+  on: store.get('navi-live.voice', true),
+  say(text) {
+    if (!this.on || !('speechSynthesis' in globalThis) || !text) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ja-JP'; u.rate = 1.05;
+    const v = speechSynthesis.getVoices().find((x) => x.lang?.startsWith('ja'));
+    if (v) u.voice = v;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  },
+};
+let wakeLock = null;
+
+function startNav(route = state.result?.candidates.find((x) => x.id === state.selected), { sim = false, quiet = false } = {}) {
+  if (!route) return;
+  const net = state.net;
+  const model = buildDriveModel(net.graph, route, null, (link, dir) => linkCoords(net, link, dir), vehicle());
+  const prevSim = state.nav?.sim;
+  if (state.nav?.watch != null) navigator.geolocation.clearWatch(state.nav.watch);
+  state.nav = { route, model, along: 0, pos: null, offM: 0, offSince: null, spoken: new Set(), watch: null, sim: null, st: driveState(model, 0), rerouting: false, showList: false };
   follow = true;
-  if ('geolocation' in navigator) {
-    state.nav.watch = navigator.geolocation.watchPosition(onPos, (err) => { state.nav && (state.nav.gpsError = err.message || '現在地を取得できません'); render(); }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+  document.querySelector('.live').classList.add('live--driving');
+  nm.map.resize();
+  if (!quiet) speech.say(`${route.label}で案内を開始します。${shortText(model.steps[1] ?? model.steps[0])}まで ${Math.round(model.steps[1]?.at ?? 0)} メートルです`);
+  navigator.wakeLock?.request('screen').then((l) => { wakeLock = l; }).catch(() => {});
+  if (sim || prevSim) startSim();
+  else if ('geolocation' in navigator) {
+    state.nav.watch = navigator.geolocation.watchPosition(onPos, (err) => { if (state.nav) { state.nav.gpsError = err.message || '現在地を取得できません'; render(); } }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
   }
   render();
+}
+
+/** 試走: GPS なしで、道路の速さの 3 倍で経路を進む（家で確かめる用） */
+function startSim() {
+  const nav = state.nav;
+  if (nav.watch != null) { navigator.geolocation.clearWatch(nav.watch); nav.watch = null; }
+  let along = nav.along;
+  nav.sim = setInterval(() => {
+    if (!state.nav) return;
+    const la = nav.model.linksAlong.find((x) => x.at1 >= along) ?? nav.model.linksAlong.at(-1);
+    along = Math.min(nav.model.totalM, along + ((la.link.speedKmh ?? 30) / 3.6) * 3 * 0.5);
+    const i = nav.model.cumLine.findIndex((c) => c >= along);
+    const k = Math.max(1, i < 0 ? nav.model.line.length - 1 : i);
+    const [a, b] = [nav.model.line[k - 1], nav.model.line[k]];
+    const t = (along - nav.model.cumLine[k - 1]) / Math.max(1e-6, nav.model.cumLine[k] - nav.model.cumLine[k - 1]);
+    onPos({ coords: { longitude: a[0] + (b[0] - a[0]) * t, latitude: a[1] + (b[1] - a[1]) * t, accuracy: 5, heading: null, speed: null } });
+    if (along >= nav.model.totalM) { clearInterval(nav.sim); nav.sim = 'done'; }
+  }, 500);
 }
 
 function onPos(p) {
   const nav = state.nav;
   if (!nav) return;
-  const { latitude: lat, longitude: lon } = p.coords;
-  nav.pos = { lat, lon, acc: p.coords.accuracy };
-  const px = lon * nav.mLon, py = lat * 111320;
-  let best = Infinity, along = 0;
-  for (let i = 1; i < nav.xy.length; i++) {
-    const [ax, ay] = nav.xy[i - 1], [bx, by] = nav.xy[i];
-    const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1;
-    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L2));
-    const d = Math.hypot(ax + dx * t - px, ay + dy * t - py);
-    if (d < best) { best = d; along = nav.cumLine[i - 1] + Math.sqrt(L2) * t; }
-  }
-  nav.offRoute = best > Math.max(50, p.coords.accuracy * 1.5);
-  nav.along = along;
-  nav.idx = Math.max(0, nav.cum.findIndex((c) => c > along + 8) - 1);
-  if (nav.idx < 0) nav.idx = nav.steps.length - 1;
-  // 向き: 経路の上なら経路の向き、外れていれば GPS の進行方向
-  let bearing = p.coords.heading;
-  if (!nav.offRoute || bearing == null || Number.isNaN(bearing)) bearing = routeBearing(nav, along);
-  nav.bearing = bearing;
-  nm.setMe([lon, lat], bearing, follow);
-  render();
+  const { latitude: lat, longitude: lon, accuracy } = p.coords;
+  nav.pos = { lat, lon, acc: accuracy };
+  const snap = snapToRoute(nav.model, [lon, lat], nav.along);
+  nav.offM = snap.offM;
+  const off = snap.offM > Math.max(40, (accuracy || 0) * 1.5);
+  if (off) nav.offSince ??= Date.now(); else nav.offSince = null;
+  if (!off) nav.along = Math.max(nav.along - 30, snap.along); // GPS の揺れで少し戻るのは許すが、大きくは戻さない
+  nav.st = driveState(nav.model, nav.along);
+  const la = nav.model.linksAlong.find((x) => x.at1 >= nav.along);
+  if (!off) speech.say(voiceFor(nav.st, nav.spoken, la?.link.speedKmh ?? 40));
+  // 外れて 6 秒続いたら、現在地から自動で探し直す
+  if (off && nav.offSince && Date.now() - nav.offSince > 6000 && !nav.rerouting) autoReroute();
+  let bearing = off ? p.coords.heading : snap.bearing;
+  if (bearing == null || Number.isNaN(bearing)) bearing = snap.bearing;
+  nm.setMe([lon, lat], bearing, follow, nav.st.toNext < 160 && nav.st.next.kind !== 'arrive' ? 18 : 17);
+  if (nav.st.next.kind === 'arrive' && nav.st.toNext < 25) arrive();
+  renderDrive();
 }
 
-function routeBearing(nav, along) {
-  let i = nav.cumLine.findIndex((c) => c > along + 15);
-  if (i < 1) i = nav.xy.length - 1;
-  const [ax, ay] = nav.xy[Math.max(0, i - 1)], [bx, by] = nav.xy[i];
-  return ((Math.atan2(bx - ax, by - ay) * 180) / Math.PI + 360) % 360;
+function arrive() {
+  const nav = state.nav;
+  if (nav.arrived) return;
+  nav.arrived = true;
+  speech.say('目的地に到着しました。案内を終了します');
+  if (nav.sim && nav.sim !== 'done') clearInterval(nav.sim);
+  if (nav.watch != null) navigator.geolocation.clearWatch(nav.watch);
+}
+
+async function autoReroute() {
+  const nav = state.nav, p = nav.pos;
+  nav.rerouting = true;
+  renderDrive();
+  try {
+    const net = await ensureNetwork([{ lon: p.lon, lat: p.lat }, state.to]);
+    const a = nearestNode(net.area, net.origin, p), b = nearestNode(net.area, net.origin, state.to);
+    const options = { ...DEFAULT_OPTIONS, ...(state.useTime ? { departAt: hhmm(new Date()) } : {}) };
+    const res = planRoutes(net.graph, [a.node.id, b.node.id], vehicle(), options);
+    if (!res.ok) throw new Error(res.message);
+    const pick = res.candidates.find((c) => c.label === nav.route.label) ?? res.candidates[0];
+    state.result = res; state.selected = pick.id;
+    speech.say('ルートを探し直しました');
+    startNav(pick, { quiet: true });
+    drawRoutes();
+  } catch (e) {
+    if (state.nav) { state.nav.rerouting = false; state.nav.offSince = Date.now(); state.nav.rerouteError = String(e.message || e); renderDrive(); }
+  }
 }
 
 function endNav() {
-  if (state.nav?.watch != null) navigator.geolocation.clearWatch(state.nav.watch);
+  const nav = state.nav;
+  if (nav?.watch != null) navigator.geolocation.clearWatch(nav.watch);
+  if (nav?.sim && nav.sim !== 'done') clearInterval(nav.sim);
+  speechSynthesis?.cancel?.();
+  wakeLock?.release?.().catch(() => {}); wakeLock = null;
   state.nav = null;
+  document.querySelector('.live').classList.remove('live--driving');
   nm.setMe(null);
   nm.resetView();
+  nm.map.resize();
   drawRoutes();
   render();
-}
-
-async function rerouteFromHere() {
-  const p = state.nav?.pos;
-  if (!p) return;
-  endNav();
-  setPoint('from', { lon: p.lon, lat: p.lat, label: '現在地' });
-  await findRoutes();
 }
 
 // ---------------------------------------------------------------- 画面
@@ -330,7 +370,7 @@ function screenPlan() {
     out += `${far ? `<div class="f2-alert f2-alert--warning">${icon('status-warning')}<div class="f2-alert__body"><p class="f2-alert__title">地点から道路まで ${Math.round(Math.max(state.snap.from, state.snap.to))} m 離れています。</p><div class="f2-alert__text">いちばん近い道路から計算しました。</div></div></div>` : ''}
       <fieldset class="cands"><legend>候補の比較</legend>${r.candidates.map((c) => candCard(c, maxLoad)).join('')}</fieldset>
       ${r.blocked?.length ? `<details class="blocked-list"><summary>条件で除外した区間（${r.blocked.length}）</summary><ul>${r.blocked.slice(0, 40).map((b) => `<li>${esc(b.text)}</li>`).join('')}</ul></details>` : ''}
-      <div class="row"><span class="grow"></span><button type="button" class="f2-btn f2-btn--primary f2-btn--lg" data-action="start">${icon('play')}案内開始</button></div>`;
+      <div class="row"><span class="grow"></span><button type="button" class="f2-btn f2-btn--secondary" data-action="sim">試走（GPS なし）</button><button type="button" class="f2-btn f2-btn--primary f2-btn--lg" data-action="start">${icon('play')}案内開始</button></div>`;
   }
   out += `<p class="small muted">判定に使った車両: ${esc(describeVehicle(vehicle()))}。運転負荷の係数は${PARAMS_STATUS}です。
     規制は JARTIC のデータで、すべてではありません。実際の運転では現地の標識に従ってください。</p>
@@ -338,33 +378,63 @@ function screenPlan() {
   return out;
 }
 
-function screenNav() {
-  const nav = state.nav, steps = nav.steps;
-  const next = steps[Math.min(nav.idx + 1, steps.length - 1)];
-  const toNext = Math.max(0, nav.cum[Math.min(nav.idx + 1, steps.length - 1)] - nav.along);
-  const remain = Math.max(0, nav.route.distanceM - nav.along);
-  const arrive = new Date(Date.now() + nav.route.timeS * (remain / nav.route.distanceM) * 1000);
-  const banner = document.getElementById('banner');
-  banner.hidden = false;
-  banner.innerHTML = `${icon(next.kind === 'arrive' ? 'flag' : ARROW[next.maneuver] || 'arrow-up', 24)}<div><div class="d">${nav.pos ? fmtDist(toNext) + ' 先' : '現在地を待っています'}</div><div class="t">${esc(next.text)}</div>
-    <div class="s">残り ${km(remain)} km・${clock(arrive)} 着${nav.offRoute ? '・経路から外れています' : ''}</div></div>`;
-  return `
-    <h2 class="screen-title">案内中（${esc(nav.route.label)}）</h2>
-    ${nav.gpsError ? `<div class="f2-alert f2-alert--warning">${icon('status-warning')}<div class="f2-alert__body"><p class="f2-alert__title">${esc(nav.gpsError)}</p><div class="f2-alert__text">位置情報の利用を許可してください。</div></div></div>` : ''}
-    ${nav.offRoute ? `<div class="f2-alert f2-alert--warning">${icon('status-warning')}<div class="f2-alert__body"><p class="f2-alert__title">経路から外れています。</p></div></div>
-      <button type="button" class="f2-btn f2-btn--primary" data-action="reroute">${icon('refresh')}現在地から探し直す</button>` : ''}
-    <ol class="steps-live">${steps.map((st, k) => `<li ${k === nav.idx + 1 ? 'aria-current="step"' : ''} data-done="${k <= nav.idx}"><span>${esc(st.text)}</span><span class="d">${k ? fmtDist(st.distanceM) : ''}</span></li>`).join('')}</ol>
-    <div class="row">
-      <button type="button" class="f2-btn f2-btn--subtle" data-action="end">案内を終了</button><button type="button" class="f2-btn f2-btn--subtle f2-btn--sm" data-action="theme">${nm.dark ? '昼の地図にする' : '夜の地図にする'}</button><span class="grow"></span>
-      ${follow ? '' : `<button type="button" class="f2-btn f2-btn--secondary" data-action="follow">${icon('location')}現在地に戻る</button>`}
-    </div>
-    <p class="small muted">音声・車線の案内はまだありません。運転中は画面を操作しないでください。</p>`;
+const ARROW_SVG = (m, size = 64) => {
+  const rot = { straight: 0, 'slight-left': -40, left: -90, 'sharp-left': -135, 'slight-right': 40, right: 90, 'sharp-right': 135 }[m] ?? 0;
+  if (m === 'arrive') return `<svg width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true"><path d="M18 56V8M18 10h28l-6 9 6 9H18" fill="none" stroke="currentColor" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  // 下から来て、交差点（中央）で向きを変える矢印
+  const r = (rot * Math.PI) / 180, ex = 32 + Math.sin(r) * 22, ey = 30 - Math.cos(r) * 22;
+  const hx = Math.sin(r), hy = -Math.cos(r), px = -hy, py = hx;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 60V30L${ex.toFixed(1)} ${ey.toFixed(1)}" fill="none" stroke="currentColor" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M${(ex + hx * 6).toFixed(1)} ${(ey + hy * 6).toFixed(1)}L${(ex - hx * 6 + px * 9).toFixed(1)} ${(ey - hy * 6 + py * 9).toFixed(1)}L${(ex - hx * 6 - px * 9).toFixed(1)} ${(ey - hy * 6 - py * 9).toFixed(1)}Z" fill="currentColor"/></svg>`;
+};
+
+/** 走行中の画面（上の案内カード・下の帯）。位置が変わるたびに書き換える */
+function renderDrive() {
+  const nav = state.nav;
+  if (!nav) return;
+  const st = nav.st, n = st.next;
+  const banner = document.getElementById('banner'), bar = document.getElementById('drivebar');
+  banner.hidden = false; bar.hidden = false;
+  const off = nav.offSince != null;
+  const sub = subText(n);
+  banner.innerHTML = nav.arrived ? `<div class="drive__arrow">${ARROW_SVG('arrive')}</div><div class="drive__main"><div class="drive__text">目的地に到着しました</div></div>`
+    : off ? `<div class="drive__main"><div class="drive__text">${nav.rerouting ? 'ルートを探し直しています…' : '経路から外れています'}</div><div class="drive__sub">${esc(nav.rerouteError ?? 'このまま進むと、現在地から探し直します')}</div></div>`
+    : `<div class="drive__arrow">${ARROW_SVG(n.kind === 'arrive' ? 'arrive' : n.maneuver)}</div>
+      <div class="drive__main"><div class="drive__dist">${nav.pos ? fmtDist(st.toNext) : '現在地を待っています'}</div>
+        <div class="drive__text">${esc(shortText(n))}</div>${sub ? `<div class="drive__sub">${esc(sub)}</div>` : ''}</div>
+      ${st.after ? `<div class="drive__then">その先<br>${ARROW_SVG(st.after.maneuver, 28)}</div>` : ''}`;
+  const arriveAt = new Date(Date.now() + st.remainS * 1000);
+  const late = new Date(Date.now() + st.remainS * 1.15 * 1000); // 余裕を見た到着（信号・混み具合のぶれ）
+  const hz = st.ahead[0];
+  bar.innerHTML = `
+    ${hz ? `<div class="drive__hazard drive__hazard--${hz.kind}">${icon('status-warning')}<span>${esc(hazardText(hz))}</span></div>` : ''}
+    <div class="drive__bar">
+      ${st.speedLimit ? `<div class="speed-sign" title="最高速度（JARTIC）"><span>${st.speedLimit}</span></div>` : ''}
+      <div class="drive__eta"><div class="drive__eta-time">${clock(arriveAt)}<span class="small">〜${clock(late)} 着</span></div>
+        <div class="small">残り ${km(st.remainM)} km・${Math.max(1, Math.round(st.remainS / 60))} 分${nav.sim ? '・試走中' : ''}</div></div>
+      <span class="grow"></span>
+      <button type="button" class="f2-btn f2-btn--subtle f2-btn--icon" data-action="voice" aria-pressed="${speech.on}" title="音声案内">${speech.on ? '🔊' : '🔇'}</button>
+      ${follow ? `<button type="button" class="f2-btn f2-btn--subtle" data-action="overview">全体</button>` : `<button type="button" class="f2-btn f2-btn--secondary" data-action="follow">${icon('location')}戻る</button>`}
+      <button type="button" class="f2-btn f2-btn--subtle" data-action="list" aria-pressed="${nav.showList}">一覧</button>
+      <button type="button" class="f2-btn f2-btn--subtle" data-action="theme">${nm.dark ? '昼' : '夜'}</button>
+      <button type="button" class="f2-btn f2-btn--secondary" data-action="end">終了</button>
+    </div>`;
+  if (nav.showList) document.getElementById('panel').innerHTML = stepList();
+}
+
+function stepList() {
+  const nav = state.nav;
+  return `<div class="row"><h2 class="screen-title">案内の一覧（${esc(nav.route.label)}）</h2><span class="grow"></span><button type="button" class="f2-btn f2-btn--subtle" data-action="list">閉じる</button></div>
+    <ol class="steps-live">${nav.model.steps.filter((x) => !x.merged).map((x) => `<li ${x === nav.st.next ? 'aria-current="step"' : ''} data-done="${x.at <= nav.along}"><span>${esc(shortText(x))}${subText(x) ? `<br><span class="small muted">${esc(subText(x))}</span>` : ''}</span><span class="d">${fmtDist(Math.max(0, x.at - nav.along))}</span></li>`).join('')}</ol>
+    ${nav.model.hazards.length ? `<h3>この経路の注意</h3><ul class="steps-live">${nav.model.hazards.map((h) => `<li><span>${esc(hazardText({ ...h, inM: Math.max(0, h.at0 - nav.along) }))}</span></li>`).join('')}</ul>` : ''}`;
 }
 
 function render() {
   const panel = document.getElementById('panel');
-  if (!state.nav) document.getElementById('banner').hidden = true;
-  panel.innerHTML = state.nav ? screenNav() : screenPlan();
+  if (!state.nav) { document.getElementById('banner').hidden = true; document.getElementById('drivebar').hidden = true; panel.innerHTML = screenPlan(); return; }
+  document.querySelector('.live').classList.toggle('live--list', state.nav.showList);
+  panel.innerHTML = state.nav.showList ? stepList() : '';
+  renderDrive();
 }
 
 // ---------------------------------------------------------------- 操作
@@ -390,7 +460,7 @@ panel.addEventListener('change', (ev) => {
   if (a === 'usetime') { state.useTime = ev.target.checked; state.result = null; nm.setRoutes([], null); render(); }
   if (a === 'select') select(ev.target.value);
 });
-panel.addEventListener('click', (ev) => {
+document.addEventListener('click', (ev) => {
   const hit = ev.target.closest('[data-hit]');
   if (hit) {
     const [k, i] = hit.dataset.hit.split(':');
@@ -406,7 +476,10 @@ panel.addEventListener('click', (ev) => {
   if (a === 'find') findRoutes();
   else if (a === 'start') startNav();
   else if (a === 'end') endNav();
-  else if (a === 'reroute') rerouteFromHere();
+  else if (a === 'sim') startNav(undefined, { sim: true });
+  else if (a === 'voice') { speech.on = !speech.on; store.set('navi-live.voice', speech.on); if (!speech.on) speechSynthesis?.cancel?.(); renderDrive(); }
+  else if (a === 'overview') { follow = false; nm.fit(state.nav.model.line, 60); renderDrive(); }
+  else if (a === 'list') { state.nav.showList = !state.nav.showList; render(); nm.map.resize(); }
   else if (a === 'follow') { follow = true; if (state.nav.pos) nm.setMe([state.nav.pos.lon, state.nav.pos.lat], state.nav.bearing, true); render(); }
   else if (a === 'theme') { nm.setDark(!nm.dark); render(); }
   else if (a === 'here') {

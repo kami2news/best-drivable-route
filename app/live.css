@@ -10,14 +10,35 @@
   position: absolute; z-index: 800; left: var(--space-sm); right: var(--space-sm); top: var(--space-sm);
   display: flex; align-items: center; gap: var(--space-md);
   padding: var(--space-md) var(--space-lg); border-radius: var(--radius-lg);
-  background: var(--brand); color: var(--on-brand); box-shadow: var(--shadow-8);
+  background: #1f6f43; color: #fff; box-shadow: var(--shadow-16);
 }
-@media (min-width: 1024px) { .live__banner { right: calc(440px + var(--space-sm)); max-width: 560px; } }
-.live__banner[hidden] { display: none; }
-.live__banner .d { font: 600 24px/30px var(--font-sans); white-space: nowrap; }
-.live__banner .t { font: 600 16px/22px var(--font-sans); }
-.live__banner .s { font: 400 12px/16px var(--font-sans); opacity: .9; }
-.live__banner .f2-icon { color: var(--on-brand); }
+.live__banner[hidden], .live__drivebar[hidden] { display: none; }
+.drive__arrow { flex: none; color: #fff; }
+.drive__main { min-width: 0; flex: 1; }
+.drive__dist { font: 700 34px/40px var(--font-sans); letter-spacing: -0.5px; }
+.drive__text { font: 700 22px/28px var(--font-sans); overflow-wrap: anywhere; }
+.drive__sub { font: 400 14px/20px var(--font-sans); opacity: .92; }
+.drive__then { flex: none; text-align: center; font: 600 12px/16px var(--font-sans); padding-left: var(--space-md); border-left: 1px solid rgba(255,255,255,.35); }
+.live__drivebar {
+  position: absolute; z-index: 800; left: var(--space-sm); right: var(--space-sm); bottom: calc(var(--space-sm) + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: var(--space-xs);
+}
+.drive__bar { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; padding: var(--space-sm) var(--space-md); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-16); }
+.drive__bar .grow { flex: 1; }
+.drive__eta-time { font: 700 22px/28px var(--font-sans); }
+.drive__eta-time .small { font-weight: 400; margin-left: 4px; color: var(--ink-secondary); }
+.drive__hazard { align-self: flex-start; display: flex; gap: var(--space-xs); align-items: center; padding: var(--space-xs) var(--space-md); border-radius: var(--radius-circular); background: #fff4ce; color: #4d3a00; font: 600 14px/20px var(--font-sans); box-shadow: var(--shadow-4); }
+.drive__hazard--narrow { background: #fde7f3; color: #6b0f45; }
+.drive__hazard .f2-icon { color: currentColor; }
+.speed-sign { width: 44px; height: 44px; border-radius: 50%; border: 5px solid #c50f1f; background: #fff; color: #1a1a1a; display: grid; place-items: center; font: 700 17px/1 var(--font-sans); flex: none; }
+
+/* 走行中は地図を画面いっぱいにし、パネルは「一覧」を開いたときだけ出す */
+.live--driving .topbar { display: none; }
+.live--driving { grid-template-rows: 1fr; }
+.live--driving .live__body { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.live--driving .live__panel { display: none; }
+.live--driving.live--list .live__panel { display: flex; position: absolute; z-index: 900; right: 0; top: 0; bottom: 0; width: min(420px, 100%); box-shadow: var(--shadow-28); }
+@media (min-width: 1024px) { .live__banner { right: auto; width: 560px; } .live__drivebar { right: auto; width: 640px; } }
 
 .pt { display: grid; grid-template-columns: auto 1fr; gap: var(--space-xs) var(--space-sm); align-items: center; }
 .pt__dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--stroke-strong); }

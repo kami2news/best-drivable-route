@@ -1,69 +1,52 @@
-// 案内の目印（v0.9 §18）: 交差点名 → 「◯つ目の信号」 → 「◯◯のある交差点」
-import { test } from 'node:test';
+// 走行中の案内（app/guidance.js）
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RoadGraph, planRoutes, buildGuidance, DEFAULT_VEHICLE } from '../engine/index.js';
-import { TSURUGAMINE_AREA } from '../data/tsurugamine-area.js';
-import { link } from './helpers.js';
+import fs from 'node:fs';
+import { loadRegionChunks, nearestNode, toLonLat } from '../app/loader.js';
+import { RoadGraph, planRoutes, DEFAULT_VEHICLE } from '../engine/index.js';
+import { buildDriveModel, snapToRoute, driveState, shortText, subText, voiceFor, hazardText } from '../app/guidance.js';
 
-// A →(東)→ B →(東)→ C →(東)→ D で北へ左折 → E
-function line({ signals = {}, pois = [], names = {} } = {}) {
-  const at = (id, x, y) => ({ id, x, y, name: names[id] ?? null, signal: !!signals[id], visibility: 'good' });
-  return new RoadGraph({
-    nodes: [at('A', 0, 0), at('B', 300, 0), at('C', 600, 0), at('D', 900, 0), at('E', 900, 300)],
-    links: [link('A-B', 'A', 'B', { lengthM: 300, name: '本通り' }), link('B-C', 'B', 'C', { lengthM: 300, name: '本通り' }),
-      link('C-D', 'C', 'D', { lengthM: 300, name: '本通り' }), link('D-E', 'D', 'E', { lengthM: 300, name: '北通り' })],
-    pois,
-  });
+const fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+async function setup() {
+  const pts = [{ lon: 139.5455, lat: 35.4745 }, { lon: 139.5323, lat: 35.4633 }];
+  const r = await loadRegionChunks(pts, { fetchFn, base: new URL('../', import.meta.url).href });
+  const g = new RoadGraph(r.area);
+  const a = nearestNode(r.area, r.origin, pts[0]).node, b = nearestNode(r.area, r.origin, pts[1]).node;
+  const route = planRoutes(g, [a.id, b.id], DEFAULT_VEHICLE).candidates[0];
+  const coordsOf = (link, dir) => { const A = g.node(link.from), B = g.node(link.to); const p = [[A.lon, A.lat], ...(link.shape || []).map((xy) => toLonLat(r.origin, xy)), [B.lon, B.lat]]; return dir === 'f' ? p : p.reverse(); };
+  return { model: buildDriveModel(g, route, null, coordsOf, DEFAULT_VEHICLE), route };
 }
-const turnStep = (g) => buildGuidance(g, planRoutes(g, ['A', 'E'], DEFAULT_VEHICLE).candidates[0]).find((s) => s.kind === 'turn');
 
-test('信号を数えて「3 つ目の信号を左折」と案内する', () => {
-  const s = turnStep(line({ signals: { B: true, C: true, D: true } }));
-  assert.match(s.text, /^3 つ目の信号を左折/);
-  assert.equal(s.signalOrdinal, 3);
+test('走った距離の形: 経路の長さと合い、案内地点が順に並ぶ', async () => {
+  const { model, route } = await setup();
+  assert.ok(Math.abs(model.totalM - route.distanceM) / route.distanceM < 0.03);
+  for (let i = 1; i < model.steps.length; i++) assert.ok(model.steps[i].at >= model.steps[i - 1].at);
+  assert.equal(model.steps.at(-1).kind, 'arrive');
 });
 
-test('信号がなければ、近くの地物を目印にする（優先度の高い種類から）', () => {
-  const pois = [
-    { id: 'p1', kind: '飲食店', name: '食堂', x: 905, y: 10 },
-    { id: 'p2', kind: 'コンビニ', name: 'セブン-イレブン', x: 920, y: -15 },
-    { id: 'p3', kind: '駅', name: '遠くの駅', x: 1200, y: 0 },
-  ];
-  const s = turnStep(line({ pois }));
-  assert.match(s.text, /^セブン-イレブンのある交差点を左折/);
-  assert.equal(s.landmark.kind, 'コンビニ');
+test('現在地の当てはめ: 経路上の点は離れ 0、走った距離が合う', async () => {
+  const { model } = await setup();
+  const k = Math.floor(model.line.length / 2);
+  const s = snapToRoute(model, model.line[k]);
+  assert.ok(s.offM < 1 && Math.abs(s.along - model.cumLine[k]) < 1);
+  const off = snapToRoute(model, [model.line[k][0] + 0.001, model.line[k][1]]); // 約 90 m 東
+  assert.ok(off.offM > 40);
 });
 
-test('交差点名があれば交差点名を使い、地物は目印として添える', () => {
-  const s = turnStep(line({ names: { D: '北町交差点' }, pois: [{ id: 'p', kind: 'コンビニ', name: 'ローソン', x: 910, y: 5 }] }));
-  assert.equal(s.text.startsWith('北町交差点を左折（目印：ローソン）'), true, s.text);
-});
-
-test('実データ（鶴ヶ峰）: 地物を交差点に結び付け、案内に目印が出る', () => {
-  const g = new RoadGraph(TSURUGAMINE_AREA);
-  assert.ok(g.pois.length > 80);
-  const station = g.pois.find((p) => p.kind === '駅');
-  const conv = g.pois.find((p) => p.kind === 'コンビニ' && p.nodeId && p.nodeId !== station.nodeId);
-  const r = planRoutes(g, [conv.nodeId, station.nodeId], DEFAULT_VEHICLE);
-  assert.equal(r.ok, true);
-  const steps = buildGuidance(g, r.candidates[0]);
-  assert.ok(steps.some((s) => s.landmark), steps.map((s) => s.text).join(' / '));
-});
-
-test('実データ（鶴ヶ峰）: OpenStreetMap の信号と交差点名がノードに付き、案内で使われる', () => {
-  const g = new RoadGraph(TSURUGAMINE_AREA);
-  const sig = [...g.nodes.values()].filter((n) => n.signal);
-  assert.ok(sig.length >= 10, `${sig.length}`);
-  assert.ok(sig.some((n) => n.name === '鶴ケ峰'));
-  // 交差点名のある信号を通るよう、両側の施設どうしを結ぶ
-  const named = sig.filter((n) => n.name);
-  let used = false;
-  for (const a of named) for (const b of named) {
-    if (used || a.id === b.id) continue;
-    const r = planRoutes(g, [a.id, b.id], DEFAULT_VEHICLE);
-    if (!r.ok) continue;
-    const steps = buildGuidance(g, r.candidates[0]);
-    if (steps.some((s) => s.kind === 'turn' && (/信号を/.test(s.text) || named.some((n) => s.text.startsWith(`${n.name}を`))))) used = true;
-  }
-  assert.ok(used, '信号か交差点名を使った案内がない');
+test('状態: 次の案内・残り距離・読み上げは 1 回ずつ', async () => {
+  const { model } = await setup();
+  const target = model.steps.find((s) => s.kind === 'turn' && !s.merged && s.maneuver !== 'straight' && s.distanceM > 400) ?? model.steps.find((s) => s.kind === 'turn');
+  const spoken = new Set(), said = [];
+  const prevAt = model.steps[model.steps.indexOf(target) - 1].at;
+  for (let a = prevAt + 1; a <= target.at; a += 10) { const v = voiceFor(driveState(model, a), spoken); if (v) said.push(v); }
+  const st = driveState(model, target.at - 50);
+  assert.equal(st.next, target);
+  assert.ok(st.toNext > 40 && st.toNext < 60, String(st.toNext));
+  assert.ok(said.length >= 1 && said.length <= 3 && new Set(said).size === said.length, said.join(' / '));
+  assert.ok(shortText(target).length > 0 && !shortText(target).includes('、'));
+  assert.equal(typeof subText(target), 'string');
+  const end = driveState(model, model.totalM);
+  assert.equal(end.next.kind, 'arrive');
+  assert.ok(!model.steps.some((s) => s.kind === 'turn' && /方向$/.test(s.text) && s.distanceM < 1)); // 0 m 間隔の「方向」はない
+  for (const h of model.hazards.slice(0, 3)) assert.ok(hazardText({ ...h, inM: 120 }).includes('120 m 先'));
 });

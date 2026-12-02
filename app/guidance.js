@@ -1,0 +1,209 @@
+// 走行中の案内（DEC-019）。画面に依存しない計算だけを置く（tests/guidance.test.js）。
+//  - 経路を「走った距離」で表した形（drive model）にする
+//  - 現在地を経路に当てはめ、次の案内・その次・残り・制限速度・この先の注意を出す
+//  - 読み上げの文と、どの距離で読むかを決める
+import { resolveWidth } from '../engine/scoring.js';
+import { LANDMARK_PRIORITY } from '../engine/router.js';
+
+const GENERIC_ROAD = /^(市道|道路|県道|国道)$/;
+const ACT_SHORT = { straight: '直進', 'slight-left': '左方向', 'slight-right': '右方向', left: '左折', right: '右折', 'sharp-left': '大きく左折', 'sharp-right': '大きく右折' };
+const ACT_VOICE = { straight: 'まっすぐです', 'slight-left': '左方向です', 'slight-right': '右方向です', left: '左です', right: '右です', 'sharp-left': '大きく左です', 'sharp-right': '大きく右です' };
+
+// ---------------------------------------------------------------- 案内地点を決める
+// エンジンの buildGuidance は交差点の両端を結んだ向きで曲がり方を決めるため、曲がった道で「左方向」が出すぎる。
+// 実地図版では、交差点の前後 20 m の形から向きを測り、次のときだけ案内する:
+//  - 経由地
+//  - 45° 以上曲がり、ほかにも進める道がある（ただの曲がり角は案内しない）
+//  - 45° 未満でも、ほかに同じくらいまっすぐな道があって迷いうる（分岐）
+// 近すぎる案内（40 m 未満）は 1 つにまとめる（「左折、すぐ右折」）。
+
+const bearingOf = (pts, mLon) => { const [a, b] = [pts[0], pts.at(-1)]; return Math.atan2((b[0] - a[0]) * mLon, (b[1] - a[1]) * 111320) * 180 / Math.PI; };
+const turnDeg = (bin, bout) => { let d = bin - bout; while (d > 180) d -= 360; while (d <= -180) d += 360; return d; }; // 正が左
+function headPts(pts, mLon, m = 20) { const out = [pts[0]]; let acc = 0; for (let i = 1; i < pts.length && acc < m; i++) { acc += Math.hypot((pts[i][0] - pts[i - 1][0]) * mLon, (pts[i][1] - pts[i - 1][1]) * 111320); out.push(pts[i]); } return out; }
+const maneuverOf = (d) => { const a = Math.abs(d), side = d > 0 ? 'left' : 'right'; return a < 20 ? 'straight' : a < 50 ? `slight-${side}` : a < 140 ? side : `sharp-${side}`; };
+const ACT = { straight: '直進', 'slight-left': '左方向', 'slight-right': '右方向', left: '左折', right: '右折', 'sharp-left': '大きく左折', 'sharp-right': '大きく右折' };
+
+export function buildDriveSteps(graph, route, coordsOf) {
+  const lat0 = graph.node(route.arcs[0].from).lat;
+  const mLon = 111320 * Math.cos((lat0 * Math.PI) / 180);
+  const stops = new Set((route.stops || []).slice(1, -1));
+  const named = (l) => (GENERIC_ROAD.test(l.name || '') ? '' : l.name);
+  const steps = [{ kind: 'start', maneuver: 'straight', nodeId: route.arcs[0].from, roadName: route.arcs[0].link.name, distanceM: 0 }];
+  let since = 0, signals = 0;
+  route.arcs.forEach((arc, i) => {
+    if (i > 0) {
+      const prev = route.arcs[i - 1], N = arc.from, node = graph.node(N);
+      const inPts = headPts(coordsOf(prev.link, prev.from === prev.link.from ? 'r' : 'f'), mLon).reverse(); // 交差点に入る 20 m
+      const bin = bearingOf(inPts, mLon);
+      const outOf = (a) => bearingOf(headPts(coordsOf(a.link, a.from === a.link.from ? 'f' : 'r'), mLon), mLon);
+      const d = turnDeg(bin, outOf(arc));
+      const others = (graph.out.get(N) || []).filter((a) => a.link !== arc.link && a.link !== prev.link).map((a) => turnDeg(bin, outOf(a)));
+      const isVia = stops.has(N);
+      const real = Math.abs(d) >= 45 ? others.length > 0 : others.some((o) => Math.abs(o) < Math.abs(d) + 25 && Math.abs(o) < 60);
+      if (isVia || real) {
+        const landmark = graph.landmarkNear?.(N, LANDMARK_PRIORITY) ?? null;
+        const ord = node.signal ? signals + 1 : null;
+        const maneuver = maneuverOf(d);
+        let where = '';
+        if (node.name) where = node.name;
+        else if (ord && ord <= 3) where = ord === 1 ? '次の信号' : `${ord} つ目の信号`;
+        else if (landmark) where = `${landmark.name}の角`;
+        steps.push({ kind: isVia ? 'via' : 'turn', maneuver, nodeId: N, where, landmark, signal: !!node.signal, signalOrdinal: ord,
+          roadName: arc.link.name, toRoad: named(arc.link), distanceM: since, angle: Math.round(d) });
+        since = 0; signals = 0;
+      } else if (node.signal) signals++;
+    }
+    since += arc.link.lengthM;
+  });
+  const last = route.arcs.at(-1);
+  steps.push({ kind: 'arrive', maneuver: 'straight', nodeId: last.to, roadName: last.link.name, distanceM: since });
+  // 近すぎる案内をまとめる
+  const out = [];
+  for (const st of steps) {
+    const p = out.at(-1);
+    if (p && p.kind === 'turn' && st.kind === 'turn' && st.distanceM < 40) { p.then = st; p.distanceM += 0; out.push({ ...st, merged: true }); continue; }
+    out.push(st);
+  }
+  for (const st of out) st.text = stepText(st);
+  return out;
+}
+
+function stepText(st) {
+  if (st.kind === 'start') return `${st.roadName}を進みます`;
+  if (st.kind === 'arrive') return '目的地に到着';
+  const t = `${st.where ? `${st.where}を` : ''}${ACT[st.maneuver]}`;
+  return st.then ? `${t}、すぐ${ACT[st.then.maneuver]}` : t;
+}
+
+/**
+ * @param graph RoadGraph
+ * @param route planRoutes の候補（arcs を持つ）
+ * @param steps buildGuidance の結果
+ * @param coordsOf (link, dir) => [[lon,lat]...]
+ * @param vehicle 車両（狭い道の注意に使う）
+ */
+export function buildDriveModel(graph, route, steps, coordsOf, vehicle) {
+  steps ??= buildDriveSteps(graph, route, coordsOf);
+  const line = [], cumLine = [], linksAlong = [], nodesAlong = [];
+  let lat0 = null, mLon = 0, at = 0;
+  const P = ([lon, lat]) => [lon * mLon, lat * 111320];
+  route.arcs.forEach((a, i) => {
+    const dir = a.from === a.link.from ? 'f' : 'r';
+    const pts = coordsOf(a.link, dir);
+    if (lat0 == null) { lat0 = pts[0][1]; mLon = 111320 * Math.cos((lat0 * Math.PI) / 180); }
+    const start = at;
+    pts.forEach((p, k) => {
+      if (i > 0 && k === 0) return;
+      if (line.length) { const [ax, ay] = P(line.at(-1)), [bx, by] = P(p); at += Math.hypot(bx - ax, by - ay); }
+      line.push(p); cumLine.push(at);
+    });
+    linksAlong.push({ link: a.link, at0: start, at1: at, level: vehicle ? resolveWidth(a.link, vehicle).level : 0 });
+    const n = graph.node(a.to);
+    nodesAlong.push({ id: a.to, at, signal: !!n.signal, stop: (n.regulationHints?.stop ?? 0) > 0, name: n.name });
+  });
+  // 案内地点の位置（走った距離）
+  let acc = 0;
+  const stepsAt = steps.map((s) => ({ ...s, at: (acc += s.distanceM) }));
+  // この先の注意: 狭い道（L3 以上）の区間をまとめる・時間帯規制・一時停止
+  const hazards = [];
+  let run = null;
+  for (const la of linksAlong) {
+    if (la.level >= 3) {
+      const w = resolveWidth(la.link, vehicle);
+      if (run && la.at0 - run.at1 < 15) { run.at1 = la.at1; run.level = Math.max(run.level, la.level); run.minW = Math.min(run.minW, w.widthM ?? Infinity); }
+      else { run = { kind: 'narrow', at0: la.at0, at1: la.at1, level: la.level, minW: w.widthM ?? Infinity }; hazards.push(run); }
+    }
+    if (la.link.timeRules?.length) hazards.push({ kind: 'timed', at0: la.at0, at1: la.at1, text: la.link.timeRules.map((r) => r.label).join('、') });
+  }
+  for (const n of nodesAlong) if (n.stop && !n.signal) hazards.push({ kind: 'stop', at0: n.at, at1: n.at });
+  // 狭い道の注意は、とても狭い（L4 以上）か、すれ違いにくい道（L3）が 100 m 以上続くときだけ（多すぎると聞き流される）
+  for (let k = hazards.length - 1; k >= 0; k--) { const h = hazards[k]; if (h.kind === 'narrow' && h.level < 4 && h.at1 - h.at0 < 100) hazards.splice(k, 1); }
+  hazards.sort((a, b) => a.at0 - b.at0);
+  return { line, cumLine, mLon, totalM: at, linksAlong, nodesAlong, steps: stepsAt, hazards, timeS: route.timeS, distanceM: route.distanceM };
+}
+
+/** 現在地を経路に当てはめる。戻り値の along は経路の始めから走った距離、offM は経路からの離れ */
+export function snapToRoute(model, [lon, lat], hintAlong = null) {
+  const px = lon * model.mLon, py = lat * 111320;
+  let best = Infinity, along = 0, seg = 0;
+  for (let i = 1; i < model.line.length; i++) {
+    // 前回の位置から大きく離れた区間は、交差・折り返しの取り違えを避けるため少し不利にする
+    const [ax, ay] = [model.line[i - 1][0] * model.mLon, model.line[i - 1][1] * 111320];
+    const [bx, by] = [model.line[i][0] * model.mLon, model.line[i][1] * 111320];
+    const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L2));
+    let d = Math.hypot(ax + dx * t - px, ay + dy * t - py);
+    const a = model.cumLine[i - 1] + Math.sqrt(L2) * t;
+    if (hintAlong != null && (a < hintAlong - 80 || a > hintAlong + 600)) d += 40;
+    if (d < best) { best = d; along = a; seg = i; }
+  }
+  const [ax, ay] = model.line[seg - 1] ?? model.line[0], [bx, by] = model.line[seg] ?? model.line[0];
+  const bearing = ((Math.atan2((bx - ax) * model.mLon, (by - ay) * 111320) * 180) / Math.PI + 360) % 360;
+  return { along, offM: best, bearing };
+}
+
+/** 案内の短い文（画面の大きな文字） */
+export function shortText(step) {
+  if (step.kind === 'arrive') return '目的地';
+  if (step.kind === 'start') return `${step.roadName}を進む`;
+  return step.text;
+}
+
+/** 案内の補足（目印・行き先の道路） */
+export function subText(step) {
+  const parts = [];
+  if (step.landmark && !(step.where || '').includes(step.landmark.name)) parts.push(`目印：${step.landmark.name}`);
+  if (step.toRoad) parts.push(`${step.toRoad}へ`);
+  if (step.kind === 'via') parts.push('経由地');
+  return parts.join('・');
+}
+
+/** 現在の状態（次の案内・その次・残り・制限速度・この先の注意） */
+export function driveState(model, along) {
+  const i = model.steps.findIndex((s) => s.at > along + 5 && !s.merged);
+  const next = model.steps[i < 0 ? model.steps.length - 1 : i];
+  const after = i >= 0 ? model.steps[i + 1] : null;
+  const toNext = Math.max(0, next.at - along);
+  const remainM = Math.max(0, model.totalM - along);
+  const la = model.linksAlong.find((x) => x.at1 >= along) ?? model.linksAlong.at(-1);
+  const ahead = model.hazards.filter((h) => h.at1 >= along - 5 && h.at0 - along <= 400).map((h) => ({ ...h, inM: Math.max(0, Math.round(h.at0 - along)) }));
+  return {
+    idx: i < 0 ? model.steps.length - 1 : i, next, after: after && !next.then && after.kind !== 'arrive' && after.at - next.at < 150 ? after : null, toNext, remainM,
+    remainS: model.timeS * (remainM / Math.max(model.totalM, 1)),
+    speedLimit: la?.link.speedLimitKmh ?? null, roadName: la?.link.name ?? '', ahead,
+  };
+}
+
+/** 注意の文 */
+export function hazardText(h) {
+  const where = h.inM < 20 ? 'ここから' : `${Math.round(h.inM / 10) * 10} m 先`;
+  if (h.kind === 'narrow') return `${where} 狭い道 ${Math.round(h.at1 - h.at0)} m${Number.isFinite(h.minW) ? `（幅 ${h.minW.toFixed(1)} m）` : ''}`;
+  if (h.kind === 'stop') return `${where} 一時停止`;
+  return `${where} 時間帯規制（${h.text}）`;
+}
+
+/**
+ * 読み上げ。案内地点ごとに「遠く」「近く」「直前」の 3 回まで。読んだものは spoken に記録して繰り返さない。
+ * 遠くで読む距離は道路の速さで変える（速い道ほど早めに）
+ */
+export function voiceFor(st, spoken, speedKmh = 40) {
+  const k = `${st.idx}`;
+  const far = speedKmh >= 60 ? 700 : 300, near = speedKmh >= 60 ? 250 : 100;
+  const n = st.next;
+  const act = n.kind === 'arrive' ? 'まもなく目的地です' : (ACT_VOICE[n.maneuver] ?? '');
+  const where = n.where ? `${n.where}を` : '';
+  const then = n.then ? `。すぐ${ACT_VOICE[n.then.maneuver] ?? ''}` : st.after ? `。その先、${ACT_VOICE[st.after.maneuver] ?? ''}` : '';
+  let say = null, tag = null;
+  // 分岐での直進は、近くで 1 回だけ短く言う
+  if (n.kind !== 'arrive' && n.maneuver === 'straight') {
+    if (st.toNext <= near && st.toNext > 20 && !spoken.has(k + ':near')) { spoken.add(k + ':near'); return `この先、${where}直進です`; }
+    return null;
+  }
+  if (st.toNext <= 30 && !spoken.has(k + ':now')) { tag = 'now'; say = n.kind === 'arrive' ? '目的地に到着しました' : `${where}${act}${then}`; }
+  else if (st.toNext <= near && st.toNext > 30 && !spoken.has(k + ':near')) { tag = 'near'; say = n.kind === 'arrive' ? act : `まもなく、${where}${act}${then}`; }
+  else if (st.toNext <= far && st.toNext > near + 50 && !spoken.has(k + ':far')) { tag = 'far'; say = n.kind === 'arrive' ? `およそ${roundM(st.toNext)}先、目的地です` : `およそ${roundM(st.toNext)}先、${where}${act}`; }
+  if (!say) return null;
+  spoken.add(`${k}:${tag}`);
+  return say.replace(/、、/g, '、');
+}
+const roundM = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)}キロ` : `${Math.max(50, Math.round(m / 50) * 50)}メートル`);

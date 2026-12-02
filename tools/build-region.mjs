@@ -46,6 +46,8 @@ const ty = (lat) => { const r = (lat * Math.PI) / 180; return Math.floor(((1 - M
 const nodeById = new Map(area.nodes.map((nd) => [nd.id, nd]));
 const chunks = new Map();
 const chunk = (k) => chunks.get(k) ?? (chunks.set(k, { nodes: new Set(), links: [] }), chunks.get(k));
+const chunkOfXY = ([x, y]) => { const [lon, lat] = toLonLat(net.origin, [x, y]); return `${tx(lon)}-${ty(lat)}`; };
+for (const p of net.area.pois || []) (chunk(chunkOfXY([p.x, p.y])).pois ??= []).push(p); // 目印の施設（DB には入れていない）
 for (const l of area.links) {
   const a = nodeById.get(l.from), b = nodeById.get(l.to);
   const pts = [[a.lon, a.lat], ...(l.shape || []).map((xy) => toLonLat(net.origin, xy)), [b.lon, b.lat]];
@@ -56,7 +58,7 @@ fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(path.join(outDir, 'c'), { recursive: true });
 let total = 0;
 for (const [k, c] of chunks) {
-  const gz = zlib.gzipSync(JSON.stringify({ nodes: [...c.nodes], links: c.links }), { level: 9 });
+  const gz = zlib.gzipSync(JSON.stringify({ nodes: [...c.nodes], links: c.links, pois: c.pois || [] }), { level: 9 });
   fs.writeFileSync(path.join(outDir, 'c', `${k}.json.gz`), gz);
   total += gz.length;
 }

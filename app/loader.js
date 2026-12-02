@@ -321,6 +321,8 @@ export async function loadNetwork(points, opt = {}) {
     }
   }, (d, n) => say(`道路データを読み込み中（${d}/${n}）`, 0.1 + (0.5 * d) / n));
   if (!segments.length) throw new Error('この範囲の道路データを読めませんでした。通信の状態を確かめてください。');
+  // 読み込みの順番（通信の速さ）で ID が変わらないよう、区間を並べ直す（DB に溜めるときに同じ道が同じ ID になる）
+  segments.sort((a, b) => (a.rid < b.rid ? -1 : a.rid > b.rid ? 1 : 0) || a.lonlat[0][0] - b.lonlat[0][0] || a.lonlat[0][1] - b.lonlat[0][1] || a.lonlat.length - b.lonlat.length);
   stats.segments = segments.length;
 
   // 2) 幅（道路縁から）と道路網
@@ -399,15 +401,18 @@ export async function loadRegionChunks(points, opt = {}) {
   const [x0, y1] = tileKey(index.z, bbox[0], bbox[1]), [x1, y0] = tileKey(index.z, bbox[2], bbox[3]);
   const have = new Set(index.chunks), keys = [];
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (have.has(`${x}-${y}`)) keys.push(`${x}-${y}`);
-  const nodes = new Map(), links = new Map();
+  const nodes = new Map(), links = new Map(), pois = new Map();
   await pool(keys, 6, async (k) => {
     const res = await fetchFn(`${dir}c/${k}.json.gz`);
     if (!res.ok) throw new Error(`道路データの区画 ${k} を読めませんでした（${res.status}）`);
     const c = await gunzipJson(res);
     for (const nd of c.nodes) nodes.set(nd.id, nd);
     for (const l of c.links) links.set(l.id, l);
+    for (const p of c.pois || []) pois.set(p.id, p);
   }, (d, n) => say(`道路データを読み込み中（${d}/${n}）`, 0.1 + (0.8 * d) / n));
   const area = largestComponent({ meta: { name: index.name, note: index.note, builtOn: index.builtOn }, nodes: [...nodes.values()], links: [...links.values()] });
+  const keep = new Set(area.nodes.map((nd) => nd.id));
+  area.pois = [...pois.values()].filter((p) => !p.nodeId || keep.has(p.nodeId));
   return { area, bbox, origin: index.origin, stats: { chunks: keys.length, builtOn: index.builtOn, paramsVersion: index.paramsVersion, nodes: area.nodes.length, links: area.links.length } };
 }
 

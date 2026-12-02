@@ -22,7 +22,7 @@ const PALETTE = {
     wide: '#ffffff', wideCase: '#a9a397', normal: '#ffffff', normalCase: '#b5afa3', narrow: '#fdfcfa', narrowCase: '#c8c2b6',
     text: '#3b3a39', halo: '#ffffff', adm: '#b4aec6',
     wood: '#cfe3bd', grass: '#dcebc9', park: '#cfe8c3', school: '#efe9d2', hospital: '#f6dfe3', retail: '#f3e3d6', industrial: '#e6e2ea', cemetery: '#dde5d3', pitch: '#d5e8c9',
-    bldg3d: '#e4e0d8', bldg3dTall: '#d9d5ce', roadName: '#4a4845', poiText: '#5a5856',
+    bldg3d: '#ebe8e2', bldg3dTall: '#e0ddd7', roadName: '#4a4845', poiText: '#5a5856',
   },
   night: {
     bg: '#1b1f27', water: '#1d3550', waterLine: '#2a4a6b', bldg: '#252a34', bldgLine: '#2c323d', rail: '#5d636e', railBg: '#1b1f27',
@@ -117,8 +117,8 @@ export function navStyle({ dark = false, anno }) {
       { id: 'bldg-3d', type: 'fill-extrusion', source: 'v', 'source-layer': 'BldA', minzoom: 16,
         paint: {
           'fill-extrusion-color': ['match', ['get', 'vt_code'], [3102, 3103, 3112], P.bldg3dTall, P.bldg3d],
-          'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 16, 0, 16.6, ['match', ['get', 'vt_code'], 3103, 30, [3102, 3112], 12, 6]],
-          'fill-extrusion-opacity': 0.85,
+          'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 16, 0, 16.6, ['match', ['get', 'vt_code'], 3103, 24, [3102, 3112], 9, 4.5]],
+          'fill-extrusion-opacity': 0.7,
         } },
       // ---- 名前（OpenStreetMap）: 道路名・川の名前
       { id: 'road-name', type: 'symbol', source: 'o', 'source-layer': 'transportation_name', minzoom: 14,
@@ -136,8 +136,8 @@ export function navStyle({ dark = false, anno }) {
         layout: { 'icon-image': ['match', ['get', 'class'], 'fuel', 'ofm:fuel', 'parking', 'ofm:parking', 'ofm:grocery'], 'icon-size': 0.9,
           'text-field': ['step', ['zoom'], '', 16.5, ['get', 'name']], 'text-font': ['NotoSansJP-Regular'], 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 0.9], 'text-optional': true, 'icon-padding': 6 },
         paint: { 'text-color': P.poiText, 'text-halo-color': P.halo, 'text-halo-width': 1.5, 'icon-opacity': dark ? 0.85 : 1 } },
-      // 駐車場は小さな月極まで載っていて地図が埋まるため、名前のあるものを 17 以上でだけ出す
-      { id: 'poi-parking', type: 'symbol', source: 'o', 'source-layer': 'poi', minzoom: 17, filter: ['all', ['==', ['get', 'class'], 'parking'], ['has', 'name']],
+      // 駐車場は小さな月極まで載っていて地図が埋まるため、名前のあるものを 18 以上でだけ出す
+      { id: 'poi-parking', type: 'symbol', source: 'o', 'source-layer': 'poi', minzoom: 18, filter: ['all', ['==', ['get', 'class'], 'parking'], ['has', 'name']],
         layout: { 'icon-image': 'ofm:parking', 'icon-size': 0.8, 'text-field': ['get', 'name'], 'text-font': ['NotoSansJP-Regular'], 'text-size': 10, 'text-anchor': 'top', 'text-offset': [0, 0.9], 'text-optional': true, 'icon-padding': 8 },
         paint: { 'text-color': P.poiText, 'text-halo-color': P.halo, 'text-halo-width': 1.5 } },
     ],

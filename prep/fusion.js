@@ -56,7 +56,7 @@ export function matchLine(area, ptsXY, { maxM = 10, stepM = 4, minShare = 0.4 } 
   const hit = new Map();
   for (const s of samples) {
     let best = null;
-    for (const link of area.links) {
+    for (const link of linksNear(area, s.x, s.y, maxM)) {
       const g = link._geom ?? (link._geom = linkGeom(area, link));
       const r = nearestOnPolyline(g, [s.x, s.y]);
       if (r.d > maxM) continue;
@@ -78,9 +78,36 @@ export function matchLine(area, ptsXY, { maxM = 10, stepM = 4, minShare = 0.4 } 
   return out;
 }
 
+// 格子に分けた索引（道路網ごとに一度だけ作る。広い範囲でも照合が速くなる）
+const GRID_M = 60;
+const gridCache = new WeakMap();
+function gridOf(area) {
+  let g = gridCache.get(area);
+  if (g && g.nLinks === area.links.length && g.nNodes === area.nodes.length) return g;
+  g = { nLinks: area.links.length, nNodes: area.nodes.length, links: new Map(), nodes: new Map() };
+  const put = (m, i, j, v) => { const k = i + ',' + j; let a = m.get(k); if (!a) m.set(k, (a = [])); a.push(v); };
+  for (const link of area.links) {
+    const pts = link._geom ?? (link._geom = linkGeom(area, link));
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    for (let i = Math.floor(x0 / GRID_M); i <= Math.floor(x1 / GRID_M); i++) for (let j = Math.floor(y0 / GRID_M); j <= Math.floor(y1 / GRID_M); j++) put(g.links, i, j, link);
+  }
+  for (const n of area.nodes) put(g.nodes, Math.floor(n.x / GRID_M), Math.floor(n.y / GRID_M), n);
+  gridCache.set(area, g);
+  return g;
+}
+function near(map, x, y, r) {
+  const out = new Set();
+  for (let i = Math.floor((x - r) / GRID_M); i <= Math.floor((x + r) / GRID_M); i++)
+    for (let j = Math.floor((y - r) / GRID_M); j <= Math.floor((y + r) / GRID_M); j++) for (const v of map.get(i + ',' + j) || []) out.add(v);
+  return out;
+}
+export const linksNear = (area, x, y, r) => near(gridOf(area).links, x, y, r);
+export const nodesNear = (area, x, y, r) => near(gridOf(area).nodes, x, y, r);
+
 function nearestNode(area, [x, y], maxM) {
   let best = null;
-  for (const n of area.nodes) {
+  for (const n of nodesNear(area, x, y, maxM)) {
     const d = Math.hypot(n.x - x, n.y - y);
     if (d <= maxM && (!best || d < best.d)) best = { n, d };
   }
@@ -137,7 +164,7 @@ export function applyJartic(area, recs, { origin, date }) {
   for (const r of recs) {
     // 車両通行止め・一方通行は、対象車両コード A が「1」（車両すべて）のときだけ全車に効かせる。
     // B〜D だけのもの（大型車など特定の車種）は、車種の対応表を確かめるまでは注意書きにとどめる
-    const allVehicles = r.code === 1 || r.code === 3 || r.code === 112 || r.windows.some((w) => w.vehicle === '1');
+    const allVehicles = r.allVehicles ?? (r.code === 1 || r.code === 3 || r.code === 112 || r.windows.some((w) => w.vehicle === '1'));
     if ((r.code === 5 || r.code === 11) && !allVehicles) {
       for (const seg of r.segments) {
         if (seg.length < 2) continue;
@@ -157,7 +184,7 @@ export function applyJartic(area, recs, { origin, date }) {
           any = true;
           const L = m.link;
           (L.regulations ??= []).push({ kind: r.kind, ...src(r), windows: isAllDay(r.windows) ? null : windowLabel(r.windows) });
-          if (r.code === 112) { L.speedLimitKmh = r.speedKmh; L.speedKmh = Math.min(L.speedKmh, r.speedKmh); stats.speed++; continue; }
+          if (r.code === 112) { if (!(r.speedKmh >= 5)) continue; L.speedLimitKmh = r.speedKmh; L.speedKmh = Math.min(L.speedKmh, r.speedKmh); stats.speed++; continue; }
           if (r.code === 11) {
             const allowed = (m.dir === 'f') === forwardIsAllowed ? 'f' : 'r';
             if (isAllDay(r.windows)) {
@@ -347,4 +374,31 @@ export function attachMapillarySignals(area, json, { origin, maxM = 25 }) {
     (node.mapillarySeen ??= []).push(f.last_seen_at ? new Date(f.last_seen_at).toISOString().slice(0, 10) : null);
   }
   return { features: feats.length, nodes: n };
+}
+
+// ---------------------------------------------------------------- 広い範囲の JARTIC（data/regions/*-jartic.json.gz）
+
+/**
+ * 圧縮形式の JARTIC（tools で切り出したもの）を parseJartic と同じ形の記録にする。
+ * 形式: {meta:{base:[lon0,lat0], scale}, recs:[[code, coords, dirCode, allVehicles, windows, speedKmh, atIntersection, approach]]}
+ * coords は区間を '/'、点を ';' で区切り、各区間の最初の点は基準からの差、以降は直前からの差（scale 分の 1 度）。
+ * bbox [西, 南, 東, 北] を渡すと、どれかの点がその中にある記録だけを返す。
+ */
+export function decodeCompactJartic(json, bbox = null) {
+  const [L0, A0] = json.meta.base, K = json.meta.scale;
+  const dec = (s) => (s ? s.split('/').map((seg) => { let x = 0, y = 0; return seg.split(';').map((p) => { const [dx, dy] = p.split(',').map(Number); x += dx; y += dy; return [L0 + x / K, A0 + y / K]; }); }) : []);
+  const inBox = (segs) => !bbox || segs.some((seg) => seg.some(([x, y]) => x >= bbox[0] && x <= bbox[2] && y >= bbox[1] && y <= bbox[3]));
+  const out = [];
+  for (const [code, coords, dirCode, allVeh, wins, speed, atIsec, approach] of json.recs) {
+    const segments = dec(coords);
+    if (!inBox(segments)) continue;
+    const windows = (wins ? wins.split(',') : []).map((w) => {
+      const m = /^(\d{4})-(\d{4})(?:w(.+))?$/.exec(w);
+      return m ? { from: m[1], to: m[2], weekday: m[3] ?? null, vehicle: allVeh ? '1' : null } : null;
+    }).filter(Boolean);
+    if (allVeh && !windows.length) windows.push({ from: '0000', to: '2400', weekday: null, vehicle: '1' });
+    out.push({ code, kind: JARTIC_KINDS[code] ?? `種別${code}`, segments, approach: dec(approach).flat(), dirCode: dirCode || null,
+      windows, lengthM: null, speedKmh: speed || null, place: atIsec ? '交差点' : '単路', allVehicles: !!allVeh });
+  }
+  return out;
 }

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <title>走りやすさナビ — 旭区・瀬谷区・保土ケ谷区・緑区</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;600&display=swap">
+  <link rel="stylesheet" href="vendor/km1/tokens.css">
+  <link rel="stylesheet" href="vendor/km1/bundle.css">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="live.css">
+</head>
+<body>
+  <div class="live">
+    <header class="topbar">
+      <h1>走りやすさナビ</h1>
+      <span class="f2-badge f2-badge--subtle">旭・瀬谷・保土ケ谷・緑区</span>
+      <span class="f2-badge f2-badge--outline">試作</span>
+      <span class="spacer"></span>
+      <a class="f2-link small" href="../dist/navi-prototype.html">旧試作（架空の町）</a>
+    </header>
+    <div class="live__body">
+      <div class="live__map" id="map" aria-label="地図"></div>
+      <div class="live__banner" id="banner" hidden></div>
+      <main class="live__panel" id="panel"></main>
+    </div>
+  </div>
+  <div id="sr" class="f2-sr" aria-live="polite"></div>
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="live.js"></script>
+</body>
+</html>

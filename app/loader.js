@@ -1,0 +1,359 @@
+// 実際の地域の道路網を、利用者のブラウザでその場で組み立てる（DEC-016）
+// 出発地・経由地・目的地を囲む範囲だけ、次のデータを読み込んで重ねる:
+//   国土地理院 道路中心線（experimental_rdcl、z16）… 道路のつながりと幅員区分
+//   国土地理院 地理院地図Vector の道路縁（optimal_bvmap-v1 RdEdg、z16）… 幅を計算
+//   OpenStreetMap（Overpass API）… 信号・交差点名・バス路線・目印の施設
+//   JARTIC 交通規制情報（このサイトに置いた切り出し）… 一方通行・通行止め・最高速度・一時停止・横断歩道
+// どれも利用者のブラウザから直接読む（このサイトのサーバーは使わない）。
+import { rdclToArea, largestComponent } from '../prep/gsi-rdcl.js';
+import { attachPois } from '../prep/poi.js';
+import { decodeCompactJartic, applyJartic, applyWidthEvidence, attachSignalEstimates } from '../prep/fusion.js';
+
+/** 対象の地域（この範囲の JARTIC を置いている） */
+export const REGION = Object.freeze({
+  id: 'yokohama-west', name: '横浜市 旭区・瀬谷区・保土ケ谷区・緑区とその周辺',
+  bbox: [139.455, 35.425, 139.625, 35.555], jartic: 'data/regions/yokohama-west-jartic.json.gz', jarticMonth: '2026-10',
+});
+
+export const LIVE_ATTRIBUTION = '地図・道路：国土地理院（地理院タイル）／規制：JARTIC 交通規制情報／信号・施設・バス路線：© OpenStreetMap contributors';
+
+const Z = 16;
+const tileX = (lon) => Math.floor(((lon + 180) / 360) * 2 ** Z);
+const tileY = (lat) => { const r = (lat * Math.PI) / 180; return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** Z); };
+const tileLon = (x) => (x / 2 ** Z) * 360 - 180;
+const tileLat = (y) => { const n = Math.PI - (2 * Math.PI * y) / 2 ** Z; return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); };
+
+/** 地点を囲む範囲（度）。marginM だけ広げ、対象の地域の外は切る */
+export function boundsFor(points, marginM = 1200, region = REGION) {
+  const lons = points.map((p) => p.lon), lats = points.map((p) => p.lat);
+  const lat0 = (Math.min(...lats) + Math.max(...lats)) / 2;
+  const dLat = marginM / 111320, dLon = marginM / (111320 * Math.cos((lat0 * Math.PI) / 180));
+  const [w, s, e, n] = region.bbox;
+  return [Math.max(w, Math.min(...lons) - dLon), Math.max(s, Math.min(...lats) - dLat), Math.min(e, Math.max(...lons) + dLon), Math.min(n, Math.max(...lats) + dLat)];
+}
+
+export const inRegion = (p, region = REGION) => p.lon >= region.bbox[0] && p.lon <= region.bbox[2] && p.lat >= region.bbox[1] && p.lat <= region.bbox[3];
+
+/** 範囲にかかる z16 のタイル */
+export function tilesFor(bbox) {
+  const out = [];
+  for (let x = tileX(bbox[0]); x <= tileX(bbox[2]); x++) for (let y = tileY(bbox[3]); y <= tileY(bbox[1]); y++) out.push([x, y]);
+  return out;
+}
+
+// ---------------------------------------------------------------- MVT（ベクトルタイル）の読み取り
+
+export function decodeMvt(buf) {
+  const b = new Uint8Array(buf);
+  let p = 0;
+  const varint = () => { let r = 0, s = 0, x; do { x = b[p++]; r += (x & 0x7f) * 2 ** s; s += 7; } while (x & 0x80); return r; };
+  const skip = (w) => { if (w === 0) varint(); else if (w === 1) p += 8; else if (w === 2) { const l = varint(); p += l; } else if (w === 5) p += 4; };
+  const str = (l) => { const s = new TextDecoder().decode(b.subarray(p, p + l)); p += l; return s; };
+  const layers = {};
+  function feat(end) {
+    const F = { tags: [], type: 0, geom: [] };
+    while (p < end) {
+      const t = varint(), f = t >> 3, w = t & 7;
+      if (f === 2) { const n = varint(), e = p + n; while (p < e) F.tags.push(varint()); }
+      else if (f === 3) F.type = varint();
+      else if (f === 4) { const n = varint(), e = p + n; while (p < e) F.geom.push(varint()); }
+      else skip(w);
+    }
+    p = end;
+    return F;
+  }
+  function val(end) {
+    let v = null;
+    while (p < end) {
+      const t = varint(), f = t >> 3, w = t & 7;
+      if (f === 1) v = str(varint());
+      else if (f === 2) { v = new DataView(b.buffer, b.byteOffset + p, 4).getFloat32(0, true); p += 4; }
+      else if (f === 3) { v = new DataView(b.buffer, b.byteOffset + p, 8).getFloat64(0, true); p += 8; }
+      else if (f === 4 || f === 5) v = varint();
+      else if (f === 6) { const z = varint(); v = (z >> 1) ^ -(z & 1); }
+      else if (f === 7) v = !!varint();
+      else skip(w);
+    }
+    p = end;
+    return v;
+  }
+  function layer(end) {
+    const L = { name: '', keys: [], vals: [], feats: [], extent: 4096 };
+    while (p < end) {
+      const t = varint(), f = t >> 3, w = t & 7;
+      if (f === 1) L.name = str(varint());
+      else if (f === 2) { const l = varint(); L.feats.push(feat(p + l)); }
+      else if (f === 3) L.keys.push(str(varint()));
+      else if (f === 4) { const l = varint(); L.vals.push(val(p + l)); }
+      else if (f === 5) L.extent = varint();
+      else skip(w);
+    }
+    p = end;
+    return L;
+  }
+  while (p < b.length) { const t = varint(), f = t >> 3, w = t & 7; if (f === 3) { const l = varint(); const L = layer(p + l); layers[L.name] = L; } else skip(w); }
+  return layers;
+}
+
+/** 線・面の座標の並び（タイル内の座標） */
+export function geomLines(g) {
+  const out = [];
+  let x = 0, y = 0, cur = null, i = 0;
+  while (i < g.length) {
+    const c = g[i++], id = c & 7, n = c >> 3;
+    if (id === 1 || id === 2) {
+      for (let k = 0; k < n; k++) {
+        const dx = g[i++], dy = g[i++];
+        x += (dx >> 1) ^ -(dx & 1); y += (dy >> 1) ^ -(dy & 1);
+        if (id === 1) { cur = []; out.push(cur); }
+        cur.push([x, y]);
+      }
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- 道路中心線（GeoJSON タイル）
+
+const RANK_OF = { '3m未満': 1, '3m-5.5m未満': 2, '5.5m-13m未満': 3, '13m-19.5m未満': 4, '19.5m以上': 5 };
+const CAT_OF = (s = '') => (s.includes('高速') ? 'e' : s.includes('国道') ? 'n' : s.includes('都道府県') || s.includes('県道') ? 'p' : 'm');
+
+/** experimental_rdcl の GeoJSON の地物を rdclToArea が読む区間の形にする（徒歩道・庭園路などは除く） */
+export function rdclFeatureToSegment(f) {
+  const pr = f.properties || {};
+  const type = String(pr.type ?? pr.rdCtg ?? '');
+  if (/徒歩|庭園|石段|園路/.test(type) || /徒歩|庭園/.test(String(pr.rdCtg ?? ''))) return null;
+  const rank = RANK_OF[pr.rnkWidth] ?? 0;
+  if (!rank) return null;
+  const coords = f.geometry?.type === 'LineString' ? [f.geometry.coordinates] : f.geometry?.type === 'MultiLineString' ? f.geometry.coordinates : [];
+  return coords.filter((c) => c.length >= 2).map((c) => ({
+    rid: String(pr.rID ?? pr.rid ?? ''), rank, cat: CAT_OF(String(pr.rdCtg ?? pr.type ?? '')),
+    state: /橋|高架/.test(String(pr.state ?? '')) ? 1 : /トンネル/.test(String(pr.state ?? '')) ? 2 : 0,
+    widthTag: 0, median: Number(pr.medSect) === 1, toll: /有料/.test(String(pr.tollSect ?? '')), level: Number(pr.lvOrder) || 0,
+    lonlat: c.map(([lon, lat]) => [Math.round(lon * 1e5) / 1e5, Math.round(lat * 1e5) / 1e5]),
+  }));
+}
+
+// ---------------------------------------------------------------- 道路縁からの幅（区間ごと）
+
+/**
+ * 区間ごとに、中心線に垂直な線を 4 m ごとに左右へ伸ばし、道路縁（RdEdg）に当たるまでの距離の和を幅とする。
+ * 戻り値は rdclToArea の edgeWidths と同じ形: Map<区間の番号, {p20, median, coverage}>
+ */
+export function edgeWidthsFor(segments, edges, toXY, { stepM = 4, maxM = 15, endM = 6 } = {}) {
+  const C = 20, grid = new Map(), key = (i, j) => `${i},${j}`;
+  for (const [a, b] of edges) {
+    const i0 = Math.floor(Math.min(a[0], b[0]) / C), i1 = Math.floor(Math.max(a[0], b[0]) / C);
+    const j0 = Math.floor(Math.min(a[1], b[1]) / C), j1 = Math.floor(Math.max(a[1], b[1]) / C);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([a[0], a[1], b[0], b[1]]); }
+  }
+  const ray = (ox, oy, dx, dy) => {
+    let best = maxM;
+    const seen = new Set();
+    for (let s = 0; s <= maxM + C; s += C / 2) {
+      const k = key(Math.floor((ox + dx * s) / C), Math.floor((oy + dy * s) / C));
+      if (seen.has(k)) continue;
+      seen.add(k);
+      for (const [ax, ay, bx, by] of grid.get(k) || []) {
+        const ex = bx - ax, ey = by - ay, den = dx * ey - dy * ex;
+        if (Math.abs(den) < 1e-9) continue;
+        const t = ((ax - ox) * ey - (ay - oy) * ex) / den, u = ((ax - ox) * dy - (ay - oy) * dx) / den;
+        if (t > 0.05 && t < best && u >= 0 && u <= 1) best = t;
+      }
+      if (best < s - C) break;
+    }
+    return best;
+  };
+  const out = new Map();
+  segments.forEach((sg, idx) => {
+    const pts = sg.lonlat.map(toXY);
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (total < 2 * endM + stepM) return;
+    const ws = [];
+    let samples = 0, acc = 0;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+      const L = Math.hypot(x2 - x1, y2 - y1);
+      if (L < 1e-6) continue;
+      const ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+      for (let s = (stepM - (acc % stepM)) % stepM; s < L; s += stepM) {
+        const along = acc + s;
+        if (along < endM || along > total - endM) continue;
+        samples++;
+        const px = x1 + ux * s, py = y1 + uy * s;
+        const l = ray(px, py, -uy, ux), r = ray(px, py, uy, -ux);
+        if (l < maxM && r < maxM) ws.push(l + r);
+      }
+      acc += L;
+    }
+    if (!samples || ws.length / samples < 0.5) return;
+    ws.sort((a, b) => a - b);
+    out.set(idx, { p20: Math.round(ws[Math.floor(ws.length * 0.2)] * 100) / 100, median: Math.round(ws[ws.length >> 1] * 100) / 100, coverage: Math.round((ws.length / samples) * 100) / 100 });
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------- OpenStreetMap（Overpass）
+
+const POI_KIND = (t) =>
+  t.railway === 'station' ? '駅' : t.amenity === 'townhall' ? '役所' : t.shop === 'convenience' ? 'コンビニ' : t.amenity === 'fuel' ? 'ガソリンスタンド'
+    : t.amenity === 'police' ? '警察' : t.amenity === 'fire_station' ? '消防署' : t.amenity === 'post_office' ? '郵便局' : t.amenity === 'bank' ? '銀行'
+      : t.shop === 'supermarket' ? 'スーパー' : t.shop === 'mall' || t.shop === 'department_store' ? '商業施設' : t.amenity === 'fast_food' ? 'ファストフード'
+        : t.shop === 'doityourself' || t.shop === 'hardware' ? 'ホームセンター' : t.amenity === 'hospital' ? '病院' : t.shop === 'chemist' ? 'ドラッグストア'
+          : t.shop === 'car' ? '車の販売店' : t.amenity === 'pharmacy' ? '薬局' : t.amenity === 'school' ? '学校' : t.amenity === 'restaurant' || t.amenity === 'cafe' ? '飲食店' : null;
+
+export function overpassQuery(bbox) {
+  const b = `${bbox[1]},${bbox[0]},${bbox[3]},${bbox[2]}`;
+  return `[out:json][timeout:40];(node[highway=traffic_signals](${b});node[highway=crossing][crossing=traffic_signals](${b}););out body;`
+    + `relation[route=bus](${b});way(r)(${b});out tags geom;`
+    + `(node[shop~"^(convenience|supermarket|mall|department_store|doityourself|hardware|chemist|car)$"](${b});node[amenity~"^(fuel|police|fire_station|post_office|bank|townhall|hospital|fast_food|pharmacy)$"](${b});node[railway=station](${b});`
+    + `way[shop~"^(convenience|supermarket|mall|department_store|doityourself)$"](${b});way[amenity~"^(fuel|townhall|hospital|police)$"](${b}););out center tags;`;
+}
+
+/** Overpass の応答を、信号・バス路線・施設に分ける */
+export function splitOverpass(json) {
+  const signals = [], bus = [], pois = [];
+  for (const e of json.elements || []) {
+    const t = e.tags || {};
+    if (e.type === 'node' && (t.highway === 'traffic_signals' || t.crossing === 'traffic_signals')) {
+      signals.push({ kind: t.highway === 'traffic_signals' ? '信号' : '横断歩道の信号', name: t.name || t['junction:name'] || '', lon: e.lon, lat: e.lat });
+      continue;
+    }
+    if (e.type === 'way' && e.geometry && !POI_KIND(t)) { bus.push({ kind: 'bus', wayId: e.id, tags: t.name || '', pts: e.geometry.map((g) => [g.lon, g.lat]) }); continue; }
+    const kind = POI_KIND(t);
+    const lon = e.lon ?? e.center?.lon, lat = e.lat ?? e.center?.lat;
+    if (kind && t.name && Number.isFinite(lon)) pois.push({ kind, name: t.name, lon, lat });
+  }
+  return { signals, bus, pois };
+}
+
+// ---------------------------------------------------------------- 組み立て
+
+async function pool(items, n, fn, onDone) {
+  const out = new Array(items.length);
+  let i = 0, done = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (i < items.length) { const k = i++; out[k] = await fn(items[k]); done++; onDone?.(done, items.length); }
+  }));
+  return out;
+}
+
+let jarticCache = null;
+async function loadJartic(base, fetchFn) {
+  if (jarticCache) return jarticCache;
+  const res = await fetchFn(new URL(REGION.jartic, base).href);
+  if (!res.ok) throw new Error(`交通規制のデータを読めませんでした（${res.status}）`);
+  const text = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text();
+  jarticCache = JSON.parse(text);
+  return jarticCache;
+}
+
+/**
+ * 地点を囲む範囲の道路網を作る。
+ * @param {{lon:number,lat:number}[]} points 出発地・経由地・目的地
+ * @param {{onProgress?:(msg:string, ratio:number)=>void, fetchFn?:typeof fetch, base?:string, marginM?:number, maxTiles?:number}} opt
+ * @returns {Promise<{area, bbox, origin, stats}>}
+ */
+export async function loadNetwork(points, opt = {}) {
+  const fetchFn = opt.fetchFn ?? fetch.bind(globalThis);
+  const base = opt.base ?? (typeof location !== 'undefined' ? location.href : 'http://localhost/');
+  const say = opt.onProgress ?? (() => {});
+  const bbox = boundsFor(points, opt.marginM ?? 1200);
+  const tiles = tilesFor(bbox);
+  if (tiles.length > (opt.maxTiles ?? 260)) throw new Error('範囲が広すぎます。出発地と目的地が 8 km ほどに収まるようにしてください。');
+  const origin = [(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2];
+  const mLon = 111320 * Math.cos((origin[1] * Math.PI) / 180), mLat = 111320;
+  const toXY = ([lon, lat]) => [(lon - origin[0]) * mLon, (lat - origin[1]) * mLat];
+  const stats = { tiles: tiles.length };
+
+  // 1) 道路中心線と道路縁（タイルごと）
+  const segments = [], edges = [], seenSeg = new Set();
+  await pool(tiles, 8, async ([x, y]) => {
+    const [r1, r2] = await Promise.all([
+      fetchFn(`https://cyberjapandata.gsi.go.jp/xyz/experimental_rdcl/${Z}/${x}/${y}.geojson`).catch(() => null),
+      fetchFn(`https://cyberjapandata.gsi.go.jp/xyz/optimal_bvmap-v1/${Z}/${x}/${y}.pbf`).catch(() => null),
+    ]);
+    if (r1?.ok) {
+      const gj = await r1.json();
+      for (const f of gj.features || []) for (const sg of rdclFeatureToSegment(f) || []) {
+        const k = sg.rid + ':' + sg.lonlat[0].join(',') + ':' + sg.lonlat.at(-1).join(',');
+        if (seenSeg.has(k)) continue;
+        seenSeg.add(k);
+        segments.push(sg);
+      }
+    }
+    if (r2?.ok) {
+      const L = decodeMvt(await r2.arrayBuffer()).RdEdg;
+      if (L) for (const f of L.feats) for (const line of geomLines(f.geom)) {
+        const ll = line.map(([px, py]) => toXY([tileLon(x + px / L.extent), tileLat(y + py / L.extent)]));
+        for (let i = 0; i + 1 < ll.length; i++) edges.push([ll[i], ll[i + 1]]);
+      }
+    }
+  }, (d, n) => say(`道路データを読み込み中（${d}/${n}）`, 0.1 + (0.5 * d) / n));
+  if (!segments.length) throw new Error('この範囲の道路データを読めませんでした。通信の状態を確かめてください。');
+  stats.segments = segments.length;
+
+  // 2) 幅（道路縁から）と道路網
+  say('道路の幅を計算中', 0.62);
+  const edgeWidths = edgeWidthsFor(segments, edges, toXY);
+  stats.edgeWidths = edgeWidths.size;
+  let area = largestComponent(rdclToArea(segments, {
+    name: REGION.name, origin, date: '2015-11-16', edgeWidths, edgeDate: new Date().toISOString().slice(0, 10),
+  }));
+
+  // 3) OpenStreetMap（信号・交差点名・バス路線・施設）
+  say('信号と施設を読み込み中', 0.7);
+  let osm = { signals: [], bus: [], pois: [] };
+  try {
+    const res = await fetchFn('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(overpassQuery(bbox)), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    if (res.ok) osm = splitOverpass(await res.json());
+    else stats.osmError = res.status;
+  } catch (e) { stats.osmError = String(e.message || e); }
+  stats.osm = { signals: osm.signals.length, bus: osm.bus.length, pois: osm.pois.length };
+  const P = toXY;
+  for (const s of osm.signals) {
+    const [x, y] = P([s.lon, s.lat]);
+    let best = null, bd = Infinity;
+    for (const n of area.nodes) { const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; best = n; } }
+    if (best && bd <= (s.kind === '信号' ? 25 : 15)) { best.signal = true; if (s.name && !best.name) best.name = s.name; }
+  }
+  area = attachPois(area, osm.pois, { origin });
+
+  // 4) 規制（JARTIC）・幅の手がかり・信号の推定
+  say('交通規制を重ねています', 0.85);
+  try {
+    const recs = decodeCompactJartic(await loadJartic(base, fetchFn), bbox);
+    stats.jartic = applyJartic(area, recs, { origin, date: REGION.jarticMonth });
+  } catch (e) { stats.jarticError = String(e.message || e); }
+  stats.width = applyWidthEvidence(area, { plateau: new Map(), gaps: new Map(), osm: osm.bus, origin, dates: { osm: new Date().toISOString().slice(0, 10) } });
+  stats.signalEstimates = attachSignalEstimates(area, new Map());
+  delete area._nodeMap;
+  for (const l of area.links) delete l._geom;
+  area.meta = { ...area.meta, note: '地理院の道路中心線と道路縁、JARTIC の規制、OpenStreetMap の信号を、表示した範囲だけ重ねた道路網。規制はすべてではなく、実際の運転では現地の標識に従ってください。' };
+  say('経路を計算中', 0.95);
+  return { area, bbox, origin, stats };
+}
+
+/** 道路網の座標（m）を緯度経度に戻す */
+export function toLonLat(origin, [x, y]) {
+  const mLon = 111320 * Math.cos((origin[1] * Math.PI) / 180);
+  return [origin[0] + x / mLon, origin[1] + y / 111320];
+}
+
+/** 緯度経度にいちばん近い交差点（道路網のノード） */
+export function nearestNode(area, origin, { lon, lat }) {
+  const mLon = 111320 * Math.cos((origin[1] * Math.PI) / 180);
+  const x = (lon - origin[0]) * mLon, y = (lat - origin[1]) * 111320;
+  let best = null, bd = Infinity;
+  for (const n of area.nodes) { const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; best = n; } }
+  return { node: best, distM: bd };
+}
+
+/** 国土地理院の地名・住所検索（このサイトからは利用者のブラウザで直接呼ぶ） */
+export async function searchPlaces(q, fetchFn = fetch.bind(globalThis)) {
+  const res = await fetchFn(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(q)}`);
+  if (!res.ok) throw new Error('住所検索に失敗しました');
+  const arr = await res.json();
+  return arr.slice(0, 20).map((r) => ({ name: r.properties.title, lon: r.geometry.coordinates[0], lat: r.geometry.coordinates[1] }));
+}

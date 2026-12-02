@@ -1,4 +1,4 @@
-// 地域のナビ用ベクトルタイル（ズーム 12〜16）を作る（DEC-027）
+// 地域のナビ用ベクトルタイル（ズーム 13〜16）を作る（DEC-028）
 // 使い方: node tools/gen-region-tiles.mjs [Overpass の URL]  → data/tiles/yokohama-west/{z}/{x}/{y}.pbf
 //
 // 地理院のベクトルタイルはズームが下がるほど道路の線を間引くため、13〜15 で角張って見える。

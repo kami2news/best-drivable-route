@@ -10,7 +10,7 @@
 //  - 建物は拡大すると立体にする（地理院の建物の種類で高さを決める。正確な高さではない）
 
 export const GSI_VECTOR = 'https://cyberjapandata.gsi.go.jp/xyz/optimal_bvmap-v1/{z}/{x}/{y}.pbf';
-// 地域の中は自分で作ったタイル（tools/gen-region-tiles.mjs、DEC-027）。道路は細かい線のまま、面は OSM の元の形
+// 地域の中は自分で作ったタイル（tools/gen-region-tiles.mjs、DEC-028）。道路は細かい線のまま、面は OSM の元の形
 export const NAV_BBOX = [139.455, 35.425, 139.625, 35.555];
 export const NAV_TILES = new URL('../data/tiles/yokohama-west/', import.meta.url).href + '{z}/{x}/{y}.pbf';
 const NAV_POLY = { type: 'Polygon', coordinates: [[[NAV_BBOX[0], NAV_BBOX[1]], [NAV_BBOX[2], NAV_BBOX[1]], [NAV_BBOX[2], NAV_BBOX[3]], [NAV_BBOX[0], NAV_BBOX[3]], [NAV_BBOX[0], NAV_BBOX[1]]]] };

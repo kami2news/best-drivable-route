@@ -49,6 +49,16 @@ const zw = (base) => ['interpolate', ['exponential', 1.6], ['zoom'], 10, base * 
 const WIDTH = { highway: 4.2, national: 3.8, pref: 3.2, wide: 2.6, normal: 1.8, narrow: 1.0 };
 const ORDER = ['narrow', 'normal', 'wide', 'pref', 'national', 'highway'];
 
+// 運転に要らない地図記号（畑・果樹園などの植生記号、標高点、砂礫地・雨裂、水面標高、滝）は出さない
+const CLUTTER = [8103, 8105, 7101, 7102, 7103, 7201, 7221, 7601, 7621, 7701, 5801];
+const NOT_CLUTTER = ['!', ['in', ['get', 'vt_code'], ['literal', CLUTTER]]];
+/** 注記の層の filter（["step", ["zoom"], 条件, 16, 条件, 17, 条件] の形）の各条件に「記号を除く」を足す */
+function withoutClutter(f) {
+  if (!Array.isArray(f)) return f;
+  if (f[0] === 'step') return f.map((x, i) => (i >= 2 && i % 2 === 0 ? ['all', x, NOT_CLUTTER] : x));
+  return ['all', f, NOT_CLUTTER];
+}
+
 /**
  * @param {{dark?:boolean, anno:{glyphs:string, sprite:string, layers:object[]}}} opt
  */
@@ -72,7 +82,7 @@ export function navStyle({ dark = false, anno }) {
       paint['text-halo-width'] = 1.6;
     }
     if (dark) paint['icon-opacity'] = 0.8;
-    return { ...l, source: 'v', paint };
+    return { ...l, source: 'v', paint, filter: withoutClutter(l.filter) };
   });
   return {
     version: 8,

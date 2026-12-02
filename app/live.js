@@ -34,6 +34,7 @@ const nm = await createNavMap('map', {
   onUserMove: () => { if (state.nav && follow) { follow = false; render(); } },
 });
 nm.onAltClick = (id) => select(id);
+globalThis.navMap = nm.map; // 確認用（開発者ツールから地図を動かす）
 const drawPins = () => nm.setPins(state.from && [state.from.lon, state.from.lat], state.to && [state.to.lon, state.to.lat]);
 
 function onMapClick([lon, lat]) {

@@ -98,3 +98,11 @@ test('地図の描き込み: 区画から信号・一時停止・交差点名・
   }
   for (const k of ['signal', 'stop', 'isec', 'speed']) assert.ok(kinds[k] > 0, `${k} がない: ${JSON.stringify(kinds)}`);
 });
+
+test('実際の幅の道路: 観測を幅員区分に収め、観測がなければ区分の中ほど', async () => {
+  const { displayWidthM } = await import('../app/mapdetail.js');
+  assert.equal(displayWidthM({ widthRange: { minM: 3, maxM: 5.5 }, widths: [{ valueM: 4.2 }] }), 4.2);
+  assert.equal(displayWidthM({ widthRange: { minM: 3, maxM: 5.5 }, widths: [{ valueM: 9 }] }), 6.5); // 区分の上限 + 1 m まで
+  assert.equal(displayWidthM({ widthRange: { minM: 3, maxM: 5.5 } }), 4.3);
+  assert.equal(displayWidthM({ roadClass: 'national' }), 10);
+});

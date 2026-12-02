@@ -6,11 +6,13 @@
 import { regionIndex, chunkKeysFor, fetchChunk, toLonLat } from './loader.js';
 
 export const DETAIL_MINZOOM = 14.5;
+export const REAL_ROAD_MINZOOM = 16;
 
 export function attachMapDetail(nm, { base }) {
   const map = nm.map;
   let idx = null, timer = null, paused = false, last = [];
   const seen = new Map(); // 区画 → 地物
+  const seenRoads = new Map(); // 区画 → 実際の幅の道路
   async function update() {
     if (paused || map.getZoom() < DETAIL_MINZOOM) return;
     idx ??= await regionIndex({ base }).catch(() => null);
@@ -20,12 +22,15 @@ export function attachMapDetail(nm, { base }) {
     const fresh = keys.filter((k) => !seen.has(k));
     if (!fresh.length) return;
     await Promise.all(fresh.map(async (k) => {
-      try { seen.set(k, featuresOf(await fetchChunk(idx.dir, k), idx.index.origin)); } catch { /* 次に動かしたときにまた試す */ }
+      try { const c = await fetchChunk(idx.dir, k); seen.set(k, featuresOf(c, idx.index.origin)); seenRoads.set(k, roadsOf(c, idx.index.origin)); } catch { /* 次に動かしたときにまた試す */ }
     }));
     const all = new Map();
     for (const fs of seen.values()) for (const f of fs) all.set(f.properties.key, f);
     last = [...all.values()];
     if (!paused) nm.setDetail(last);
+    const roads = new Map();
+    for (const fs of seenRoads.values()) for (const f of fs) roads.set(f.properties.key, f);
+    nm.setRealRoads([...roads.values()]);
   }
   const schedule = () => { clearTimeout(timer); timer = setTimeout(update, 250); };
   map.on('moveend', schedule);
@@ -57,6 +62,30 @@ export function featuresOf(chunk, origin) {
     const pts = [[a.lon, a.lat], ...(l.shape || []).map((xy) => toLonLat(origin, xy)), [b.lon, b.lat]];
     const [lon, lat] = pts[Math.floor(pts.length / 2)];
     out.push(pt(lon, lat, { key: `v:${l.id}`, kind: 'speed', speed: l.speedLimitKmh }));
+  }
+  return out;
+}
+
+/**
+ * 拡大したときに、道路を実際の幅で描くための線（DEC-025）。
+ * 幅は観測（地理院の道路縁から）を幅員区分の範囲に収めた値。観測がなければ区分の中ほど。国道・高速は区分がないことが多いので 10 m とする
+ */
+export function displayWidthM(l) {
+  const r = l.widthRange, obs = l.widths?.[0]?.valueM;
+  const lo = r?.minM ?? 2, hi = Number.isFinite(r?.maxM) ? r.maxM : lo + 6;
+  if (Number.isFinite(obs)) return Math.round(Math.min(hi + 1, Math.max(lo, obs)) * 10) / 10;
+  if (l.roadClass === 'expressway' || l.roadClass === 'national') return 10;
+  return Math.round(((lo + hi) / 2) * 10) / 10;
+}
+export function roadsOf(chunk, origin) {
+  const nodes = new Map(chunk.nodes.map((n) => [n.id, n]));
+  const out = [];
+  for (const l of chunk.links) {
+    const a = nodes.get(l.from), b = nodes.get(l.to);
+    if (!a || !b) continue;
+    const w = displayWidthM(l);
+    const cls = l.roadClass === 'expressway' ? 'highway' : l.roadClass === 'national' ? 'national' : l.roadClass === 'prefectural' ? 'pref' : w >= 5.5 ? 'wide' : w >= 3 ? 'normal' : 'narrow';
+    out.push({ type: 'Feature', properties: { key: l.id, w, cls }, geometry: { type: 'LineString', coordinates: [[a.lon, a.lat], ...(l.shape || []).map((xy) => toLonLat(origin, xy)), [b.lon, b.lat]] } });
   }
   return out;
 }

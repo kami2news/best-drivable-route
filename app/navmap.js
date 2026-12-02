@@ -7,6 +7,12 @@ const EMPTY = { type: 'FeatureCollection', features: [] };
 const line = (coords, props = {}) => ({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: coords } });
 const point = (c, props = {}) => ({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: c } });
 
+// 実際の幅の道路の色（navstyle の道路の色と合わせる）
+const REAL_DAY = { highway: '#2f9a4e', highwayCase: '#1d6b34', national: '#e4572e', nationalCase: '#a8381a', pref: '#f6c945', prefCase: '#b98c12',
+  wide: '#ffffff', wideCase: '#8f8a80', normal: '#ffffff', normalCase: '#a7a197', narrow: '#ffffff', narrowCase: '#c2bcb1' };
+const REAL_NIGHT = { highway: '#36a35b', highwayCase: '#14472a', national: '#e0653f', nationalCase: '#6e2a14', pref: '#d6b03e', prefCase: '#5f4a0f',
+  wide: '#6f7f9c', wideCase: '#26324a', normal: '#56657f', normalCase: '#202b40', narrow: '#46536b', narrowCase: '#1c2638' };
+
 const COLORS = {
   day: { route: '#5b5fc7', routeCase: '#ffffff', alt: '#8a8886', altCase: '#ffffff', closed: '#c50f1f', timed: '#bc4b09', oneway: '#5b5fc7', narrow: '#e3008c', region: '#5b5fc7', from: '#107c10', to: '#c50f1f' },
   night: { route: '#8f93ff', routeCase: '#0f1115', alt: '#8a8886', altCase: '#0f1115', closed: '#ff6b6b', timed: '#f0a060', oneway: '#9ea2ff', narrow: '#ff5cc8', region: '#9ea2ff', from: '#54b054', to: '#ff6b6b' },
@@ -15,7 +21,7 @@ const COLORS = {
 export async function createNavMap(container, { center, zoom, region, onClick, onUserMove }) {
   const anno = await (await fetch(new URL('./vendor/gsi/anno-layers.json', import.meta.url))).json();
   let dark = isNight();
-  const data = { region: EMPTY, detail: EMPTY, regs: EMPTY, narrow: EMPTY, alts: EMPTY, route: EMPTY, pins: EMPTY };
+  const data = { real: EMPTY, region: EMPTY, detail: EMPTY, regs: EMPTY, narrow: EMPTY, alts: EMPTY, route: EMPTY, pins: EMPTY };
   const map = new ml.Map({
     container, style: navStyle({ dark, anno }), center, zoom, minZoom: 9, maxZoom: 19.5, maxPitch: 60,
     attributionControl: false, dragRotate: true, pitchWithRotate: true, hash: false,
@@ -31,7 +37,17 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     const C = dark ? COLORS.night : COLORS.day;
     addDetailImages(map);
     for (const [id, d] of Object.entries(data)) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: d });
-    const add = (l) => { if (!map.getLayer(l.id)) map.addLayer(l); };
+    const add = (l, before) => { if (!map.getLayer(l.id)) map.addLayer(l, before && map.getLayer(before) ? before : undefined); };
+    // ---- 実際の幅の道路（16 以上。DEC-025）: 地図の道路より上、建物の立体・文字より下に入れる
+    // MapLibre の 512 px タイルでは、緯度 35.47° の 1 px は 63,745 / 2^z m。幅 (m) をその値で割って px にする
+    const mpp = (z) => 63745 / 2 ** z;
+    const wpx = (extra) => ['interpolate', ['exponential', 2], ['zoom'], 16, ['+', ['/', ['get', 'w'], mpp(16)], extra], 21, ['+', ['/', ['get', 'w'], mpp(21)], extra * 2]];
+    const RC = (k) => (dark ? REAL_NIGHT : REAL_DAY)[k];
+    const byCls = (key) => ['match', ['get', 'cls'], 'highway', RC('highway' + key), 'national', RC('national' + key), 'pref', RC('pref' + key), 'wide', RC('wide' + key), 'normal', RC('normal' + key), RC('narrow' + key)];
+    add({ id: 'real-case', type: 'line', source: 'real', minzoom: 16, layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['/', ['get', 'w'], 1] },
+      paint: { 'line-color': byCls('Case'), 'line-width': wpx(2.2), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 16, 0, 16.4, 1] } }, 'bldg-3d');
+    add({ id: 'real-fill', type: 'line', source: 'real', minzoom: 16, layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['/', ['get', 'w'], 1] },
+      paint: { 'line-color': byCls(''), 'line-width': wpx(0), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 16, 0, 16.4, 1] } }, 'bldg-3d');
     add({ id: 'region', type: 'line', source: 'region', paint: { 'line-color': C.region, 'line-width': 1.5, 'line-dasharray': [3, 3], 'line-opacity': 0.7 } });
     add({ id: 'narrow', type: 'line', source: 'narrow', minzoom: 15, layout: { 'line-cap': 'round' },
       paint: { 'line-color': C.narrow, 'line-opacity': 0.55, 'line-width': ['interpolate', ['linear'], ['zoom'], 15, ['case', ['>=', ['get', 'lv'], 5], 3, 2], 18, ['case', ['>=', ['get', 'lv'], 5], 8, 5]] } });
@@ -111,6 +127,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     setDark(v) { if (v === dark) return; dark = v; map.setStyle(navStyle({ dark, anno }), { diff: false }); },
     setPins(from, to) { set('pins', { type: 'FeatureCollection', features: [from && point(from, { kind: 'from' }), to && point(to, { kind: 'to' })].filter(Boolean) }); },
     setDetail(feats) { set('detail', { type: 'FeatureCollection', features: feats }); },
+    setRealRoads(feats) { set('real', { type: 'FeatureCollection', features: feats }); },
     setRegulations(feats) { set('regs', { type: 'FeatureCollection', features: feats.map((f) => line(f.coords, { kind: f.kind, tip: f.tip })) }); },
     setNarrow(feats) { set('narrow', { type: 'FeatureCollection', features: feats.map((f) => line(f.coords, { lv: f.lv })) }); },
     setRoutes(alts, sel) {

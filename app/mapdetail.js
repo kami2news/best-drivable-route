@@ -9,10 +9,10 @@ export const DETAIL_MINZOOM = 14.5;
 
 export function attachMapDetail(nm, { base }) {
   const map = nm.map;
-  let idx = null, timer = null;
+  let idx = null, timer = null, paused = false, last = [];
   const seen = new Map(); // 区画 → 地物
   async function update() {
-    if (map.getZoom() < DETAIL_MINZOOM) return;
+    if (paused || map.getZoom() < DETAIL_MINZOOM) return;
     idx ??= await regionIndex({ base }).catch(() => null);
     if (!idx) return;
     const b = map.getBounds();
@@ -24,11 +24,17 @@ export function attachMapDetail(nm, { base }) {
     }));
     const all = new Map();
     for (const fs of seen.values()) for (const f of fs) all.set(f.properties.key, f);
-    nm.setDetail([...all.values()]);
+    last = [...all.values()];
+    if (!paused) nm.setDetail(last);
   }
   const schedule = () => { clearTimeout(timer); timer = setTimeout(update, 250); };
   map.on('moveend', schedule);
   schedule();
+  return {
+    /** 走行中は経路の上のものだけを出すため、見ている範囲の読み込みを止める */
+    pause(features) { paused = true; nm.setDetail(features); },
+    resume() { paused = false; nm.setDetail(last); schedule(); },
+  };
 }
 
 const pt = (lon, lat, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: [lon, lat] } });
@@ -44,6 +50,7 @@ export function featuresOf(chunk, origin) {
     if (n.name) out.push(pt(n.lon, n.lat, { key: `n:${n.id}`, kind: 'isec', name: n.name }));
   }
   for (const l of chunk.links) {
+    for (const [lon, lat] of l.levelCrossings || []) out.push(pt(lon, lat, { key: `x:${lon},${lat}`, kind: 'crossing' }));
     if (!l.speedLimitKmh || l.lengthM < 120) continue;
     const a = nodes.get(l.from), b = nodes.get(l.to);
     if (!a || !b) continue;

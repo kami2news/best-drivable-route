@@ -7,7 +7,7 @@
 // どれも利用者のブラウザから直接読む（このサイトのサーバーは使わない）。
 import { rdclToArea, largestComponent } from '../prep/gsi-rdcl.js';
 import { attachPois } from '../prep/poi.js';
-import { decodeCompactJartic, applyJartic, applyWidthEvidence, attachSignalEstimates, nodesNear } from '../prep/fusion.js';
+import { decodeCompactJartic, applyJartic, applyWidthEvidence, attachSignalEstimates, nodesNear, linksNear, linkGeom } from '../prep/fusion.js';
 
 /** 対象の地域（この範囲の JARTIC を置いている） */
 export const REGION = Object.freeze({
@@ -206,7 +206,7 @@ const POI_KIND = (t) =>
 
 export function overpassQuery(bbox) {
   const b = `${bbox[1]},${bbox[0]},${bbox[3]},${bbox[2]}`;
-  return `[out:json][timeout:40];(node[highway=traffic_signals](${b});node[highway=crossing][crossing=traffic_signals](${b}););out body;`
+  return `[out:json][timeout:40];(node[highway=traffic_signals](${b});node[highway=crossing][crossing=traffic_signals](${b});node[railway=level_crossing](${b}););out body;`
     + `relation[route=bus](${b});way(r)(${b});out tags geom;`
     + `(node[shop~"^(convenience|supermarket|mall|department_store|doityourself|hardware|chemist|car)$"](${b});node[amenity~"^(fuel|police|fire_station|post_office|bank|townhall|hospital|fast_food|pharmacy)$"](${b});node[railway=station](${b});`
     + `way[shop~"^(convenience|supermarket|mall|department_store|doityourself)$"](${b});way[amenity~"^(fuel|townhall|hospital|police)$"](${b}););out center tags;`;
@@ -214,9 +214,10 @@ export function overpassQuery(bbox) {
 
 /** Overpass の応答を、信号・バス路線・施設に分ける */
 export function splitOverpass(json) {
-  const signals = [], bus = [], pois = [];
+  const signals = [], bus = [], pois = [], crossings = [];
   for (const e of json.elements || []) {
     const t = e.tags || {};
+    if (e.type === 'node' && t.railway === 'level_crossing') { crossings.push({ lon: e.lon, lat: e.lat }); continue; }
     if (e.type === 'node' && (t.highway === 'traffic_signals' || t.crossing === 'traffic_signals')) {
       signals.push({ kind: t.highway === 'traffic_signals' ? '信号' : '横断歩道の信号', name: t.name || t['junction:name'] || '', lon: e.lon, lat: e.lat });
       continue;
@@ -226,7 +227,27 @@ export function splitOverpass(json) {
     const lon = e.lon ?? e.center?.lon, lat = e.lat ?? e.center?.lat;
     if (kind && t.name && Number.isFinite(lon)) pois.push({ kind, name: t.name, lon, lat });
   }
-  return { signals, bus, pois };
+  return { signals, bus, pois, crossings };
+}
+
+/** 踏切（OpenStreetMap）を、12 m 以内のいちばん近い区間に付ける: link.levelCrossings = [[経度, 緯度]] */
+export function attachLevelCrossings(area, crossings, toXY) {
+  let n = 0;
+  for (const c of crossings) {
+    const [x, y] = toXY([c.lon, c.lat]);
+    let best = null, bd = 12;
+    for (const l of linksNear(area, x, y, 12)) {
+      const g = l._geom ?? (l._geom = linkGeom(area, l));
+      for (let i = 1; i < g.length; i++) {
+        const [ax, ay] = g[i - 1], [bx, by] = g[i], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+        const d = Math.hypot(ax + dx * t - x, ay + dy * t - y);
+        if (d < bd) { bd = d; best = l; }
+      }
+    }
+    if (best) { (best.levelCrossings ??= []).push([Math.round(c.lon * 1e6) / 1e6, Math.round(c.lat * 1e6) / 1e6]); n++; }
+  }
+  return n;
 }
 
 // ---------------------------------------------------------------- 組み立て
@@ -256,7 +277,8 @@ export function decodeCompactOsm(json, bbox = null) {
     const pts = coords.split(';').map((p) => { const [dx, dy] = p.split(',').map(Number); x += dx; y += dy; return ll(x, y); });
     if (pts.some(inB)) bus.push({ kind: 'bus', wayId: i, tags: name, pts });
   });
-  return { signals: pt(json.sig), pois: pt(json.poi), bus };
+  const crossings = (json.lc || []).map(([x, y]) => { const [lon, lat] = ll(x, y); return { lon, lat }; }).filter(inB);
+  return { signals: pt(json.sig), pois: pt(json.poi), bus, crossings };
 }
 
 let osmCache = null;
@@ -355,6 +377,7 @@ export async function loadNetwork(points, opt = {}) {
     if (best && bd <= (s.kind === '信号' ? 25 : 15)) { best.signal = true; if (s.name && !best.name) best.name = s.name; }
   }
   area = attachPois(area, osm.pois, { origin });
+  stats.crossings = attachLevelCrossings(area, osm.crossings || [], toXY);
 
   // 4) 規制（JARTIC）・幅の手がかり・信号の推定
   say('交通規制を重ねています', 0.85);

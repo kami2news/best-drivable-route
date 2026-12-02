@@ -7,7 +7,7 @@ import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inR
 import { icon } from './icons.js';
 import { createNavMap } from './navmap.js';
 import { attachMapDetail } from './mapdetail.js';
-import { buildDriveModel, snapToRoute, driveState, shortText, subText, voiceFor, hazardText } from './guidance.js';
+import { buildDriveModel, snapToRoute, driveState, shortText, subText, voiceFor, hazardText, hazardVoice } from './guidance.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const km = (m) => (m / 1000).toFixed(1);
@@ -36,7 +36,11 @@ const nm = await createNavMap('map', {
 });
 nm.onAltClick = (id) => select(id);
 globalThis.navMap = nm.map; // 確認用（開発者ツールから地図を動かす）
-attachMapDetail(nm, { base: BASE });
+const detailCtl = attachMapDetail(nm, { base: BASE });
+const inset = nm.createInset(document.getElementById('inset'));
+// 地図の設定（施設の種類・向き・立体の建物）。docs/map-elements-research.md の 6
+const mapOpts = store.get('navi-live.mapopts', { poiKinds: ['fuel', 'grocery'], north: false, b3d: true });
+nm.setOptions(mapOpts);
 const drawPins = () => nm.setPins(state.from && [state.from.lon, state.from.lat], state.to && [state.to.lon, state.to.lat]);
 
 function onMapClick([lon, lat]) {
@@ -193,6 +197,9 @@ function startNav(route = state.result?.candidates.find((x) => x.id === state.se
   follow = true;
   document.querySelector('.live').classList.add('live--driving');
   nm.setNarrowVisible(false);
+  nm.setDriving(true);
+  detailCtl.pause(routeDetail(model, net));
+  inset.hide();
   nm.map.resize();
   if (!quiet) speech.say(`${route.label}で案内を開始します。${shortText(model.steps[1] ?? model.steps[0])}まで ${Math.round(model.steps[1]?.at ?? 0)} メートルです`);
   navigator.wakeLock?.request('screen').then((l) => { wakeLock = l; }).catch(() => {});
@@ -201,6 +208,37 @@ function startNav(route = state.result?.candidates.find((x) => x.id === state.se
     state.nav.watch = navigator.geolocation.watchPosition(onPos, (err) => { if (state.nav) { state.nav.gpsError = err.message || '現在地を取得できません'; render(); } }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
   }
   render();
+}
+
+/** 走行中に地図に出す、経路の上の信号・交差点名・一時停止・踏切・目印 */
+function routeDetail(model, net) {
+  const f = (lon, lat, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: [lon, lat] } });
+  const out = [];
+  for (const n of model.nodesAlong) {
+    const nd = net.graph.node(n.id);
+    if (n.signal) out.push(f(nd.lon, nd.lat, { key: `s:${n.id}`, kind: 'signal' }));
+    else if (n.stop) out.push(f(nd.lon, nd.lat, { key: `t:${n.id}`, kind: 'stop' }));
+    if (n.name) out.push(f(nd.lon, nd.lat, { key: `n:${n.id}`, kind: 'isec', name: n.name }));
+  }
+  for (const h of model.hazards) if (h.kind === 'crossing') out.push(f(h.lonlat[0], h.lonlat[1], { key: `x:${h.at0}`, kind: 'crossing' }));
+  for (const st of model.steps) if (st.landmark) { const [lon, lat] = toLonLat(net.origin, [st.landmark.x, st.landmark.y]); out.push(f(lon, lat, { key: `l:${st.landmark.id}`, kind: 'landmark', name: st.landmark.name })); }
+  return out;
+}
+
+/** 曲がる交差点の拡大図: 300 m 手前から、通り過ぎるまで */
+function updateInset(nav) {
+  const st = nav.st, n = st.next;
+  const want = n.kind === 'turn' && st.toNext < 300 && nav.offSince == null;
+  if (!want) { if (nav.insetFor != null) { inset.hide(); nav.insetFor = null; } return; }
+  if (nav.insetFor === n.at) return;
+  nav.insetFor = n.at;
+  const m = nav.model, nd = state.net.graph.node(n.nodeId);
+  const i0 = m.cumLine.findIndex((c) => c >= n.at - 140), i1 = m.cumLine.findIndex((c) => c >= n.at + 90);
+  const coords = m.line.slice(Math.max(0, i0), i1 < 0 ? m.line.length : i1 + 1);
+  const ia = Math.max(1, m.cumLine.findIndex((c) => c >= n.at - 25));
+  const [a, b] = [m.line[ia - 1], m.line[Math.min(m.line.length - 1, m.cumLine.findIndex((c) => c >= n.at) )]];
+  const bearing = ((Math.atan2((b[0] - a[0]) * m.mLon, (b[1] - a[1]) * 111320) * 180) / Math.PI + 360) % 360;
+  inset.show({ center: [nd.lon, nd.lat], bearing, coords });
 }
 
 /** 試走: GPS なしで、道路の速さの 3 倍で経路を進む（家で確かめる用） */
@@ -216,7 +254,7 @@ function startSim() {
     const k = Math.max(1, i < 0 ? nav.model.line.length - 1 : i);
     const [a, b] = [nav.model.line[k - 1], nav.model.line[k]];
     const t = (along - nav.model.cumLine[k - 1]) / Math.max(1e-6, nav.model.cumLine[k] - nav.model.cumLine[k - 1]);
-    onPos({ coords: { longitude: a[0] + (b[0] - a[0]) * t, latitude: a[1] + (b[1] - a[1]) * t, accuracy: 5, heading: null, speed: null } });
+    onPos({ coords: { longitude: a[0] + (b[0] - a[0]) * t, latitude: a[1] + (b[1] - a[1]) * t, accuracy: 5, heading: null, speed: (la.link.speedKmh ?? 30) / 3.6 } });
     if (along >= nav.model.totalM) { clearInterval(nav.sim); nav.sim = 'done'; }
   }, 500);
 }
@@ -233,7 +271,14 @@ function onPos(p) {
   if (!off) nav.along = Math.max(nav.along - 30, snap.along); // GPS の揺れで少し戻るのは許すが、大きくは戻さない
   nav.st = driveState(nav.model, nav.along);
   const la = nav.model.linksAlong.find((x) => x.at1 >= nav.along);
-  if (!off) speech.say(voiceFor(nav.st, nav.spoken, la?.link.speedKmh ?? 40));
+  if (!off) speech.say(voiceFor(nav.st, nav.spoken, la?.link.speedKmh ?? 40) ?? hazardVoice(nav.st, nav.spoken));
+  // 速さで地図の細かさを変える（30 km/h・60 km/h）。GPS が速さを出さないときは位置の変化から求める
+  const now = Date.now();
+  let mps = p.coords.speed;
+  if (mps == null && nav.prev) { const dt = (now - nav.prev.t) / 1000; if (dt > 0.3) mps = Math.hypot((lon - nav.prev.lon) * nav.model.mLon, (lat - nav.prev.lat) * 111320) / dt; }
+  nav.prev = { lon, lat, t: now };
+  if (mps != null) { nav.kmh = mps * 3.6; nm.setSpeedLevel(nav.kmh > 60 ? 2 : nav.kmh > 30 ? 1 : 0); }
+  updateInset(nav);
   // 外れて 6 秒続いたら、現在地から自動で探し直す
   if (off && nav.offSince && Date.now() - nav.offSince > 6000 && !nav.rerouting) autoReroute();
   let bearing = off ? p.coords.heading : snap.bearing;
@@ -281,6 +326,9 @@ function endNav() {
   state.nav = null;
   document.querySelector('.live').classList.remove('live--driving');
   nm.setNarrowVisible(true);
+  nm.setDriving(false);
+  detailCtl.resume();
+  inset.hide();
   nm.setMe(null);
   nm.resetView();
   nm.map.resize();
@@ -362,6 +410,16 @@ function screenPlan() {
       <label class="f2-check small" style="margin-top:var(--space-sm);display:flex;gap:var(--space-xs);align-items:center">
         <input type="checkbox" data-action="usetime" ${state.useTime ? 'checked' : ''}> いまの時刻の時間帯規制（通学路の通行止めなど）を考える</label>
     </section>
+    <details class="section map-opts"><summary>地図の設定</summary>
+      <fieldset class="opts"><legend class="small">施設のアイコン（止まっているときだけ出します）</legend>
+        ${[['fuel', 'ガソリンスタンド'], ['grocery', 'コンビニ・スーパー'], ['parking', '駐車場（名前のあるもの）']].map(([k, t]) => `<label class="f2-check small"><input type="checkbox" data-opt="poi" value="${k}" ${mapOpts.poiKinds.includes(k) ? 'checked' : ''}> ${t}</label>`).join('')}
+      </fieldset>
+      <fieldset class="opts"><legend class="small">案内中の地図の向き</legend>
+        <label class="f2-check small"><input type="radio" name="north" data-opt="north" value="0" ${mapOpts.north ? '' : 'checked'}> 進行方向が上</label>
+        <label class="f2-check small"><input type="radio" name="north" data-opt="north" value="1" ${mapOpts.north ? 'checked' : ''}> 北が上</label>
+      </fieldset>
+      <label class="f2-check small"><input type="checkbox" data-opt="b3d" ${mapOpts.b3d ? 'checked' : ''}> 拡大したとき建物を立体にする（案内中はいつも平面）</label>
+    </details>
     <div class="row">
       <button type="button" class="f2-btn f2-btn--primary f2-btn--lg" data-action="find" ${ready && !state.loading ? '' : 'aria-disabled="true"'}>${icon('search')}経路を探す</button>
       ${ready ? '' : '<span class="f2-hint">出発地と目的地を決めてください。</span>'}
@@ -460,6 +518,11 @@ panel.addEventListener('submit', async (ev) => {
 });
 panel.addEventListener('input', (ev) => { const f = ev.target.closest('form[data-search]'); if (f) state.query[f.dataset.search] = ev.target.value; });
 panel.addEventListener('change', (ev) => {
+  const o = ev.target.dataset.opt;
+  if (o === 'poi') { const k = ev.target.value; mapOpts.poiKinds = ev.target.checked ? [...new Set([...mapOpts.poiKinds, k])] : mapOpts.poiKinds.filter((x) => x !== k); }
+  if (o === 'north') mapOpts.north = ev.target.value === '1';
+  if (o === 'b3d') mapOpts.b3d = ev.target.checked;
+  if (o) { store.set('navi-live.mapopts', mapOpts); nm.setOptions(mapOpts); return; }
   const a = ev.target.dataset.action;
   if (a === 'vehicle') { state.vehicleId = ev.target.value; store.set('navi-live.vehicle', state.vehicleId); state.result = null; nm.setRoutes([], null); drawRegulations(); render(); }
   if (a === 'usetime') { state.useTime = ev.target.checked; state.result = null; nm.setRoutes([], null); render(); }

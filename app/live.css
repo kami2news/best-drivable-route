@@ -32,6 +32,14 @@
 .drive__hazard .f2-icon { color: currentColor; }
 .speed-sign { width: 44px; height: 44px; border-radius: 50%; border: 5px solid #c50f1f; background: #fff; color: #1a1a1a; display: grid; place-items: center; font: 700 17px/1 var(--font-sans); flex: none; }
 
+/* 曲がる交差点の拡大図（小窓） */
+.live__inset { position: absolute; z-index: 790; right: var(--space-sm); top: 150px; width: 180px; height: 180px; border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-16); border: 3px solid var(--surface); }
+.live__inset[hidden] { display: none; }
+@media (min-width: 1024px) { .live__inset { top: var(--space-sm); width: 260px; height: 260px; } }
+.map-opts summary { cursor: pointer; font: 600 14px/20px var(--font-sans); }
+.map-opts .opts { border: 0; padding: 0; margin: var(--space-sm) 0; display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); }
+.map-opts .opts legend { width: 100%; margin-bottom: var(--space-xs); color: var(--ink-secondary); }
+
 /* 走行中は地図を画面いっぱいにし、パネルは「一覧」を開いたときだけ出す */
 .live--driving .topbar { display: none; }
 .live--driving { grid-template-rows: 1fr; }

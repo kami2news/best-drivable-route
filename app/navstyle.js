@@ -82,7 +82,13 @@ export function navStyle({ dark = false, anno }) {
       paint['text-halo-width'] = 1.6;
     }
     if (dark) paint['icon-opacity'] = 0.8;
-    return { ...l, source: 'v', paint, filter: withoutClutter(l.filter) };
+    // 地理院の施設記号は、拡大すると 1.5 倍の黒い大きな記号になり目立ちすぎるため、小さく淡くする（docs/map-elements-research.md）
+    let layout = l.layout;
+    if (l.id.startsWith('注記シンボル付きソート順')) {
+      layout = JSON.parse(JSON.stringify(l.layout).replace('["*",1.5,["var","size"]]', '["*",0.85,["var","size"]]'));
+      paint['icon-opacity'] = dark ? 0.55 : 0.6;
+    }
+    return { ...l, layout, source: 'v', paint, filter: withoutClutter(l.filter) };
   });
   return {
     version: 8,

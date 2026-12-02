@@ -54,6 +54,12 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
       layout: { 'icon-image': 'nav-isec', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 6, 3, 6], 'text-field': ['get', 'name'], 'text-font': ['NotoSansJP-Regular'],
         'text-size': ['interpolate', ['linear'], ['zoom'], 15, 10, 18, 13], 'text-anchor': 'bottom', 'text-offset': [0, -1.1], 'text-padding': 6 },
       paint: { 'text-color': '#ffffff' } });
+    add({ id: 'd-crossing', type: 'symbol', source: 'detail', minzoom: 14.5, filter: ['==', ['get', 'kind'], 'crossing'],
+      layout: { 'icon-image': 'nav-crossing', 'icon-size': ['interpolate', ['linear'], ['zoom'], 14.5, 0.7, 18, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+    add({ id: 'd-landmark', type: 'symbol', source: 'detail', minzoom: 14, filter: ['==', ['get', 'kind'], 'landmark'],
+      layout: { 'icon-image': 'nav-landmark', 'icon-size': 0.9, 'text-field': ['get', 'name'], 'text-font': ['NotoSansJP-Regular'], 'text-size': 12,
+        'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true, 'icon-allow-overlap': true },
+      paint: { 'text-color': dark ? '#ffd27a' : '#7a4a00', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 2 } });
     add({ id: 'alts-case', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.altCase, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 6, 17, 14] } });
     add({ id: 'alts', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.alt, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 17, 9] } });
     add({ id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.routeCase, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 8, 17, 18] } });
@@ -62,7 +68,31 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
       paint: { 'circle-radius': 9, 'circle-color': ['match', ['get', 'kind'], 'from', C.from, C.to], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } });
   }
   let narrowOn = true;
-  map.on('style.load', () => { addOverlays(); map.setLayoutProperty('narrow', 'visibility', narrowOn ? 'visible' : 'none'); });
+  // 表示の切り替え（走行中・速さ・設定）。地図の配色を変えたあとも同じ状態に戻す
+  const mode = { driving: false, level: 0, poiKinds: ['fuel', 'grocery'], north: false, b3d: true };
+  const vis = (id, on) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
+  function applyMode() {
+    const { driving, level } = mode;
+    vis('narrow', narrowOn);
+    // 走行中は建物を平面に（立体は画面を見る回数を増やす。docs/map-elements-research.md）
+    const flat = driving || !mode.b3d;
+    vis('bldg-3d', !flat);
+    if (map.getLayer('bldg')) map.setLayerZoomRange('bldg', 14, flat ? 24 : 16);
+    // 施設アイコン: 走行中は出さない（目印は経路の上のものだけを別に出す）。止まっているときは設定した種類だけ
+    vis('poi-drive', !driving && mode.poiKinds.some((k) => k !== 'parking'));
+    vis('poi-parking', !driving && mode.poiKinds.includes('parking'));
+    if (map.getLayer('poi-drive')) {
+      const kinds = mode.poiKinds.filter((k) => k !== 'parking');
+      map.setFilter('poi-drive', ['any', ['all', ['==', ['get', 'class'], 'fuel'], ['literal', kinds.includes('fuel')]],
+        ['all', ['in', ['get', 'subclass'], ['literal', ['convenience', 'supermarket']]], ['literal', kinds.includes('grocery')]]]);
+    }
+    // 速さで減らす: 30 km/h 超で記号・川の名前・最高速度の標識、60 km/h 超で道路名も
+    for (const l of map.getStyle().layers) if (l.id.startsWith('注記シンボル付き')) vis(l.id, level < 1);
+    vis('water-name', level < 1);
+    vis('road-name', level < 2);
+    vis('d-speed', !driving);
+  }
+  map.on('style.load', () => { addOverlays(); applyMode(); });
   await new Promise((r) => map.once('load', r));
 
   map.on('click', (ev) => onClick?.([ev.lngLat.lng, ev.lngLat.lat], ev));
@@ -96,10 +126,18 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
       if (!pos) { me?.remove(); me = null; return; }
       if (!me) { const el = document.createElement('div'); el.className = 'me-arrow'; me = new ml.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat(pos).addTo(map); }
       me.setLngLat(pos).setRotation(bearing ?? 0);
-      if (follow) map.easeTo({ center: pos, bearing: bearing ?? map.getBearing(), pitch: 50, zoom, padding: { top: Math.round(map.getContainer().clientHeight * 0.25), bottom: 0, left: 0, right: 0 }, duration: 600 });
+      if (follow) map.easeTo({ center: pos, bearing: mode.north ? 0 : (bearing ?? map.getBearing()), pitch: mode.north ? 0 : 25, zoom, padding: { top: Math.round(map.getContainer().clientHeight * 0.25), bottom: 0, left: 0, right: 0 }, duration: 600 });
     },
     /** 走行中は、経路の外の「狭い道」の色を消す（経路上の狭い道は注意として出す） */
     setNarrowVisible(v) { narrowOn = v; if (map.getLayer('narrow')) map.setLayoutProperty('narrow', 'visibility', v ? 'visible' : 'none'); },
+    /** 走行中の表示に切り替える */
+    setDriving(on) { mode.driving = on; mode.level = 0; applyMode(); },
+    /** 速さに応じた細かさ（0: ゆっくり、1: 30 km/h 超、2: 60 km/h 超） */
+    setSpeedLevel(level) { if (level === mode.level) return; mode.level = level; applyMode(); },
+    /** 設定: 施設アイコンの種類（fuel・grocery・parking）、北を上、立体の建物 */
+    setOptions(o) { Object.assign(mode, o); applyMode(); },
+    /** 交差点の拡大図（小窓）を作る */
+    createInset(el) { return createInset(el, () => ({ dark, anno })); },
     resetView() { map.easeTo({ bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 500 }); },
     onAltClick: null,
   };
@@ -117,6 +155,20 @@ function canvas(w, h, draw) {
 }
 function addDetailImages(map) {
   if (map.hasImage('nav-signal')) return;
+  // 踏切（警戒標識の形: 黄色のひし形に汽車）
+  map.addImage('nav-crossing', canvas(24, 24, (g) => {
+    g.translate(12, 12); g.rotate(Math.PI / 4);
+    g.fillStyle = '#ffd400'; g.strokeStyle = '#1a1a1a'; g.lineWidth = 1.6;
+    g.beginPath(); g.rect(-7.5, -7.5, 15, 15); g.fill(); g.stroke();
+    g.rotate(-Math.PI / 4);
+    g.fillStyle = '#1a1a1a'; g.fillRect(-5, -1, 9, 4); g.fillRect(1, -4, 3, 3); g.fillRect(-5, 3.2, 2, 1.6); g.fillRect(1, 3.2, 2, 1.6);
+  }), { pixelRatio: 2 });
+  // 目印（経路の上の施設）
+  map.addImage('nav-landmark', canvas(18, 18, (g) => {
+    g.fillStyle = '#ffb900'; g.strokeStyle = '#ffffff'; g.lineWidth = 2;
+    g.beginPath(); g.arc(9, 9, 7, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(9, 9, 2.5, 0, Math.PI * 2); g.fill();
+  }), { pixelRatio: 2 });
   // 信号機（日本の横型）: 青・黄・赤
   map.addImage('nav-signal', canvas(30, 14, (g) => {
     g.fillStyle = '#2b2b2b'; g.strokeStyle = '#ffffff'; g.lineWidth = 1.5;
@@ -139,4 +191,37 @@ function addDetailImages(map) {
     g.fillStyle = '#1554b8'; g.strokeStyle = '#ffffff'; g.lineWidth = 1.5;
     g.beginPath(); g.roundRect(1, 1, 22, 22, 4); g.fill(); g.stroke();
   }), { pixelRatio: 2, stretchX: [[6, 18]], stretchY: [[6, 18]], content: [5, 5, 19, 19] });
+}
+
+// ---------------------------------------------------------------- 交差点の拡大図（小窓）
+// 曲がる交差点を真上から拡大し、入ってくる向きを下にして経路を描く。車線の絵の代わり（車線のデータはまだない）
+function createInset(el, styleOf) {
+  let m = null, ready = null, lastDark = null;
+  const ensure = () => {
+    const { dark, anno } = styleOf();
+    if (m && lastDark === dark) return ready;
+    m?.remove();
+    lastDark = dark;
+    m = new ml.Map({ container: el, style: navStyle({ dark, anno }), interactive: false, attributionControl: false, center: [139.5, 35.47], zoom: 18, fadeDuration: 0 });
+    ready = new Promise((r) => m.once('load', () => {
+      m.setLayoutProperty('bldg-3d', 'visibility', 'none');
+      m.setLayerZoomRange('bldg', 14, 24);
+      for (const l of m.getStyle().layers) if (l.id.startsWith('注記') || l.id.startsWith('poi') || l.id === 'road-name') m.setLayoutProperty(l.id, 'visibility', 'none');
+      m.addSource('r', { type: 'geojson', data: EMPTY });
+      m.addLayer({ id: 'r-case', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 16 } });
+      m.addLayer({ id: 'r', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? '#8f93ff' : '#5b5fc7', 'line-width': 10 } });
+      r();
+    }));
+    return ready;
+  };
+  return {
+    async show({ center, bearing, coords }) {
+      el.hidden = false;
+      await ensure();
+      m.resize();
+      m.getSource('r').setData({ type: 'FeatureCollection', features: [line(coords)] });
+      m.jumpTo({ center, bearing, zoom: 18.2, pitch: 0 });
+    },
+    hide() { el.hidden = true; },
+  };
 }

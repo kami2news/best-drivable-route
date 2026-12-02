@@ -50,3 +50,11 @@ test('状態: 次の案内・残り距離・読み上げは 1 回ずつ', async 
   assert.ok(!model.steps.some((s) => s.kind === 'turn' && /方向$/.test(s.text) && s.distanceM < 1)); // 0 m 間隔の「方向」はない
   for (const h of model.hazards.slice(0, 3)) assert.ok(hazardText({ ...h, inM: 120 }).includes('120 m 先'));
 });
+
+test('踏切・一時停止の注意: 経路の上に当てはめ、150 m 手前で 1 回だけ読む', async () => {
+  const { hazardVoice } = await import('../app/guidance.js');
+  const st = { ahead: [{ kind: 'crossing', at0: 1000, inM: 120 }, { kind: 'stop', at0: 1300, inM: 420 }] };
+  const spoken = new Set();
+  assert.equal(hazardVoice(st, spoken), 'この先、踏切です');
+  assert.equal(hazardVoice(st, spoken), null); // 2 回目は読まない（一時停止はまだ遠い）
+});

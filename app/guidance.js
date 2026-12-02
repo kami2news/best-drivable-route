@@ -116,6 +116,12 @@ export function buildDriveModel(graph, route, steps, coordsOf, vehicle) {
     if (la.link.timeRules?.length) hazards.push({ kind: 'timed', at0: la.at0, at1: la.at1, text: la.link.timeRules.map((r) => r.label).join('、') });
   }
   for (const n of nodesAlong) if (n.stop && !n.signal) hazards.push({ kind: 'stop', at0: n.at, at1: n.at });
+  // 踏切（OpenStreetMap）: 区間に付いた位置を経路に当てはめる
+  const tmp = { line, cumLine, mLon };
+  for (const la of linksAlong) for (const c of la.link.levelCrossings || []) {
+    const s = snapToRoute(tmp, c, la.at0);
+    if (s.offM < 15) hazards.push({ kind: 'crossing', at0: s.along, at1: s.along, lonlat: c });
+  }
   // 狭い道の注意は、とても狭い（L4 以上）か、すれ違いにくい道（L3）が 100 m 以上続くときだけ（多すぎると聞き流される）
   for (let k = hazards.length - 1; k >= 0; k--) { const h = hazards[k]; if (h.kind === 'narrow' && h.level < 4 && h.at1 - h.at0 < 100) hazards.splice(k, 1); }
   hazards.sort((a, b) => a.at0 - b.at0);
@@ -179,6 +185,7 @@ export function hazardText(h) {
   const where = h.inM < 20 ? 'ここから' : `${Math.round(h.inM / 10) * 10} m 先`;
   if (h.kind === 'narrow') return `${where} 狭い道 ${Math.round(h.at1 - h.at0)} m${Number.isFinite(h.minW) ? `（幅 ${h.minW.toFixed(1)} m）` : ''}`;
   if (h.kind === 'stop') return `${where} 一時停止`;
+  if (h.kind === 'crossing') return `${where} 踏切`;
   return `${where} 時間帯規制（${h.text}）`;
 }
 
@@ -207,3 +214,17 @@ export function voiceFor(st, spoken, speedKmh = 40) {
   return say.replace(/、、/g, '、');
 }
 const roundM = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)}キロ` : `${Math.max(50, Math.round(m / 50) * 50)}メートル`);
+
+/** この先の注意の読み上げ（踏切・一時停止・とても狭い道・時間帯規制）。150 m 以内に入ったら 1 回だけ */
+export function hazardVoice(st, spoken) {
+  for (const h of st.ahead) {
+    const k = `h:${h.kind}:${Math.round(h.at0)}`;
+    if (spoken.has(k) || h.inM > 150 || h.inM < 5) continue;
+    spoken.add(k);
+    if (h.kind === 'crossing') return 'この先、踏切です';
+    if (h.kind === 'stop') return 'この先、一時停止です';
+    if (h.kind === 'narrow') return h.level >= 4 ? 'この先、とても狭い道です。対向車に注意してください' : 'この先、狭い道が続きます';
+    if (h.kind === 'timed') return 'この先、時間帯で規制のある道です';
+  }
+  return null;
+}

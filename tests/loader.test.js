@@ -82,3 +82,19 @@ test('区画: DB から書き出した道路網を地点のまわりだけ読み
   const res = planRoutes(new RoadGraph(r.area), [a.node.id, b.node.id], DEFAULT_VEHICLE);
   assert.ok(res.ok && res.candidates[0].distanceM > 1500 && res.candidates[0].distanceM < 4000);
 });
+
+test('地図の描き込み: 区画から信号・一時停止・交差点名・最高速度の点を作る', async () => {
+  const { featuresOf } = await import('../app/mapdetail.js');
+  const dir = new URL('../data/regions/yokohama-west/', import.meta.url);
+  const index = JSON.parse(fs.readFileSync(new URL('index.json', dir)));
+  const kinds = {};
+  for (const k of index.chunks.slice(20, 30)) {
+    const c = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL(`c/${k}.json.gz`, dir))));
+    for (const f of featuresOf(c, index.origin)) {
+      kinds[f.properties.kind] = (kinds[f.properties.kind] || 0) + 1;
+      const [lon, lat] = f.geometry.coordinates;
+      assert.ok(lon > 139.4 && lon < 139.7 && lat > 35.4 && lat < 35.6);
+    }
+  }
+  for (const k of ['signal', 'stop', 'isec', 'speed']) assert.ok(kinds[k] > 0, `${k} がない: ${JSON.stringify(kinds)}`);
+});

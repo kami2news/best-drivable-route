@@ -380,6 +380,38 @@ async function gunzipJson(res) {
   return JSON.parse(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text());
 }
 
+/** 区画の一覧（index.json）を読む */
+export async function regionIndex({ base, fetchFn = fetch.bind(globalThis) } = {}) {
+  const dir = new URL(`data/regions/${REGION.id}/`, base ?? location.href).href;
+  if (!chunkIndexCache.has(dir)) {
+    const res = await fetchFn(dir + 'index.json');
+    if (!res.ok) throw Object.assign(new Error(`区画の一覧を読めませんでした（${res.status}）`), { noChunks: true });
+    chunkIndexCache.set(dir, await res.json());
+  }
+  return { dir, index: chunkIndexCache.get(dir) };
+}
+
+/** 範囲（[西, 南, 東, 北]）にかかる区画の名前 */
+export function chunkKeysFor(index, bbox) {
+  const [x0, y1] = tileKey(index.z, bbox[0], bbox[1]), [x1, y0] = tileKey(index.z, bbox[2], bbox[3]);
+  const have = new Set(index.chunks), keys = [];
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (have.has(`${x}-${y}`)) keys.push(`${x}-${y}`);
+  return keys;
+}
+
+const chunkCache = new Map();
+/** 区画を 1 つ読む（同じ区画は 1 回だけ） */
+export function fetchChunk(dir, key, fetchFn = fetch.bind(globalThis)) {
+  const url = `${dir}c/${key}.json.gz`;
+  if (!chunkCache.has(url)) {
+    chunkCache.set(url, fetchFn(url).then((res) => {
+      if (!res.ok) throw new Error(`道路データの区画 ${key} を読めませんでした（${res.status}）`);
+      return gunzipJson(res);
+    }).catch((e) => { chunkCache.delete(url); throw e; }));
+  }
+  return chunkCache.get(url);
+}
+
 /**
  * 前もって作った道路網（data/regions/<id>/）から、地点を囲む区画だけを読んでつなぐ。
  * 区画の境目のリンクは両方の区画に入っているので、ID で重複を除く。
@@ -403,9 +435,7 @@ export async function loadRegionChunks(points, opt = {}) {
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (have.has(`${x}-${y}`)) keys.push(`${x}-${y}`);
   const nodes = new Map(), links = new Map(), pois = new Map();
   await pool(keys, 6, async (k) => {
-    const res = await fetchFn(`${dir}c/${k}.json.gz`);
-    if (!res.ok) throw new Error(`道路データの区画 ${k} を読めませんでした（${res.status}）`);
-    const c = await gunzipJson(res);
+    const c = await fetchChunk(dir, k, fetchFn);
     for (const nd of c.nodes) nodes.set(nd.id, nd);
     for (const l of c.links) links.set(l.id, l);
     for (const p of c.pois || []) pois.set(p.id, p);

@@ -6,6 +6,7 @@ import { VEHICLE_SPECS, specName, specToVehicle } from '../data/vehicles.js';
 import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, nearestNode, toLonLat, searchPlaces } from './loader.js';
 import { icon } from './icons.js';
 import { createNavMap } from './navmap.js';
+import { attachMapDetail } from './mapdetail.js';
 import { buildDriveModel, snapToRoute, driveState, shortText, subText, voiceFor, hazardText } from './guidance.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -35,6 +36,7 @@ const nm = await createNavMap('map', {
 });
 nm.onAltClick = (id) => select(id);
 globalThis.navMap = nm.map; // 確認用（開発者ツールから地図を動かす）
+attachMapDetail(nm, { base: BASE });
 const drawPins = () => nm.setPins(state.from && [state.from.lon, state.from.lat], state.to && [state.to.lon, state.to.lat]);
 
 function onMapClick([lon, lat]) {

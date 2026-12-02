@@ -1,0 +1,55 @@
+// 地図に描き込む独自の情報（DEC-021）。経路を探す前でも、拡大すると見ている範囲の区画を読んで出す。
+//  - 信号機（OpenStreetMap で確かめられたもの）と、推定した信号（薄く、「推定」の印）
+//  - 一時停止（JARTIC。信号のない交差点だけ）
+//  - 交差点名（青い案内標識の形）
+//  - 最高速度（JARTIC。区間の中ほどに標識の形で）
+import { regionIndex, chunkKeysFor, fetchChunk, toLonLat } from './loader.js';
+
+export const DETAIL_MINZOOM = 14.5;
+
+export function attachMapDetail(nm, { base }) {
+  const map = nm.map;
+  let idx = null, timer = null;
+  const seen = new Map(); // 区画 → 地物
+  async function update() {
+    if (map.getZoom() < DETAIL_MINZOOM) return;
+    idx ??= await regionIndex({ base }).catch(() => null);
+    if (!idx) return;
+    const b = map.getBounds();
+    const keys = chunkKeysFor(idx.index, [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]).slice(0, 12);
+    const fresh = keys.filter((k) => !seen.has(k));
+    if (!fresh.length) return;
+    await Promise.all(fresh.map(async (k) => {
+      try { seen.set(k, featuresOf(await fetchChunk(idx.dir, k), idx.index.origin)); } catch { /* 次に動かしたときにまた試す */ }
+    }));
+    const all = new Map();
+    for (const fs of seen.values()) for (const f of fs) all.set(f.properties.key, f);
+    nm.setDetail([...all.values()]);
+  }
+  const schedule = () => { clearTimeout(timer); timer = setTimeout(update, 250); };
+  map.on('moveend', schedule);
+  schedule();
+}
+
+const pt = (lon, lat, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: [lon, lat] } });
+
+/** 区画の中身から、地図に出す点を作る */
+export function featuresOf(chunk, origin) {
+  const out = [];
+  const nodes = new Map(chunk.nodes.map((n) => [n.id, n]));
+  for (const n of chunk.nodes) {
+    if (n.signal) out.push(pt(n.lon, n.lat, { key: `s:${n.id}`, kind: 'signal' }));
+    else if ((n.signalEstimate?.p ?? 0) >= 0.6) out.push(pt(n.lon, n.lat, { key: `s:${n.id}`, kind: 'signal-est' }));
+    else if ((n.regulationHints?.stop ?? 0) > 0) out.push(pt(n.lon, n.lat, { key: `t:${n.id}`, kind: 'stop' }));
+    if (n.name) out.push(pt(n.lon, n.lat, { key: `n:${n.id}`, kind: 'isec', name: n.name }));
+  }
+  for (const l of chunk.links) {
+    if (!l.speedLimitKmh || l.lengthM < 120) continue;
+    const a = nodes.get(l.from), b = nodes.get(l.to);
+    if (!a || !b) continue;
+    const pts = [[a.lon, a.lat], ...(l.shape || []).map((xy) => toLonLat(origin, xy)), [b.lon, b.lat]];
+    const [lon, lat] = pts[Math.floor(pts.length / 2)];
+    out.push(pt(lon, lat, { key: `v:${l.id}`, kind: 'speed', speed: l.speedLimitKmh }));
+  }
+  return out;
+}

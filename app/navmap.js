@@ -15,7 +15,7 @@ const COLORS = {
 export async function createNavMap(container, { center, zoom, region, onClick, onUserMove }) {
   const anno = await (await fetch(new URL('./vendor/gsi/anno-layers.json', import.meta.url))).json();
   let dark = isNight();
-  const data = { region: EMPTY, regs: EMPTY, narrow: EMPTY, alts: EMPTY, route: EMPTY, pins: EMPTY };
+  const data = { region: EMPTY, detail: EMPTY, regs: EMPTY, narrow: EMPTY, alts: EMPTY, route: EMPTY, pins: EMPTY };
   const map = new ml.Map({
     container, style: navStyle({ dark, anno }), center, zoom, minZoom: 9, maxZoom: 19.5, maxPitch: 60,
     attributionControl: false, dragRotate: true, pitchWithRotate: true, hash: false,
@@ -29,6 +29,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
 
   function addOverlays() {
     const C = dark ? COLORS.night : COLORS.day;
+    addDetailImages(map);
     for (const [id, d] of Object.entries(data)) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: d });
     const add = (l) => { if (!map.getLayer(l.id)) map.addLayer(l); };
     add({ id: 'region', type: 'line', source: 'region', paint: { 'line-color': C.region, 'line-width': 1.5, 'line-dasharray': [3, 3], 'line-opacity': 0.7 } });
@@ -40,6 +41,19 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     add({ id: 'oneway', type: 'symbol', source: 'regs', minzoom: 15.5, filter: ['==', ['get', 'kind'], 'oneway'],
       layout: { 'symbol-placement': 'line', 'symbol-spacing': 80, 'text-field': '→', 'text-font': ['NotoSansJP-Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 15.5, 12, 19, 22], 'text-keep-upright': false, 'text-allow-overlap': true },
       paint: { 'text-color': C.oneway, 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.5 } });
+    // ---- 独自の描き込み（DEC-021）: 信号・一時停止・最高速度・交差点名
+    add({ id: 'd-speed', type: 'symbol', source: 'detail', minzoom: 15.5, filter: ['==', ['get', 'kind'], 'speed'],
+      layout: { 'icon-image': 'nav-speed', 'icon-size': 0.9, 'text-field': ['to-string', ['get', 'speed']], 'text-font': ['NotoSansJP-Regular'], 'text-size': 11, 'icon-padding': 20, 'text-allow-overlap': false },
+      paint: { 'text-color': '#1a1a1a' } });
+    add({ id: 'd-stop', type: 'symbol', source: 'detail', minzoom: 16, filter: ['==', ['get', 'kind'], 'stop'],
+      layout: { 'icon-image': 'nav-stop', 'icon-size': ['interpolate', ['linear'], ['zoom'], 16, 0.7, 18, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+    add({ id: 'd-signal', type: 'symbol', source: 'detail', minzoom: 15, filter: ['in', ['get', 'kind'], ['literal', ['signal', 'signal-est']]],
+      layout: { 'icon-image': 'nav-signal', 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.6, 18, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      paint: { 'icon-opacity': ['match', ['get', 'kind'], 'signal-est', 0.45, 1] } });
+    add({ id: 'd-isec', type: 'symbol', source: 'detail', minzoom: 15, filter: ['==', ['get', 'kind'], 'isec'],
+      layout: { 'icon-image': 'nav-isec', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 6, 3, 6], 'text-field': ['get', 'name'], 'text-font': ['NotoSansJP-Regular'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 15, 10, 18, 13], 'text-anchor': 'bottom', 'text-offset': [0, -1.1], 'text-padding': 6 },
+      paint: { 'text-color': '#ffffff' } });
     add({ id: 'alts-case', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.altCase, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 6, 17, 14] } });
     add({ id: 'alts', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.alt, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 17, 9] } });
     add({ id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.routeCase, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 8, 17, 18] } });
@@ -63,6 +77,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     get dark() { return dark; },
     setDark(v) { if (v === dark) return; dark = v; map.setStyle(navStyle({ dark, anno }), { diff: false }); },
     setPins(from, to) { set('pins', { type: 'FeatureCollection', features: [from && point(from, { kind: 'from' }), to && point(to, { kind: 'to' })].filter(Boolean) }); },
+    setDetail(feats) { set('detail', { type: 'FeatureCollection', features: feats }); },
     setRegulations(feats) { set('regs', { type: 'FeatureCollection', features: feats.map((f) => line(f.coords, { kind: f.kind, tip: f.tip })) }); },
     setNarrow(feats) { set('narrow', { type: 'FeatureCollection', features: feats.map((f) => line(f.coords, { lv: f.lv })) }); },
     setRoutes(alts, sel) {
@@ -89,4 +104,39 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     onAltClick: null,
   };
   return api;
+}
+
+// ---------------------------------------------------------------- 独自の記号（画面に描いて地図に登録する）
+function canvas(w, h, draw) {
+  const r = 2, c = document.createElement('canvas');
+  c.width = w * r; c.height = h * r;
+  const g = c.getContext('2d');
+  g.scale(r, r);
+  draw(g);
+  return g.getImageData(0, 0, w * r, h * r);
+}
+function addDetailImages(map) {
+  if (map.hasImage('nav-signal')) return;
+  // 信号機（日本の横型）: 青・黄・赤
+  map.addImage('nav-signal', canvas(30, 14, (g) => {
+    g.fillStyle = '#2b2b2b'; g.strokeStyle = '#ffffff'; g.lineWidth = 1.5;
+    g.beginPath(); g.roundRect(1, 1, 28, 12, 4); g.fill(); g.stroke();
+    [['#1fbf6a', 7], ['#ffc21a', 15], ['#ff3b30', 23]].forEach(([c, x]) => { g.fillStyle = c; g.beginPath(); g.arc(x, 7, 3.2, 0, Math.PI * 2); g.fill(); });
+  }), { pixelRatio: 2 });
+  // 一時停止（逆三角の「止まれ」）
+  map.addImage('nav-stop', canvas(26, 23, (g) => {
+    g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(1, 1); g.lineTo(25, 1); g.lineTo(13, 22); g.closePath(); g.fill();
+    g.fillStyle = '#d4202c'; g.beginPath(); g.moveTo(3.5, 2.5); g.lineTo(22.5, 2.5); g.lineTo(13, 19.5); g.closePath(); g.fill();
+    g.fillStyle = '#ffffff'; g.font = '600 6.5px sans-serif'; g.textAlign = 'center'; g.fillText('止まれ', 13, 9.5);
+  }), { pixelRatio: 2 });
+  // 最高速度（赤い輪。数字は文字で重ねる）
+  map.addImage('nav-speed', canvas(24, 24, (g) => {
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(12, 12, 11, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#d4202c'; g.lineWidth = 3; g.beginPath(); g.arc(12, 12, 9.5, 0, Math.PI * 2); g.stroke();
+  }), { pixelRatio: 2 });
+  // 交差点名（青い案内標識。文字の長さに合わせて伸ばす）
+  map.addImage('nav-isec', canvas(24, 24, (g) => {
+    g.fillStyle = '#1554b8'; g.strokeStyle = '#ffffff'; g.lineWidth = 1.5;
+    g.beginPath(); g.roundRect(1, 1, 22, 22, 4); g.fill(); g.stroke();
+  }), { pixelRatio: 2, stretchX: [[6, 18]], stretchY: [[6, 18]], content: [5, 5, 19, 19] });
 }

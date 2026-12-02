@@ -1,93 +1,86 @@
-/* 実地図版の画面配置（KM1 のトークンだけを使う） */
+/* 実地図版の配置（KM1）。値はトークンと KM1 の段だけ（AGENTS.md 3 章）。部品の見た目は KM1 の bundle に任せる */
+html, body { margin: 0; height: 100%; background: var(--surface); color: var(--ink); }
 .live { display: grid; grid-template-rows: auto 1fr; height: 100dvh; }
-.live__body { position: relative; display: grid; grid-template-rows: minmax(240px, 48dvh) minmax(0, 1fr); min-height: 0; }
-@media (min-width: 1024px) { .live__body { grid-template-columns: 1fr 440px; grid-template-rows: 1fr; } }
-.live__map { min-height: 0; background: var(--surface-muted); }
-.live__panel { overflow: auto; padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-lg); background: var(--surface); border-top: 1px solid var(--stroke-subtle); }
+.live__head { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-sm) var(--space-lg); border-bottom: 1px solid var(--stroke-subtle); background: var(--surface); }
+.live__title { margin: 0; font: 600 16px/24px var(--font-sans); }
+.live__area { font: 400 14px/20px var(--font-sans); color: var(--ink-secondary); }
+.live__body { position: relative; display: grid; grid-template-rows: minmax(240px, 46dvh) minmax(0, 1fr); min-height: 0; }
+@media (min-width: 1024px) { .live__body { grid-template-columns: 1fr 480px; grid-template-rows: 1fr; } }
+.live__map { min-height: 0; background: var(--canvas); }
+.live__panel { overflow: auto; padding: var(--space-xl) var(--space-lg); background: var(--surface); border-top: 1px solid var(--stroke-subtle); }
 @media (min-width: 1024px) { .live__panel { border-top: 0; border-left: 1px solid var(--stroke-subtle); } }
+.live__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.live__banner {
-  position: absolute; z-index: 800; left: var(--space-sm); right: var(--space-sm); top: var(--space-sm);
-  display: flex; align-items: center; gap: var(--space-md);
-  padding: var(--space-md) var(--space-lg); border-radius: var(--radius-lg);
-  background: #1f6f43; color: #fff; box-shadow: var(--shadow-16);
-}
-.live__banner[hidden], .live__drivebar[hidden] { display: none; }
-.drive__arrow { flex: none; color: #fff; }
-.drive__main { min-width: 0; flex: 1; }
-.drive__dist { font: 700 34px/40px var(--font-sans); letter-spacing: -0.5px; }
-.drive__text { font: 700 22px/28px var(--font-sans); overflow-wrap: anywhere; }
-.drive__sub { font: 400 14px/20px var(--font-sans); opacity: .92; }
-.drive__then { flex: none; text-align: center; font: 600 12px/16px var(--font-sans); padding-left: var(--space-md); border-left: 1px solid rgba(255,255,255,.35); }
-.live__drivebar {
-  position: absolute; z-index: 800; left: var(--space-sm); right: var(--space-sm); bottom: calc(var(--space-sm) + env(safe-area-inset-bottom));
-  display: flex; flex-direction: column; gap: var(--space-xs);
-}
-.drive__bar { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: nowrap; padding: var(--space-sm) var(--space-md); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-16); }
-.drive__bar .grow { flex: 1; }
-.drive__eta-time { font: 700 22px/28px var(--font-sans); }
-.drive__eta-time .small { font-weight: 400; margin-left: 4px; color: var(--ink-secondary); }
-.drive__hazard { align-self: flex-start; display: flex; gap: var(--space-xs); align-items: center; padding: var(--space-xs) var(--space-md); border-radius: var(--radius-circular); background: #fff4ce; color: #4d3a00; font: 600 14px/20px var(--font-sans); box-shadow: var(--shadow-4); }
-.drive__hazard--narrow { background: #fde7f3; color: #6b0f45; }
-.drive__hazard .f2-icon { color: currentColor; }
-.speed-sign { width: 44px; height: 44px; border-radius: 50%; border: 5px solid #c50f1f; background: #fff; color: #1a1a1a; display: grid; place-items: center; font: 700 17px/1 var(--font-sans); flex: none; }
+/* ---- 計画中 */
+.live .km1-page { max-width: none; }
+.pt__now { margin: 0; font: 400 14px/20px var(--font-sans); }
+.pt__now b { font-weight: 600; }
+.pt__row { display: flex; gap: var(--space-sm); flex-wrap: wrap; }
+.pt__row .km1-input { flex: 1 1 180px; min-width: 0; }
+.row { display: flex; gap: var(--space-sm); align-items: center; flex-wrap: wrap; }
+.row--end { justify-content: flex-end; }
+.note { margin: 0; font: 400 12px/18px var(--font-sans); color: var(--ink-secondary); }
+.legend { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); margin: 0; padding: 0; list-style: none; font: 400 12px/18px var(--font-sans); color: var(--ink-secondary); }
+.legend i { display: inline-block; width: 20px; height: 0; margin-right: var(--space-xs); vertical-align: middle; border-top: 4px solid var(--legend, var(--ink)); }
+.legend i.dash { border-top-style: dashed; }
+.reasons { margin: 0; padding-left: var(--space-xl); font: 400 14px/24px var(--font-sans); }
 
-/* 曲がる交差点の拡大図（小窓） */
-.live__inset { position: absolute; z-index: 790; right: var(--space-sm); top: 150px; width: 180px; height: 180px; border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-16); border: 3px solid var(--surface); }
-.live__inset[hidden] { display: none; }
-@media (min-width: 1024px) { .live__inset { top: var(--space-sm); width: 260px; height: 260px; } }
-.map-opts summary { cursor: pointer; font: 600 14px/20px var(--font-sans); }
-.map-opts .opts { border: 0; padding: 0; margin: var(--space-sm) 0; display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); }
-.map-opts .opts legend { width: 100%; margin-bottom: var(--space-xs); color: var(--ink-secondary); }
+/* 主役の帯の中（計画中）: 到着時刻・所要時間・距離 */
+.lead { display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-xl); align-items: end; }
+.lead p { margin: 0; }
+.lead__arrive { font: 600 40px/52px var(--font-sans-en); font-variant-numeric: tabular-nums; }
+.lead__arrive small { font: 400 14px/20px var(--font-sans); margin-left: var(--space-xs); }
+.lead__what { font: 600 16px/24px var(--font-sans); }
+.lead__sub { font: 400 14px/20px var(--font-sans); }
 
-/* 走行中は地図を画面いっぱいにし、パネルは「一覧」を開いたときだけ出す */
-.live--driving .topbar { display: none; }
+/* ---- 走行中: 地図を画面いっぱいにして、主役の帯と下の帯を浮かせる */
 .live--driving { grid-template-rows: 1fr; }
+.live--driving .live__head { display: none; }
 .live--driving .live__body { grid-template-columns: 1fr; grid-template-rows: 1fr; }
 .live--driving .live__panel { display: none; }
-.live--driving.live--list .live__panel { display: flex; position: absolute; z-index: 900; right: 0; top: 0; bottom: 0; width: min(420px, 100%); box-shadow: var(--shadow-28); }
-@media (min-width: 1024px) { .live__banner { right: auto; width: 560px; } .live__drivebar { right: auto; width: 640px; } }
+.live--driving.live--list .live__panel { display: block; position: absolute; z-index: 900; inset: 0 0 0 auto; width: min(480px, 100%); box-shadow: var(--shadow-28); } /* km1-allow: SHADOW 地図の上に浮く面 */
 
-.pt { display: grid; grid-template-columns: auto 1fr; gap: var(--space-xs) var(--space-sm); align-items: center; }
-.pt__dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--stroke-strong); }
-.pt__dot--from { background: var(--success-ink); }
-.pt__dot--to { background: var(--danger); }
-.pt__name { font: 600 14px/20px var(--font-sans); overflow-wrap: anywhere; }
-.pt__row { grid-column: 2; display: flex; gap: var(--space-xs); flex-wrap: wrap; }
-.pt__row .f2-input { flex: 1 1 160px; min-width: 0; }
+.live__banner { position: absolute; z-index: 800; top: var(--space-sm); left: var(--space-sm); right: var(--space-sm); box-shadow: var(--shadow-16); } /* km1-allow: SHADOW 地図の上に浮く面 */
+.live__banner[hidden], .live__drivebar[hidden], .live__inset[hidden] { display: none; }
+@media (min-width: 1024px) { .live__banner { right: auto; width: 560px; } }
+.turn { display: grid; grid-template-columns: auto 1fr auto; column-gap: var(--space-lg); align-items: center; }
+.turn p { margin: 0; }
+.turn__arrow { color: var(--on-brand); }
+.turn__dist { font: 600 40px/52px var(--font-sans-en); font-variant-numeric: tabular-nums; }
+.turn__what { font: 600 20px/28px var(--font-sans); overflow-wrap: anywhere; }
+.turn__sub { font: 400 14px/20px var(--font-sans); }
+.turn__then { align-self: stretch; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: var(--space-xs); padding-left: var(--space-lg); border-left: 1px solid var(--on-brand-subtle); font: 400 12px/18px var(--font-sans); }
 
-.hits { list-style: none; margin: var(--space-xs) 0 0; padding: 0; border: 1px solid var(--stroke-subtle); border-radius: var(--radius-md); max-height: 220px; overflow: auto; grid-column: 2; }
-.hits li + li { border-top: 1px solid var(--stroke-subtle); }
-.hits button { all: unset; box-sizing: border-box; display: flex; gap: var(--space-sm); width: 100%; padding: var(--space-sm) var(--space-md); cursor: pointer; }
-.hits button:hover { background: var(--surface-hover); }
-.hits button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.hits .out { color: var(--ink-tertiary); }
-.hit__t { display: flex; flex-direction: column; min-width: 0; }
-.hits-wrap { grid-column: 2; }
-.hits-wrap .hits { grid-column: auto; }
-
-.row { display: flex; gap: var(--space-sm); align-items: center; flex-wrap: wrap; }
-.row .grow { flex: 1; }
-.steps-live { list-style: none; margin: 0; padding: 0; }
-.steps-live li { display: flex; justify-content: space-between; gap: var(--space-md); padding: var(--space-sm) 0; border-bottom: 1px solid var(--stroke-subtle); }
-.steps-live li[aria-current="step"] { font-weight: 600; color: var(--brand-ink); }
-.steps-live li[data-done="true"] { color: var(--ink-tertiary); }
-.steps-live .d { white-space: nowrap; color: var(--ink-secondary); }
-
-.maplibregl-map { font: 400 12px/16px var(--font-sans); }
-.maplibregl-popup-content { padding: var(--space-md); border-radius: var(--radius-lg); box-shadow: var(--shadow-8); background: var(--surface); color: var(--ink); }
-.me-arrow { width: 30px; height: 30px; background: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Ccircle cx='15' cy='15' r='13' fill='%23ffffff'/%3E%3Cpath d='M15 4 L23 23 L15 18.5 L7 23 Z' fill='%235b5fc7'/%3E%3C/svg%3E"); filter: drop-shadow(0 1px 3px rgba(0,0,0,.4)); }
-.map-pop { display: flex; flex-direction: column; gap: var(--space-xs); }
-
-/* スマホ: 走行中の帯は 1 行に。押す所は 44 px 以上 */
-.drive__bar .f2-btn { min-height: 44px; min-width: 44px; padding-inline: var(--space-sm); }
-.drive__eta { min-width: 0; }
-.drive__eta .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 600px) {
-  .topbar .f2-link { display: none; }
-  .drive__dist { font-size: 30px; line-height: 36px; }
-  .drive__eta-time { font-size: 20px; }
-  .drive__eta-time .small { display: none; }
+.live__drivebar { position: absolute; z-index: 800; left: var(--space-sm); right: var(--space-sm); bottom: calc(var(--space-sm) + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: var(--space-xs); }
+@media (min-width: 1024px) { .live__drivebar { right: auto; width: 640px; } }
+.live__drivebar .km1-alert { box-shadow: var(--shadow-8); } /* km1-allow: SHADOW 地図の上に浮く面 */
+.bar { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); border: 1px solid var(--stroke); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-16); } /* km1-allow: SHADOW 地図の上に浮く面 */
+.bar__eta { flex: 1; min-width: 0; }
+.bar__eta p { margin: 0; }
+.bar__time { font: 600 20px/28px var(--font-sans-en); font-variant-numeric: tabular-nums; }
+.bar__time small { font: 400 12px/18px var(--font-sans); color: var(--ink-secondary); margin-left: var(--space-xs); }
+.bar__rest { font: 400 12px/18px var(--font-sans); color: var(--ink-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 最高速度は道路標識の形をそのまま描く（赤い輪の円） */
+.speed-sign { flex: none; display: grid; place-items: center; width: 40px; height: 40px; box-sizing: border-box; border: 4px solid var(--red-600); border-radius: var(--radius-circular); background: var(--gray-100); color: var(--gray-14); font: 600 16px/24px var(--font-sans-en); } /* km1-allow: RADIUS 道路標識の円 */
+@media (max-width: 639px) {
+  .turn__dist { font: 600 28px/36px var(--font-sans-en); }
+  .turn__what { font: 600 16px/24px var(--font-sans); }
+  .bar .km1-btn__label { display: none; }
 }
-/* 地図の出典は畳んでおく（i で開く） */
+
+.live__inset { position: absolute; z-index: 790; right: var(--space-sm); top: 140px; width: 180px; height: 180px; border: 1px solid var(--stroke-strong); border-radius: var(--radius-md); overflow: hidden; box-shadow: var(--shadow-16); } /* km1-allow: SHADOW 地図の上に浮く面 */
+@media (min-width: 1024px) { .live__inset { top: var(--space-sm); width: 260px; height: 260px; } }
+
+.steps { list-style: none; margin: 0; padding: 0; }
+.steps li { display: flex; justify-content: space-between; gap: var(--space-md); padding: var(--space-sm) 0; border-bottom: 1px solid var(--stroke-subtle); font: 400 14px/20px var(--font-sans); }
+.steps li[aria-current="step"] { font-weight: 600; box-shadow: inset 3px 0 0 var(--brand); padding-left: var(--space-sm); background: var(--brand-tint); }
+.steps li[data-done="true"] { color: var(--ink-secondary); }
+.steps .d { white-space: nowrap; color: var(--ink-secondary); font-family: var(--font-sans-en); font-variant-numeric: tabular-nums; }
+
+/* ---- 地図の部品 */
+.maplibregl-map { font: 400 12px/18px var(--font-sans); }
+.maplibregl-popup-content { padding: var(--space-md); border-radius: var(--radius-lg); box-shadow: var(--shadow-16); background: var(--surface); color: var(--ink); }
+.map-pop { display: flex; flex-direction: column; gap: var(--space-xs); }
+/* 現在地の矢印（地図の上の記号） */
+.me-arrow { width: 32px; height: 32px; background: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23ffffff'/%3E%3Cpath d='M16 5 L24 25 L16 20 L8 25 Z' fill='%2310218b'/%3E%3C/svg%3E"); }
 .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-inner { display: none; }

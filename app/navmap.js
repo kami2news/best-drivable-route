@@ -14,8 +14,8 @@ const REAL_NIGHT = { highway: '#36a35b', highwayCase: '#14472a', national: '#e06
   wide: '#6f7f9c', wideCase: '#26324a', normal: '#56657f', normalCase: '#202b40', narrow: '#46536b', narrowCase: '#1c2638' };
 
 const COLORS = {
-  day: { route: '#5b5fc7', routeCase: '#ffffff', alt: '#8a8886', altCase: '#ffffff', closed: '#c50f1f', timed: '#bc4b09', oneway: '#5b5fc7', narrow: '#e3008c', region: '#5b5fc7', from: '#107c10', to: '#c50f1f' },
-  night: { route: '#8f93ff', routeCase: '#0f1115', alt: '#8a8886', altCase: '#0f1115', closed: '#ff6b6b', timed: '#f0a060', oneway: '#9ea2ff', narrow: '#ff5cc8', region: '#9ea2ff', from: '#54b054', to: '#ff6b6b' },
+  day: { route: '#10218b', routeCase: '#ffffff', alt: '#8a8886', altCase: '#ffffff', closed: '#c50f1f', timed: '#bc4b09', oneway: '#10218b', narrow: '#e3008c', region: '#10218b', from: '#107c10', to: '#c50f1f' },
+  night: { route: '#7b8cff', routeCase: '#0f1115', alt: '#8a8886', altCase: '#0f1115', closed: '#ff6b6b', timed: '#f0a060', oneway: '#7b8cff', narrow: '#ff5cc8', region: '#7b8cff', from: '#54b054', to: '#ff6b6b' },
 };
 
 export async function createNavMap(container, { center, zoom, region, onClick, onUserMove }) {
@@ -233,11 +233,11 @@ function createInset(el, styleOf) {
       for (const l of m.getStyle().layers) if (l.id.startsWith('label') || l.id.startsWith('poi') || l.id === 'road-name' || l.id === 'station' || l.id === 'road-shield') m.setLayoutProperty(l.id, 'visibility', 'none');
       m.addSource('r', { type: 'geojson', data: EMPTY });
       m.addLayer({ id: 'r-case', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 16 } });
-      m.addLayer({ id: 'r', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? '#8f93ff' : '#5b5fc7', 'line-width': 10 } });
+      m.addLayer({ id: 'r', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? '#7b8cff' : '#10218b', 'line-width': 10 } });
       // 行き先の矢じり（三角形の面で描く）
       m.addSource('h', { type: 'geojson', data: EMPTY });
       m.addLayer({ id: 'h-case', type: 'line', source: 'h', paint: { 'line-color': '#ffffff', 'line-width': 3 } });
-      m.addLayer({ id: 'h', type: 'fill', source: 'h', paint: { 'fill-color': dark ? '#8f93ff' : '#5b5fc7' } });
+      m.addLayer({ id: 'h', type: 'fill', source: 'h', paint: { 'fill-color': dark ? '#7b8cff' : '#10218b' } });
       r();
     }));
     return ready;

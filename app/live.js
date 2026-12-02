@@ -4,7 +4,6 @@
 import { RoadGraph, DEFAULT_OPTIONS, planRoutes, resolveWidth, describeVehicle, PARAMS_STATUS } from '../engine/index.js';
 import { VEHICLE_SPECS, specName, specToVehicle } from '../data/vehicles.js';
 import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, nearestNode, toLonLat, searchPlaces } from './loader.js';
-import { icon } from './icons.js';
 import { createNavMap } from './navmap.js';
 import { attachMapDetail } from './mapdetail.js';
 import { loadSearchIndex, searchIndex } from './search.js';
@@ -50,7 +49,7 @@ function onMapClick([lon, lat]) {
   const div = document.createElement('div');
   div.className = 'map-pop';
   div.innerHTML = inRegion(p)
-    ? `<button type="button" class="f2-btn f2-btn--sm f2-btn--primary" data-k="to">ここを目的地に</button><button type="button" class="f2-btn f2-btn--sm f2-btn--secondary" data-k="from">ここを出発地に</button>`
+    ? `<button type="button" class="km1-btn km1-btn--primary" data-k="to">ここを目的地にする</button><button type="button" class="km1-btn" data-k="from">ここを出発地にする</button>`
     : '<span>対象の地域（点線の枠）の外です。</span>';
   div.addEventListener('click', (e2) => {
     const k = e2.target.closest('button')?.dataset.k;
@@ -343,12 +342,22 @@ function endNav() {
 
 const ARROW = { straight: 'arrow-up', 'slight-left': 'arrow-left', left: 'arrow-left', 'sharp-left': 'arrow-left', 'slight-right': 'arrow-right', right: 'arrow-right', 'sharp-right': 'arrow-right' };
 
+/** KM1 のアイコン（B 案）。HTML の先頭に埋め込んだ記号を使う */
+const ki = (name, size = 20) => `<svg class="km1-icon km1-icon--b" width="${size}" height="${size}" viewBox="0 0 20 20" focusable="false" aria-hidden="true"><use href="#km1-i-${name}"/></svg>`;
+const num = (v) => `<span class="km1-num">${v}</span>`;
+const alertHtml = (kind, title, text = '') => {
+  const k = { danger: ['status-error', 'エラー：'], warning: ['status-warning', '注意：'], info: ['status-info', '情報：'], success: ['status-success', '成功：'] }[kind];
+  return `<div class="km1-alert km1-alert--${kind}" ${kind === 'danger' ? 'role="alert"' : ''}>${ki(k[0])}<div class="km1-alert__body"><p class="km1-alert__title"><span class="km1-alert__kind">${k[1]}</span>${esc(title)}</p>${text ? `<div class="km1-alert__text">${esc(text)}</div>` : ''}</div></div>`;
+};
+
 function hitsHtml(k) {
   const hits = state.hits[k];
   if (!hits) return '';
-  if (!hits.length) return '<p class="small muted">見つかりませんでした。地図をタップして選ぶこともできます。</p>';
-  return `<ul class="hits">${hits.map((h, i) => `<li><button type="button" data-hit="${k}:${i}" ${h.in ? '' : 'class="out"'}>${icon('location')}<span class="hit__t"><span>${esc(h.name)}</span>
-    <span class="small muted">${esc([h.sub, h.distM != null ? fmtDist(h.distM) : '', h.in ? '' : '対象の地域の外'].filter(Boolean).join('・'))}</span></span></button></li>`).join('')}</ul>`;
+  if (!hits.length) return '<p class="note">見つかりませんでした。地図をタップして選ぶこともできます。</p>';
+  return `<ul role="list" class="km1-list km1-list--dividers" aria-label="候補の場所">${hits.map((h, i) => `<li class="km1-li"><button type="button" class="km1-li__primary" data-hit="${k}:${i}">
+    <span class="km1-li__lead">${ki('location')}</span><span class="km1-li__text"><span class="km1-li__title">${esc(h.name)}</span>
+    <span class="km1-li__desc">${esc([h.sub, h.in ? '' : '対象の地域の外'].filter(Boolean).join('　'))}</span></span>
+    ${h.distM != null ? `<span class="km1-li__meta">${num(fmtDist(h.distM).replace(' ', '&nbsp;'))}</span>` : ''}</button></li>`).join('')}</ul>`;
 }
 const renderHits = (k) => { const el = document.getElementById(`hits-${k}`); if (el) el.innerHTML = hitsHtml(k); };
 /** 探す: 地域の索引（施設・駅・バス停）を先に、国土地理院の住所・地名検索を後に。近い順 */
@@ -360,101 +369,104 @@ async function localHits(q) {
 
 function pointBlock(k) {
   const p = state[k], label = k === 'from' ? '出発地' : '目的地';
-  const hits = state.hits[k];
   return `
-    <div class="pt">
-      <span class="pt__dot pt__dot--${k}" aria-hidden="true"></span>
-      <span class="pt__name">${label}：${p ? esc(p.label) : '<span class="muted">未設定</span>'}</span>
+    <div class="km1-field">
+      <label class="km1-label" for="q-${k}">${label}</label>
+      <p class="pt__now">${p ? `<b>${esc(p.label)}</b>` : '<span class="note">まだ決まっていません</span>'}</p>
+      <span id="hint-${k}" class="km1-hint">店名・駅・住所で探します。例：セブン 鶴ヶ峰</span>
       <form class="pt__row" data-search="${k}" role="search">
-        <input class="f2-input" type="search" name="q" placeholder="店名・駅・住所（例: セブン 鶴ヶ峰）" aria-label="${label}を検索" value="${esc(state.query[k])}" autocomplete="off">
-        <button type="submit" class="f2-btn f2-btn--secondary">${icon('search')}検索</button>
-        ${k === 'from' ? `<button type="button" class="f2-btn f2-btn--subtle" data-action="here">${icon('location')}現在地</button>` : ''}
+        <input id="q-${k}" class="km1-input" type="search" name="q" aria-describedby="hint-${k}" value="${esc(state.query[k])}" autocomplete="off">
+        <button type="submit" class="km1-btn">${ki('search')}検索</button>
+        ${k === 'from' ? `<button type="button" class="km1-btn km1-btn--subtle" data-action="here">${ki('location')}現在地</button>` : ''}
       </form>
-      <div class="hits-wrap" id="hits-${k}">${hitsHtml(k)}</div>
+      <div id="hits-${k}">${hitsHtml(k)}</div>
     </div>`;
 }
 
-function candCard(c, maxLoad) {
-  const arrive = new Date(Date.now() + c.timeS * 1000);
+/** 候補の一覧の 1 行（選ぶと地図の線が変わる） */
+function candRow(c) {
   const conf = { 高: 'success', 中: 'warning', 低: 'danger' }[c.confidence];
-  const pct = Math.max(4, Math.round((c.load / Math.max(maxLoad, 1)) * 100));
+  const sel = state.selected === c.id;
   const same = c.sameAs ? state.result.candidates.find((x) => x.id === c.sameAs) : null;
-  return `
-    <label class="cand">
-      <input type="radio" name="cand" value="${c.id}" ${state.selected === c.id ? 'checked' : ''} data-action="select">
-      <span class="cand__head">
-        <span class="cand__name">${esc(c.label)}</span>
-        <span class="f2-badge f2-badge--${conf}" title="幅員などの実測データの割合">データの確度 ${c.confidence}</span>
-        <span class="cand__sel">${icon('check')}選択中</span>
-      </span>
-      ${same ? `<span class="small muted" style="display:block;margin-top:var(--space-xs)">「${esc(same.label)}」と同じ経路です。</span>` : ''}
-      <span class="cand__nums">
-        <span><span class="num__label">所要時間</span><span class="num__value">${c.timeMin}</span><span class="num__unit">分</span><span class="num__label">${clock(arrive)} 着</span></span>
-        <span><span class="num__label">距離</span><span class="num__value">${km(c.distanceM)}</span><span class="num__unit">km</span></span>
-        <span><span class="num__label">運転負荷</span><span class="num__value">${c.load.toFixed(1)}</span><span class="num__unit">点</span>
-          <span class="meter" aria-hidden="true"><span class="meter__track"><span class="meter__bar" style="width:${pct}%;display:block"></span></span></span></span>
-      </span>
-      <span class="cand__sub">
-        <span><span class="num__label">走りやすさ</span><span class="stars" aria-label="5 段階中 ${c.stars}">${'★'.repeat(c.stars)}<span class="stars__off">${'★'.repeat(5 - c.stars)}</span></span></span>
-        <span><span class="num__label">狭い道（レベル 3 以上）</span><span class="cand__narrow">${fmtDist(c.narrowM)}</span></span>
-      </span>
-      <ul class="reasons" aria-label="推奨の根拠">${c.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
-      ${c.caveats.length ? `<ul class="caveats" aria-label="データについての注意">${c.caveats.map((t) => `<li>${icon('status-info')}<span>${esc(t)}</span></li>`).join('')}</ul>` : ''}
-    </label>`;
+  return `<li class="km1-li ${sel ? 'km1-li--selected' : ''}"><button type="button" class="km1-li__primary" data-action="select" data-id="${c.id}" aria-pressed="${sel}">
+    <span class="km1-li__time">${c.timeMin}&nbsp;分</span>
+    <span class="km1-li__text"><span class="km1-li__title">${esc(c.label)}${same ? `（「${esc(same.label)}」と同じ）` : ''}</span>
+      <span class="km1-li__desc"><span class="km1-num">${km(c.distanceM)}</span>&nbsp;km　狭い道&nbsp;<span class="km1-num">${fmtDist(c.narrowM)}</span>　走りやすさ&nbsp;<span class="km1-num">${c.stars}</span>/5</span></span>
+    <span class="km1-li__meta"><span class="km1-badge km1-badge--${conf}">確度&nbsp;${c.confidence}</span></span></button></li>`;
 }
 
 function progressHtml() {
-  const l = state.loading;
-  return `<div class="f2-progress" id="prog"><div class="f2-progress__head"><span class="f2-progress__label">${esc(l.msg)}</span><span class="f2-progress__value">${Math.round(l.ratio * 100)}%</span></div>
-    <div class="f2-progress__track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(l.ratio * 100)}"><div class="f2-progress__bar" style="width:${l.ratio * 100}%"></div></div></div>`;
+  const l = state.loading, pct = Math.round(l.ratio * 100);
+  return `<div class="km1-progress" id="prog"><div class="km1-progress__head"><span class="km1-progress__label">${esc(l.msg)}</span><span class="km1-progress__value">${pct}%（数秒）</span></div>
+    <div class="km1-progress__track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${esc(l.msg)}"><div class="km1-progress__bar" style="width:${pct}%"></div></div></div>`;
 }
 function renderProgress() { const el = document.getElementById('prog'); if (el && state.loading) el.outerHTML = progressHtml(); }
 
+let optsOpen = false;
 function screenPlan() {
   const r = state.result;
   const ready = state.from && state.to;
-  const vOpts = VEHICLE_SPECS.map((s) => `<option value="${s.id}" ${s.id === state.vehicleId ? 'selected' : ''}>${esc(specName(s))}（全幅 ${s.widthMm.toLocaleString('ja-JP')} mm）</option>`).join('');
-  let out = `
-    <section class="section" aria-labelledby="h-pts"><h2 id="h-pts" class="screen-title">どこへ行きますか</h2>
-      ${pointBlock('from')}${pointBlock('to')}
-      <p class="small muted">地図をタップしても選べます。対象は点線の枠の中（${esc(REGION.name)}）です。</p>
-      <p class="small muted">地図の線：<span style="color:#c50f1f">━ 通行止め</span>　<span style="color:#bc4b09">┅ 時間帯規制</span>　<span style="color:#5b5fc7">→ 一方通行</span>　<span style="color:#e3008c">━ この車には狭い道</span>（規制と狭い道は拡大すると出ます）</p>
-      <div class="row"><button type="button" class="f2-btn f2-btn--subtle f2-btn--sm" data-action="theme">${nm.dark ? '昼の地図にする' : '夜の地図にする'}</button></div>
-    </section>
-    <section class="section" aria-labelledby="h-veh"><h3 id="h-veh">車両</h3>
-      <div class="f2-field"><label class="f2-label" for="veh">車種</label>
-        <select class="f2-select" id="veh" data-action="vehicle">${vOpts}</select></div>
-      <label class="f2-check small" style="margin-top:var(--space-sm);display:flex;gap:var(--space-xs);align-items:center">
-        <input type="checkbox" data-action="usetime" ${state.useTime ? 'checked' : ''}> いまの時刻の時間帯規制（通学路の通行止めなど）を考える</label>
-    </section>
-    <details class="section map-opts"><summary>地図の設定</summary>
-      <fieldset class="opts"><legend class="small">施設のアイコン（止まっているときだけ出します）</legend>
-        ${[['fuel', 'ガソリンスタンド'], ['grocery', 'コンビニ・スーパー'], ['parking', '駐車場（名前のあるもの）']].map(([k, t]) => `<label class="f2-check small"><input type="checkbox" data-opt="poi" value="${k}" ${mapOpts.poiKinds.includes(k) ? 'checked' : ''}> ${t}</label>`).join('')}
-      </fieldset>
-      <fieldset class="opts"><legend class="small">案内中の地図の向き</legend>
-        <label class="f2-check small"><input type="radio" name="north" data-opt="north" value="0" ${mapOpts.north ? '' : 'checked'}> 進行方向が上</label>
-        <label class="f2-check small"><input type="radio" name="north" data-opt="north" value="1" ${mapOpts.north ? 'checked' : ''}> 北が上</label>
-      </fieldset>
-      <label class="f2-check small"><input type="checkbox" data-opt="b3d" ${mapOpts.b3d ? 'checked' : ''}> 拡大したとき建物を立体にする（案内中はいつも平面）</label>
-    </details>
-    <div class="row">
-      <button type="button" class="f2-btn f2-btn--primary f2-btn--lg" data-action="find" ${ready && !state.loading ? '' : 'aria-disabled="true"'}>${icon('search')}経路を探す</button>
-      ${ready ? '' : '<span class="f2-hint">出発地と目的地を決めてください。</span>'}
-    </div>`;
-  if (state.loading) out += progressHtml();
-  if (state.error) out += `<div class="f2-alert f2-alert--danger" role="alert">${icon('status-error')}<div class="f2-alert__body"><p class="f2-alert__title">${esc(state.error)}</p></div></div>`;
-  if (r && !r.ok) out += `<div class="f2-alert f2-alert--danger" role="alert">${icon('status-error')}<div class="f2-alert__body"><p class="f2-alert__title">${esc(r.message)}</p></div></div>`;
-  if (r?.ok) {
-    const maxLoad = Math.max(...r.candidates.map((c) => c.load));
-    const far = Math.max(state.snap.from, state.snap.to) > 120;
-    out += `${far ? `<div class="f2-alert f2-alert--warning">${icon('status-warning')}<div class="f2-alert__body"><p class="f2-alert__title">地点から道路まで ${Math.round(Math.max(state.snap.from, state.snap.to))} m 離れています。</p><div class="f2-alert__text">いちばん近い道路から計算しました。</div></div></div>` : ''}
-      <fieldset class="cands"><legend>候補の比較</legend>${r.candidates.map((c) => candCard(c, maxLoad)).join('')}</fieldset>
-      ${r.blocked?.length ? `<details class="blocked-list"><summary>条件で除外した区間（${r.blocked.length}）</summary><ul>${r.blocked.slice(0, 40).map((b) => `<li>${esc(b.text)}</li>`).join('')}</ul></details>` : ''}
-      <div class="row"><span class="grow"></span><button type="button" class="f2-btn f2-btn--secondary" data-action="sim">試走（GPS なし）</button><button type="button" class="f2-btn f2-btn--primary f2-btn--lg" data-action="start">${icon('play')}案内開始</button></div>`;
+  const sel = r?.ok ? r.candidates.find((c) => c.id === state.selected) : null;
+  const vOpts = VEHICLE_SPECS.map((s) => `<option value="${s.id}" ${s.id === state.vehicleId ? 'selected' : ''}>${esc(specName(s))}（全幅 ${s.widthMm.toLocaleString('ja-JP')}&nbsp;mm）</option>`).join('');
+  const now = new Date();
+  let out = `<div class="km1-page">
+    <header class="km1-page__head">
+      <div><h1 class="km1-page__title">経路</h1><p class="km1-page__sub">${esc(REGION.name)}　${num(clock(now))}&nbsp;現在</p></div>
+      <div class="km1-page__actions"><button type="button" class="km1-btn km1-btn--subtle" data-action="theme">${ki(nm.dark ? 'weather-sunny' : 'eye')}${nm.dark ? '昼の地図' : '夜の地図'}</button></div>
+    </header>`;
+  if (sel) {
+    const arrive = new Date(Date.now() + sel.timeS * 1000);
+    out += `<section class="km1-card km1-card--accent" aria-labelledby="lead-title"><h2 id="lead-title" class="km1-card__title">${esc(sel.label)}の経路</h2>
+      <div class="lead"><p class="lead__arrive">${clock(arrive)}<small>着</small></p>
+        <div><p class="lead__what">${sel.timeMin}&nbsp;分・${km(sel.distanceM)}&nbsp;km</p><p class="lead__sub">${esc(state.from.label)} → ${esc(state.to.label)}</p></div></div></section>`;
   }
-  out += `<p class="small muted">判定に使った車両: ${esc(describeVehicle(vehicle()))}。運転負荷の係数は${PARAMS_STATUS}です。
-    規制は JARTIC のデータで、すべてではありません。実際の運転では現地の標識に従ってください。</p>
-    <p class="small muted">${esc(LIVE_ATTRIBUTION)}</p>`;
+  if (state.loading) out += progressHtml();
+  if (state.error) out += alertHtml('danger', state.error, '通信の状態を確かめて、もう一度「経路を探す」を押してください。');
+  if (r && !r.ok) out += alertHtml('danger', r.message);
+  if (r?.ok) {
+    const far = Math.max(state.snap.from, state.snap.to) > 120;
+    if (far) out += alertHtml('warning', `地点から道路まで ${Math.round(Math.max(state.snap.from, state.snap.to))} m 離れています`, 'いちばん近い道路から計算しました。');
+    out += `<div class="row">
+        <button type="button" class="km1-btn km1-btn--primary" data-action="start">${ki('play')}案内を開始</button>
+        <button type="button" class="km1-btn" data-action="sim">GPS なしで試走</button></div>
+      <ul role="list" class="km1-list km1-list--dividers" aria-label="候補">
+        <li class="km1-lsec"><h2 id="sec-cand" class="km1-lsec__head"><span class="km1-lsec__title">候補</span><span class="km1-lsec__count">${r.candidates.length}&nbsp;件</span></h2>
+          <ul role="list" class="km1-lsec__list" aria-labelledby="sec-cand">${r.candidates.map(candRow).join('')}</ul></li>
+      </ul>
+      ${sel ? `<section aria-labelledby="sec-why"><h2 id="sec-why" class="km1-lsec__head"><span class="km1-lsec__title">この経路にした理由</span></h2>
+        <ul class="reasons">${sel.reasons.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+        ${sel.caveats.map((t) => alertHtml('info', t)).join('')}</section>` : ''}`;
+  }
+  out += `
+    <section aria-labelledby="sec-where"><h2 id="sec-where" class="km1-lsec__head"><span class="km1-lsec__title">行き先</span></h2>
+      ${pointBlock('from')}${pointBlock('to')}
+      <p class="note">地図をタップしても選べます。対象は点線の枠の中です。</p>
+    </section>
+    <section aria-labelledby="sec-veh"><h2 id="sec-veh" class="km1-lsec__head"><span class="km1-lsec__title">車両</span></h2>
+      <div class="km1-field"><label class="km1-label" for="veh">車種</label><select class="km1-select" id="veh" data-action="vehicle">${vOpts}</select></div>
+      <label class="km1-check"><input class="km1-check__box" type="checkbox" data-action="usetime" ${state.useTime ? 'checked' : ''}>いまの時刻の時間帯規制（通学路の通行止めなど）を考える</label>
+    </section>
+    ${r?.ok ? `<div class="row"><button type="button" class="km1-btn" data-action="find" ${ready && !state.loading ? '' : 'aria-disabled="true"'}>${ki('sync')}経路を探し直す</button></div>`
+      : `<div class="row"><button type="button" class="km1-btn km1-btn--primary" data-action="find" ${ready && !state.loading ? '' : 'aria-disabled="true"'}>${ki('search')}経路を探す</button>${ready ? '' : '<span class="km1-hint">出発地と目的地を決めてください。</span>'}</div>`}
+    <div class="km1-acc"><div class="km1-acc__item ${optsOpen ? 'km1-acc__item--open' : ''}">
+      <h2 class="km1-acc__heading"><button type="button" class="km1-acc__btn" data-action="opts" aria-expanded="${optsOpen}" aria-controls="opts-panel"><span class="km1-acc__chev">${ki('chevron-right')}</span><span class="km1-acc__title">地図の設定</span></button></h2>
+      <div id="opts-panel" class="km1-acc__panel" ${optsOpen ? '' : 'hidden'}>
+        <fieldset class="km1-fgroup"><legend class="km1-label">施設の記号（止まっているときだけ）</legend>
+          ${[['fuel', 'ガソリンスタンド'], ['grocery', 'コンビニ・スーパー'], ['parking', '駐車場（名前のあるもの）']].map(([k, t]) => `<label class="km1-check"><input class="km1-check__box" type="checkbox" data-opt="poi" value="${k}" ${mapOpts.poiKinds.includes(k) ? 'checked' : ''}>${t}</label>`).join('')}
+        </fieldset>
+        <fieldset class="km1-radiogroup"><legend class="km1-radiogroup__legend">案内中の地図の向き</legend>
+          <label class="km1-radio"><input class="km1-radio__dot" type="radio" name="north" data-opt="north" value="0" ${mapOpts.north ? '' : 'checked'}>進行方向が上</label>
+          <label class="km1-radio"><input class="km1-radio__dot" type="radio" name="north" data-opt="north" value="1" ${mapOpts.north ? 'checked' : ''}>北が上</label>
+        </fieldset>
+        <label class="km1-check"><input class="km1-check__box" type="checkbox" data-opt="b3d" ${mapOpts.b3d ? 'checked' : ''}>拡大したとき建物を立体にする（案内中はいつも平面）</label>
+        <ul class="legend" aria-label="地図の線">
+          <li><i style="--legend:var(--red-600)"></i>通行止め</li><li><i class="dash" style="--legend:var(--orange-700)"></i>時間帯規制</li><li><i style="--legend:var(--brand)"></i>経路</li><li><i style="--legend:var(--magenta-700, var(--danger))"></i>この車には狭い道（拡大時）</li>
+        </ul>
+      </div></div></div>
+    <p class="note">判定に使った車両：${esc(describeVehicle(vehicle()))}。運転負荷の係数は${PARAMS_STATUS}です。規制は JARTIC のデータで、すべてではありません。実際の運転では現地の標識に従ってください。</p>
+    <p class="note">${esc(LIVE_ATTRIBUTION)}</p>
+    <p class="note">designed by KM1</p>
+  </div>`;
   return out;
 }
 
@@ -468,48 +480,54 @@ const ARROW_SVG = (m, size = 64) => {
     <path d="M${(ex + hx * 6).toFixed(1)} ${(ey + hy * 6).toFixed(1)}L${(ex - hx * 6 + px * 9).toFixed(1)} ${(ey - hy * 6 + py * 9).toFixed(1)}L${(ex - hx * 6 - px * 9).toFixed(1)} ${(ey - hy * 6 - py * 9).toFixed(1)}Z" fill="currentColor"/></svg>`;
 };
 
-/** 走行中の画面（上の案内カード・下の帯）。位置が変わるたびに書き換える */
+/** 走行中の画面（上の主役の帯・下の帯）。位置が変わるたびに書き換える */
 function renderDrive() {
   const nav = state.nav;
   if (!nav) return;
   const st = nav.st, n = st.next;
   const banner = document.getElementById('banner'), bar = document.getElementById('drivebar');
   banner.hidden = false; bar.hidden = false;
+  banner.className = 'live__banner km1-card km1-card--accent';
   const off = nav.offSince != null;
   const sub = subText(n);
-  banner.innerHTML = nav.arrived ? `<div class="drive__arrow">${ARROW_SVG('arrive')}</div><div class="drive__main"><div class="drive__text">目的地に到着しました</div></div>`
-    : off ? `<div class="drive__main"><div class="drive__text">${nav.rerouting ? 'ルートを探し直しています…' : '経路から外れています'}</div><div class="drive__sub">${esc(nav.rerouteError ?? 'このまま進むと、現在地から探し直します')}</div></div>`
-    : `<div class="drive__arrow">${ARROW_SVG(n.kind === 'arrive' ? 'arrive' : n.maneuver)}</div>
-      <div class="drive__main"><div class="drive__dist">${nav.pos ? fmtDist(st.toNext) : '現在地を待っています'}</div>
-        <div class="drive__text">${esc(shortText(n))}</div>${sub ? `<div class="drive__sub">${esc(sub)}</div>` : ''}</div>
-      ${st.after ? `<div class="drive__then">その先<br>${ARROW_SVG(st.after.maneuver, 28)}</div>` : ''}`;
+  banner.innerHTML = nav.arrived ? `<div class="turn"><span class="turn__arrow">${ARROW_SVG('arrive', 52)}</span><div><p class="turn__what">目的地に到着しました</p></div></div>`
+    : off ? `<div class="turn"><span class="turn__arrow">${ki('sync', 28)}</span><div><p class="turn__what">${nav.rerouting ? 'ルートを探し直しています' : '経路から外れています'}</p><p class="turn__sub">${esc(nav.rerouteError ?? 'このまま進むと、現在地から探し直します。')}</p></div></div>`
+    : `<div class="turn"><span class="turn__arrow">${ARROW_SVG(n.kind === 'arrive' ? 'arrive' : n.maneuver, 52)}</span>
+      <div><p class="turn__dist">${nav.pos ? fmtDist(st.toNext).replace(' ', '&nbsp;') : '現在地を待っています'}</p>
+        <p class="turn__what">${esc(shortText(n))}</p>${sub ? `<p class="turn__sub">${esc(sub)}</p>` : ''}</div>
+      ${st.after ? `<div class="turn__then">その先${ARROW_SVG(st.after.maneuver, 28)}</div>` : '<span></span>'}</div>`;
   const arriveAt = new Date(Date.now() + st.remainS * 1000);
   const late = new Date(Date.now() + st.remainS * 1.15 * 1000); // 余裕を見た到着（信号・混み具合のぶれ）
   const hz = st.ahead[0];
   bar.innerHTML = `
-    ${hz ? `<div class="drive__hazard drive__hazard--${hz.kind}">${icon('status-warning')}<span>${esc(hazardText(hz))}</span></div>` : ''}
-    <div class="drive__bar">
-      ${st.speedLimit ? `<div class="speed-sign" title="最高速度（JARTIC）"><span>${st.speedLimit}</span></div>` : ''}
-      <div class="drive__eta"><div class="drive__eta-time">${clock(arriveAt)}<span class="small">〜${clock(late)} 着</span></div>
-        <div class="small">残り ${km(st.remainM)} km・${Math.max(1, Math.round(st.remainS / 60))} 分${nav.sim ? '・試走中' : ''}</div></div>
-      <span class="grow"></span>
-      <button type="button" class="f2-btn f2-btn--subtle f2-btn--icon" data-action="voice" aria-pressed="${speech.on}" title="音声案内">${speech.on ? '🔊' : '🔇'}</button>
-      ${follow ? `<button type="button" class="f2-btn f2-btn--subtle" data-action="overview">全体</button>` : `<button type="button" class="f2-btn f2-btn--secondary" data-action="follow">${icon('location')}戻る</button>`}
-      <button type="button" class="f2-btn f2-btn--subtle" data-action="list" aria-pressed="${nav.showList}">一覧</button>
-      <button type="button" class="f2-btn f2-btn--secondary" data-action="end">終了</button>
+    ${hz ? alertHtml('warning', hazardText(hz)) : ''}
+    <div class="bar">
+      ${st.speedLimit ? `<span class="speed-sign" role="img" aria-label="最高速度 ${st.speedLimit} km/h">${st.speedLimit}</span>` : ''}
+      <div class="bar__eta"><p class="bar__time">${clock(arriveAt)}<small>〜${clock(late)} 着</small></p>
+        <p class="bar__rest">残り ${km(st.remainM)}&nbsp;km・${Math.max(1, Math.round(st.remainS / 60))}&nbsp;分${nav.sim ? '・試走中' : ''}</p></div>
+      <button type="button" class="km1-btn km1-btn--subtle" data-action="voice" aria-pressed="${speech.on}">${ki('volume')}<span class="km1-btn__label">${speech.on ? '音声あり' : '音声なし'}</span></button>
+      ${follow ? `<button type="button" class="km1-btn km1-btn--subtle" data-action="overview">${ki('map')}<span class="km1-btn__label">全体</span></button>` : `<button type="button" class="km1-btn km1-btn--subtle" data-action="follow">${ki('location')}<span class="km1-btn__label">現在地</span></button>`}
+      <button type="button" class="km1-btn km1-btn--subtle" data-action="list" aria-pressed="${nav.showList}">${ki('list')}<span class="km1-btn__label">一覧</span></button>
+      <button type="button" class="km1-btn" data-action="end">案内を終了</button>
     </div>`;
   if (nav.showList) document.getElementById('panel').innerHTML = stepList();
 }
 
 function stepList() {
   const nav = state.nav;
-  return `<div class="row"><h2 class="screen-title">案内の一覧（${esc(nav.route.label)}）</h2><span class="grow"></span><button type="button" class="f2-btn f2-btn--subtle" data-action="theme">${nm.dark ? '昼の地図' : '夜の地図'}</button><button type="button" class="f2-btn f2-btn--subtle" data-action="list">閉じる</button></div>
-    <ol class="steps-live">${nav.model.steps.filter((x) => !x.merged).map((x) => `<li ${x === nav.st.next ? 'aria-current="step"' : ''} data-done="${x.at <= nav.along}"><span>${esc(shortText(x))}${subText(x) ? `<br><span class="small muted">${esc(subText(x))}</span>` : ''}</span><span class="d">${fmtDist(Math.max(0, x.at - nav.along))}</span></li>`).join('')}</ol>
-    ${nav.model.hazards.length ? `<h3>この経路の注意</h3><ul class="steps-live">${nav.model.hazards.map((h) => `<li><span>${esc(hazardText({ ...h, inM: Math.max(0, h.at0 - nav.along) }))}</span></li>`).join('')}</ul>` : ''}`;
+  return `<div class="km1-page">
+    <header class="km1-page__head"><div><h1 class="km1-page__title">案内の一覧</h1><p class="km1-page__sub">${esc(nav.route.label)}　残り ${km(nav.st.remainM)}&nbsp;km</p></div>
+      <div class="km1-page__actions"><button type="button" class="km1-btn km1-btn--subtle" data-action="theme">${ki(nm.dark ? 'weather-sunny' : 'eye')}${nm.dark ? '昼の地図' : '夜の地図'}</button>
+      <button type="button" class="km1-btn" data-action="list">${ki('dismiss')}閉じる</button></div></header>
+    <ol class="steps">${nav.model.steps.filter((x) => !x.merged).map((x) => `<li ${x === nav.st.next ? 'aria-current="step"' : ''} data-done="${x.at <= nav.along}"><span>${esc(shortText(x))}${subText(x) ? `<br><span class="note">${esc(subText(x))}</span>` : ''}</span><span class="d">${fmtDist(Math.max(0, x.at - nav.along))}</span></li>`).join('')}</ol>
+    ${nav.model.hazards.length ? `<section aria-labelledby="sec-hz"><h2 id="sec-hz" class="km1-lsec__head"><span class="km1-lsec__title">この経路の注意</span><span class="km1-lsec__count">${nav.model.hazards.length}&nbsp;件</span></h2>
+      <ul class="steps">${nav.model.hazards.map((h) => `<li><span>${esc(hazardText({ ...h, inM: Math.max(0, h.at0 - nav.along) }))}</span></li>`).join('')}</ul></section>` : ''}
+  </div>`;
 }
 
 function render() {
   const panel = document.getElementById('panel');
+  document.documentElement.dataset.theme = nm.dark ? 'dark' : 'light';
   if (!state.nav) { document.getElementById('banner').hidden = true; document.getElementById('drivebar').hidden = true; panel.innerHTML = screenPlan(); return; }
   document.querySelector('.live').classList.toggle('live--list', state.nav.showList);
   panel.innerHTML = state.nav.showList ? stepList() : '';
@@ -555,7 +573,7 @@ panel.addEventListener('change', (ev) => {
   const a = ev.target.dataset.action;
   if (a === 'vehicle') { state.vehicleId = ev.target.value; store.set('navi-live.vehicle', state.vehicleId); state.result = null; nm.setRoutes([], null); drawRegulations(); render(); }
   if (a === 'usetime') { state.useTime = ev.target.checked; state.result = null; nm.setRoutes([], null); render(); }
-  if (a === 'select') select(ev.target.value);
+
 });
 document.addEventListener('click', (ev) => {
   const hit = ev.target.closest('[data-hit]');
@@ -574,6 +592,8 @@ document.addEventListener('click', (ev) => {
   else if (a === 'start') startNav();
   else if (a === 'end') endNav();
   else if (a === 'sim') startNav(undefined, { sim: true });
+  else if (a === 'select') select(btn.dataset.id);
+  else if (a === 'opts') { optsOpen = !optsOpen; render(); }
   else if (a === 'voice') { speech.on = !speech.on; store.set('navi-live.voice', speech.on); if (!speech.on) speechSynthesis?.cancel?.(); renderDrive(); }
   else if (a === 'overview') { follow = false; nm.fit(state.nav.model.line, 60); renderDrive(); }
   else if (a === 'list') { state.nav.showList = !state.nav.showList; render(); nm.map.resize(); }

@@ -45,9 +45,9 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     const RC = (k) => (dark ? REAL_NIGHT : REAL_DAY)[k];
     const byCls = (key) => ['match', ['get', 'cls'], 'highway', RC('highway' + key), 'national', RC('national' + key), 'pref', RC('pref' + key), 'wide', RC('wide' + key), 'normal', RC('normal' + key), RC('narrow' + key)];
     add({ id: 'real-case', type: 'line', source: 'real', minzoom: 16, layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['/', ['get', 'w'], 1] },
-      paint: { 'line-color': byCls('Case'), 'line-width': wpx(3), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 16, 0, 16.4, 1] } }, 'bldg-3d');
+      paint: { 'line-color': byCls('Case'), 'line-width': wpx(3), 'line-opacity': 1 } }, 'bldg-3d');
     add({ id: 'real-fill', type: 'line', source: 'real', minzoom: 16, layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['/', ['get', 'w'], 1] },
-      paint: { 'line-color': byCls(''), 'line-width': wpx(0), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 16, 0, 16.4, 1] } }, 'bldg-3d');
+      paint: { 'line-color': byCls(''), 'line-width': wpx(0), 'line-opacity': 1 } }, 'bldg-3d');
     add({ id: 'region', type: 'line', source: 'region', paint: { 'line-color': C.region, 'line-width': 1.5, 'line-dasharray': [3, 3], 'line-opacity': 0.7 } });
     add({ id: 'narrow', type: 'line', source: 'narrow', minzoom: 15, layout: { 'line-cap': 'round' },
       paint: { 'line-color': C.narrow, 'line-opacity': 0.55, 'line-width': ['interpolate', ['linear'], ['zoom'], 15, ['case', ['>=', ['get', 'lv'], 5], 3, 2], 18, ['case', ['>=', ['get', 'lv'], 5], 8, 5]] } });
@@ -61,7 +61,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     add({ id: 'd-speed', type: 'symbol', source: 'detail', minzoom: 15.5, filter: ['==', ['get', 'kind'], 'speed'],
       layout: { 'icon-image': 'nav-speed', 'icon-size': 0.9, 'text-field': ['to-string', ['get', 'speed']], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'icon-padding': 20, 'text-allow-overlap': false },
       paint: { 'text-color': '#1a1a1a' } });
-    add({ id: 'd-stop', type: 'symbol', source: 'detail', minzoom: 16, filter: ['==', ['get', 'kind'], 'stop'],
+    add({ id: 'd-stop', type: 'symbol', source: 'detail', minzoom: 16.8, filter: ['==', ['get', 'kind'], 'stop'],
       layout: { 'icon-image': 'nav-stop', 'icon-size': ['interpolate', ['linear'], ['zoom'], 16, 0.7, 18, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
     add({ id: 'd-signal', type: 'symbol', source: 'detail', minzoom: 15, filter: ['in', ['get', 'kind'], ['literal', ['signal', 'signal-est']]],
       layout: { 'icon-image': 'nav-signal', 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.6, 18, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true },
@@ -123,7 +123,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
   const applyBaseRoads = () => {
     for (const l of map.getStyle()?.layers ?? []) {
       if (!/^n?road-(highway|national|pref|wide|normal|narrow)(-case)?$/.test(l.id)) continue;
-      map.setPaintProperty(l.id, 'line-opacity', hideBaseRoads ? ['interpolate', ['linear'], ['zoom'], 16, 1, 16.4, 0] : 1);
+      map.setPaintProperty(l.id, 'line-opacity', hideBaseRoads ? ['step', ['zoom'], 1, 16, 0] : 1);
     }
   };
   let me = null, popup = null;
@@ -136,7 +136,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     setDetail(feats) { set('detail', { type: 'FeatureCollection', features: feats }); },
     setRealRoads(feats) {
       set('real', { type: 'FeatureCollection', features: feats });
-      // 実際の幅の道路があるところでは、地理院の中心線の道路（幅が記号の太さ）を消し、二重の縁が出ないようにする
+      // 実際の幅の道路があるところでは、16 ちょうどで中心線の道路（幅が記号の太さ）と入れ替える。重ねて薄く切り替えると灰色ににじむので、切り替えは一度に
       hideBaseRoads = feats.length > 0;
       applyBaseRoads();
     },

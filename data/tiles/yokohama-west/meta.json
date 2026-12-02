@@ -1,0 +1,20 @@
+{
+ "bbox": [
+  139.455,
+  35.425,
+  139.625,
+  35.555
+ ],
+ "minzoom": 13,
+ "maxzoom": 16,
+ "layers": [
+  "roads",
+  "area"
+ ],
+ "sources": [
+  "国土地理院 道路中心線（ベクトルタイル）を加工",
+  "OpenStreetMap contributors (ODbL)"
+ ],
+ "osmDate": "2026-12-02",
+ "builtOn": "2026-12-02"
+}

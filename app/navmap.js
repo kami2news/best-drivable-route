@@ -122,7 +122,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
   let hideBaseRoads = false;
   const applyBaseRoads = () => {
     for (const l of map.getStyle()?.layers ?? []) {
-      if (!/^road-(highway|national|pref|wide|normal|narrow)(-case)?$/.test(l.id)) continue;
+      if (!/^n?road-(highway|national|pref|wide|normal|narrow)(-case)?$/.test(l.id)) continue;
       map.setPaintProperty(l.id, 'line-opacity', hideBaseRoads ? ['interpolate', ['linear'], ['zoom'], 16, 1, 16.4, 0] : 1);
     }
   };

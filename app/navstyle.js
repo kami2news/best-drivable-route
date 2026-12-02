@@ -10,6 +10,10 @@
 //  - 建物は拡大すると立体にする（地理院の建物の種類で高さを決める。正確な高さではない）
 
 export const GSI_VECTOR = 'https://cyberjapandata.gsi.go.jp/xyz/optimal_bvmap-v1/{z}/{x}/{y}.pbf';
+// 地域の中は自分で作ったタイル（tools/gen-region-tiles.mjs、DEC-027）。道路は細かい線のまま、面は OSM の元の形
+export const NAV_BBOX = [139.455, 35.425, 139.625, 35.555];
+export const NAV_TILES = new URL('../data/tiles/yokohama-west/', import.meta.url).href + '{z}/{x}/{y}.pbf';
+const NAV_POLY = { type: 'Polygon', coordinates: [[[NAV_BBOX[0], NAV_BBOX[1]], [NAV_BBOX[2], NAV_BBOX[1]], [NAV_BBOX[2], NAV_BBOX[3]], [NAV_BBOX[0], NAV_BBOX[3]], [NAV_BBOX[0], NAV_BBOX[1]]]] };
 export const OFM_TILEJSON = 'https://tiles.openfreemap.org/planet';
 export const OFM_SPRITE = 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm';
 export const OFM_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
@@ -24,7 +28,7 @@ const PALETTE = {
     highway: '#2f9a4e', highwayCase: '#1d6b34', national: '#e4572e', nationalCase: '#a8381a', pref: '#f6c945', prefCase: '#b98c12',
     wide: '#ffffff', wideCase: '#8f8a80', normal: '#ffffff', normalCase: '#a7a197', narrow: '#ffffff', narrowCase: '#c2bcb1',
     text: '#2b2a28', halo: '#ffffff', adm: '#b4aec6',
-    wood: '#cfe5bf', grass: '#d9ecc8', park: '#bfe1a8', school: '#f6e3c8', hospital: '#f7d9dc', retail: '#f4dccb', industrial: '#e3dfe8', cemetery: '#d6e2cc', pitch: '#c9e6b5',
+    wood: '#cfe5bf', grass: '#d9ecc8', park: '#bfe1a8', school: '#f6e3c8', hospital: '#f7d9dc', retail: '#f4dccb', industrial: '#e3dfe8', cemetery: '#d6e2cc', pitch: '#c9e6b5', farm: '#e6ecd0', parking: '#ebe7df',
     bldg3d: '#ebe5d8', bldg3dTall: '#e2dbcc', roadName: '#3a3936', poiText: '#4a4845', placeText: '#5e5a54', stationText: '#16397a',
   },
   // 夜: 紺の地に明るい道路
@@ -33,7 +37,7 @@ const PALETTE = {
     highway: '#36a35b', highwayCase: '#14472a', national: '#e0653f', nationalCase: '#6e2a14', pref: '#d6b03e', prefCase: '#5f4a0f',
     wide: '#6f7f9c', wideCase: '#26324a', normal: '#56657f', normalCase: '#202b40', narrow: '#46536b', narrowCase: '#1c2638',
     text: '#eef2f8', halo: '#0b1322', adm: '#55506a',
-    wood: '#15283a', grass: '#172a3b', park: '#16303a', school: '#232a3c', hospital: '#2c2534', retail: '#2a2836', industrial: '#1e2538', cemetery: '#1a2a35', pitch: '#17303a',
+    wood: '#15283a', grass: '#172a3b', park: '#16303a', school: '#232a3c', hospital: '#2c2534', retail: '#2a2836', industrial: '#1e2538', cemetery: '#1a2a35', pitch: '#17303a', farm: '#162836', parking: '#18243a',
     bldg3d: '#22324d', bldg3dTall: '#2a3b5a', roadName: '#dfe6f2', poiText: '#c9d2e0', placeText: '#aeb8c8', stationText: '#a8c8ff',
   },
 };
@@ -70,15 +74,21 @@ function withoutClutter(f) {
  */
 export function navStyle({ dark = false, anno }) {
   const P = dark ? PALETTE.night : PALETTE.day;
-  const road = (kind, casing) => ({
-    id: `road-${kind}${casing ? '-case' : ''}`, type: 'line', source: 'v', 'source-layer': 'RdCL',
-    minzoom: kind === 'narrow' ? 14.5 : kind === 'normal' ? 12.5 : kind === 'wide' ? 10.5 : 4,
-    filter: ['all', DRIVABLE, ['==', ROAD_KIND, kind]],
-    layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'vt_lvorder'] },
-    paint: casing
-      ? { 'line-color': P[`${kind}Case`], 'line-width': zw(WIDTH[kind] + 1.1) }
-      : { 'line-color': P[kind], 'line-width': zw(WIDTH[kind]) },
-  });
+  // src: 'g'＝地理院（地域の外、と地域の中の 13 未満）、'n'＝自前のタイル（地域の中の 13 以上）
+  const road = (kind, casing, src = 'g') => {
+    const g = src === 'g';
+    const minz = kind === 'narrow' ? 14.5 : kind === 'normal' ? 12.5 : kind === 'wide' ? 10.5 : 4;
+    return {
+      id: `${g ? 'road' : 'nroad'}-${kind}${casing ? '-case' : ''}`, type: 'line',
+      ...(g ? { source: 'v', 'source-layer': 'RdCL', filter: ['all', DRIVABLE, ['==', ROAD_KIND, kind], ['any', ['<', ['zoom'], 13], ['!', ['within', NAV_POLY]]]] }
+        : { source: 'n', 'source-layer': 'roads', filter: ['==', ['get', 'cls'], kind] }),
+      minzoom: g ? minz : Math.max(13, minz),
+      layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': g ? ['get', 'vt_lvorder'] : ['get', 'w'] },
+      paint: casing
+        ? { 'line-color': P[`${kind}Case`], 'line-width': zw(WIDTH[kind] + 1.1) }
+        : { 'line-color': P[kind], 'line-width': zw(WIDTH[kind]) },
+    };
+  };
   const annoLayers = anno.layers.map((l) => {
     const paint = { ...(l.paint || {}) };
     if (l.layout?.['text-field'] !== undefined || 'text-color' in paint) {
@@ -104,6 +114,7 @@ export function navStyle({ dark = false, anno }) {
     sources: {
       v: { type: 'vector', tiles: [GSI_VECTOR], minzoom: 4, maxzoom: 16, attribution: GSI_ATTRIBUTION },
       o: { type: 'vector', url: OFM_TILEJSON, attribution: OFM_ATTRIBUTION },
+      n: { type: 'vector', tiles: [NAV_TILES], minzoom: 13, maxzoom: 16, bounds: NAV_BBOX },
     },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': P.bg } },
@@ -114,6 +125,11 @@ export function navStyle({ dark = false, anno }) {
         filter: ['in', ['get', 'class'], ['literal', ['school', 'college', 'university', 'kindergarten', 'hospital', 'retail', 'commercial', 'industrial', 'cemetery', 'pitch', 'stadium', 'playground']]],
         paint: { 'fill-color': ['match', ['get', 'class'], ['school', 'college', 'university', 'kindergarten'], P.school, 'hospital', P.hospital, ['retail', 'commercial'], P.retail, 'industrial', P.industrial, 'cemetery', P.cemetery, P.pitch], } },
       { id: 'park', type: 'fill', source: 'o', 'source-layer': 'park', paint: { 'fill-color': P.park } },
+      // 地域の中の面（OSM の元の形。OpenFreeMap の面より細かい）
+      { id: 'n-area', type: 'fill', source: 'n', 'source-layer': 'area', minzoom: 13, filter: ['!=', ['get', 'cls'], 'water'],
+        paint: { 'fill-color': ['match', ['get', 'cls'], 'wood', P.wood, 'park', P.park, 'pitch', P.pitch, 'school', P.school, 'hospital', P.hospital, 'retail', P.retail,
+          'industrial', P.industrial, 'cemetery', P.cemetery, 'farm', P.farm, 'parking', P.parking, P.grass], 'fill-antialias': true } },
+      { id: 'n-water', type: 'fill', source: 'n', 'source-layer': 'area', minzoom: 13, filter: ['==', ['get', 'cls'], 'water'], paint: { 'fill-color': P.water } },
       { id: 'water', type: 'fill', source: 'v', 'source-layer': 'WA', paint: { 'fill-color': P.water } },
       { id: 'water-line', type: 'line', source: 'v', 'source-layer': 'WL', paint: { 'line-color': P.waterLine, 'line-width': 1 } },
       { id: 'river', type: 'line', source: 'v', 'source-layer': 'RvrCL', minzoom: 12, paint: { 'line-color': P.water, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 17, 4] } },
@@ -124,8 +140,8 @@ export function navStyle({ dark = false, anno }) {
         paint: { 'line-color': P.rail, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 14, 3.5, 17, 7] } },
       { id: 'rail', type: 'line', source: 'v', 'source-layer': 'RailCL', minzoom: 13, filter: ['!', ['in', ['get', 'vt_railstate'], ['literal', ['トンネル', '地下', '雪覆い']]]],
         paint: { 'line-color': P.railBg, 'line-width': ['interpolate', ['linear'], ['zoom'], 13, 1.2, 14, 2, 17, 4.6], 'line-dasharray': [5, 5] } },
-      ...ORDER.map((k) => road(k, true)),
-      ...ORDER.map((k) => road(k, false)),
+      ...ORDER.flatMap((k) => [road(k, true), road(k, true, 'n')]),
+      ...ORDER.flatMap((k) => [road(k, false), road(k, false, 'n')]),
       // ---- 建物の立体（地理院の建物の種類から高さを仮に決める: 堅ろう 12 m、高層 30 m、そのほか 6 m）
       { id: 'bldg-3d', type: 'fill-extrusion', source: 'v', 'source-layer': 'BldA', minzoom: 16,
         paint: {

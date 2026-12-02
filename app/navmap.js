@@ -213,10 +213,10 @@ function createInset(el, styleOf) {
       m.addSource('r', { type: 'geojson', data: EMPTY });
       m.addLayer({ id: 'r-case', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 16 } });
       m.addLayer({ id: 'r', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? '#8f93ff' : '#5b5fc7', 'line-width': 10 } });
-      // 行き先の矢じり
-      m.addImage('arrowhead', canvas(28, 28, (g) => { g.fillStyle = dark ? '#8f93ff' : '#5b5fc7'; g.strokeStyle = '#ffffff'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(14, 2); g.lineTo(26, 24); g.lineTo(14, 18); g.lineTo(2, 24); g.closePath(); g.stroke(); g.fill(); }), { pixelRatio: 2 });
+      // 行き先の矢じり（三角形の面で描く）
       m.addSource('h', { type: 'geojson', data: EMPTY });
-      m.addLayer({ id: 'h', type: 'symbol', source: 'h', layout: { 'icon-image': 'arrowhead', 'icon-size': 1.3, 'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true } });
+      m.addLayer({ id: 'h-case', type: 'line', source: 'h', paint: { 'line-color': '#ffffff', 'line-width': 3 } });
+      m.addLayer({ id: 'h', type: 'fill', source: 'h', paint: { 'fill-color': dark ? '#8f93ff' : '#5b5fc7' } });
       r();
     }));
     return ready;
@@ -227,9 +227,17 @@ function createInset(el, styleOf) {
       await ensure();
       m.resize();
       m.getSource('r').setData({ type: 'FeatureCollection', features: [line(coords)] });
-      m.getSource('h').setData({ type: 'FeatureCollection', features: end ? [point(end, { b: endBearing })] : [] });
+      m.getSource('h').setData({ type: 'FeatureCollection', features: end ? [arrowHead(end, endBearing)] : [] });
       m.jumpTo({ center, bearing, zoom: 17.6, pitch: 0, padding: { top: 0, bottom: 40, left: 0, right: 0 } });
     },
     hide() { el.hidden = true; },
   };
+}
+
+/** 矢じりの三角形（先端 = end、向き = bearing 度、大きさ m） */
+function arrowHead([lon, lat], bearing, size = 16) {
+  const mLon = 111320 * Math.cos((lat * Math.PI) / 180), r = (bearing * Math.PI) / 180;
+  const off = (fwd, side) => [lon + (Math.sin(r) * fwd + Math.cos(r) * side) / mLon, lat + (Math.cos(r) * fwd - Math.sin(r) * side) / 111320];
+  const ring = [off(0, 0), off(-size, size * 0.7), off(-size * 0.6, 0), off(-size, -size * 0.7), off(0, 0)];
+  return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } };
 }

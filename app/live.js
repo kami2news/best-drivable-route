@@ -189,6 +189,7 @@ function startNav(route = state.result?.candidates.find((x) => x.id === state.se
   state.nav = { route, model, along: 0, pos: null, offM: 0, offSince: null, spoken: new Set(), watch: null, sim: null, st: driveState(model, 0), rerouting: false, showList: false };
   follow = true;
   document.querySelector('.live').classList.add('live--driving');
+  nm.setNarrowVisible(false);
   nm.map.resize();
   if (!quiet) speech.say(`${route.label}で案内を開始します。${shortText(model.steps[1] ?? model.steps[0])}まで ${Math.round(model.steps[1]?.at ?? 0)} メートルです`);
   navigator.wakeLock?.request('screen').then((l) => { wakeLock = l; }).catch(() => {});
@@ -276,6 +277,7 @@ function endNav() {
   wakeLock?.release?.().catch(() => {}); wakeLock = null;
   state.nav = null;
   document.querySelector('.live').classList.remove('live--driving');
+  nm.setNarrowVisible(true);
   nm.setMe(null);
   nm.resetView();
   nm.map.resize();

@@ -47,7 +47,8 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     add({ id: 'pins', type: 'circle', source: 'pins',
       paint: { 'circle-radius': 9, 'circle-color': ['match', ['get', 'kind'], 'from', C.from, C.to], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } });
   }
-  map.on('style.load', addOverlays);
+  let narrowOn = true;
+  map.on('style.load', () => { addOverlays(); map.setLayoutProperty('narrow', 'visibility', narrowOn ? 'visible' : 'none'); });
   await new Promise((r) => map.once('load', r));
 
   map.on('click', (ev) => onClick?.([ev.lngLat.lng, ev.lngLat.lat], ev));
@@ -82,6 +83,8 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
       me.setLngLat(pos).setRotation(bearing ?? 0);
       if (follow) map.easeTo({ center: pos, bearing: bearing ?? map.getBearing(), pitch: 50, zoom, padding: { top: Math.round(map.getContainer().clientHeight * 0.25), bottom: 0, left: 0, right: 0 }, duration: 600 });
     },
+    /** 走行中は、経路の外の「狭い道」の色を消す（経路上の狭い道は注意として出す） */
+    setNarrowVisible(v) { narrowOn = v; if (map.getLayer('narrow')) map.setLayoutProperty('narrow', 'visibility', v ? 'visible' : 'none'); },
     resetView() { map.easeTo({ bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 500 }); },
     onAltClick: null,
   };

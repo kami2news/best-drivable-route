@@ -35,10 +35,13 @@ map.attributionControl.setPrefix(false);
 const [w, s, e, n] = REGION.bbox;
 L.rectangle([[s, w], [n, e]], { color: '#5b5fc7', weight: 1, dashArray: '4 6', fill: false, interactive: false }).addTo(map);
 const canvas = L.canvas({ padding: 0.3 });
-const layers = { reg: L.layerGroup().addTo(map), narrow: L.layerGroup().addTo(map), routes: L.layerGroup().addTo(map), pins: L.layerGroup().addTo(map), me: L.layerGroup().addTo(map) };
+const layers = { reg: L.layerGroup().addTo(map), narrow: L.layerGroup(), routes: L.layerGroup().addTo(map), pins: L.layerGroup().addTo(map), me: L.layerGroup().addTo(map) };
 const legend = L.control({ position: 'bottomleft' });
-legend.onAdd = () => { const d = L.DomUtil.create('div', 'map-legend small'); d.innerHTML = '<span><i style="border-color:#c50f1f"></i>通行止め</span>　<span><i style="border-color:#bc4b09;border-top-style:dashed"></i>時間帯規制</span>　<span><i style="border-color:#5b5fc7"></i>一方通行</span>　<span><i style="border-color:#e3008c"></i>この車には狭い道</span>'; return d; };
+legend.onAdd = () => { const d = L.DomUtil.create('div', 'map-legend small'); d.innerHTML = '<span><i style="border-color:#c50f1f"></i>通行止め</span>　<span><i style="border-color:#bc4b09;border-top-style:dashed"></i>時間帯規制</span>　<span><i style="border-color:#5b5fc7"></i>一方通行</span>　<span><i style="border-color:#e3008c"></i>この車には狭い道（拡大時）</span>'; return d; };
 legend.addTo(map);
+// 狭い道の色は、拡大したときだけ出す（広く見ると地図が埋まるため）
+const syncNarrow = () => { const on = map.getZoom() >= 16; if (on && !map.hasLayer(layers.narrow)) layers.narrow.addTo(map); if (!on && map.hasLayer(layers.narrow)) map.removeLayer(layers.narrow); };
+map.on('zoomend', syncNarrow);
 
 const pinIcon = (k) => L.divIcon({ className: '', html: `<div class="pin pin--${k}"></div>`, iconSize: [22, 22], iconAnchor: [11, 22] });
 function drawPins() {
@@ -84,11 +87,30 @@ async function ensureNetwork(points) {
   if (state.net && covers(state.net.bbox, need)) return state.net;
   state.loading = { msg: '準備中', ratio: 0.05 };
   render();
-  const net = await loadNetwork(points, { base: BASE, onProgress: (msg, ratio) => { state.loading = { msg, ratio }; renderProgress(); } });
+  const onProgress = (msg, ratio) => { state.loading = { msg, ratio }; renderProgress(); };
+  let net;
+  try { net = await loadInWorker(points, onProgress); } catch (e) {
+    if (!e.workerUnavailable) throw e;
+    net = await loadNetwork(points, { base: BASE, onProgress }); // モジュールのワーカーが使えない環境
+  }
+  console.info('道路網', net.stats);
   net.graph = new RoadGraph(net.area);
   state.net = net;
   drawRegulations();
   return net;
+}
+
+function loadInWorker(points, onProgress) {
+  return new Promise((resolve, reject) => {
+    let wk;
+    try { wk = new Worker(new URL('./loader-worker.js', import.meta.url), { type: 'module' }); } catch { reject(Object.assign(new Error('worker'), { workerUnavailable: true })); return; }
+    wk.onmessage = ({ data }) => {
+      if (data.type === 'progress') onProgress(data.msg, data.ratio);
+      else { wk.terminate(); data.type === 'done' ? resolve(data.net) : reject(new Error(data.message)); }
+    };
+    wk.onerror = (e) => { wk.terminate(); reject(Object.assign(new Error(e.message || 'worker'), { workerUnavailable: true })); };
+    wk.postMessage({ points, base: BASE });
+  });
 }
 
 const linkLatLngs = (net, link, dir = 'f') => {
@@ -109,7 +131,7 @@ function drawRegulations() {
     else if (l.oneway) { style = { color: '#5b5fc7', weight: 2, opacity: 0.7 }; tip = '一方通行（JARTIC）'; }
     if (style) L.polyline(linkLatLngs(net, l), { ...style, renderer: canvas, interactive: !!tip }).bindTooltip(tip, { sticky: true }).addTo(layers.reg);
     const lv = resolveWidth(l, v).level;
-    if (lv >= 4) L.polyline(linkLatLngs(net, l), { color: '#e3008c', weight: lv >= 5 ? 5 : 3, opacity: 0.55, renderer: canvas, interactive: false }).addTo(layers.narrow);
+    if (lv >= 4) L.polyline(linkLatLngs(net, l), { color: '#e3008c', weight: lv >= 5 ? 4 : 2, opacity: 0.5, renderer: canvas, interactive: false }).addTo(layers.narrow);
   }
 }
 

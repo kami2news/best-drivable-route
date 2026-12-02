@@ -13,6 +13,7 @@
   background: var(--brand); color: var(--on-brand); box-shadow: var(--shadow-8);
 }
 @media (min-width: 1024px) { .live__banner { right: calc(440px + var(--space-sm)); max-width: 560px; } }
+.live__banner[hidden] { display: none; }
 .live__banner .d { font: 600 24px/30px var(--font-sans); white-space: nowrap; }
 .live__banner .t { font: 600 16px/22px var(--font-sans); }
 .live__banner .s { font: 400 12px/16px var(--font-sans); opacity: .9; }

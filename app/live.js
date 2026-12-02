@@ -496,7 +496,6 @@ function renderDrive() {
       <button type="button" class="f2-btn f2-btn--subtle f2-btn--icon" data-action="voice" aria-pressed="${speech.on}" title="音声案内">${speech.on ? '🔊' : '🔇'}</button>
       ${follow ? `<button type="button" class="f2-btn f2-btn--subtle" data-action="overview">全体</button>` : `<button type="button" class="f2-btn f2-btn--secondary" data-action="follow">${icon('location')}戻る</button>`}
       <button type="button" class="f2-btn f2-btn--subtle" data-action="list" aria-pressed="${nav.showList}">一覧</button>
-      <button type="button" class="f2-btn f2-btn--subtle" data-action="theme">${nm.dark ? '昼' : '夜'}</button>
       <button type="button" class="f2-btn f2-btn--secondary" data-action="end">終了</button>
     </div>`;
   if (nav.showList) document.getElementById('panel').innerHTML = stepList();
@@ -504,7 +503,7 @@ function renderDrive() {
 
 function stepList() {
   const nav = state.nav;
-  return `<div class="row"><h2 class="screen-title">案内の一覧（${esc(nav.route.label)}）</h2><span class="grow"></span><button type="button" class="f2-btn f2-btn--subtle" data-action="list">閉じる</button></div>
+  return `<div class="row"><h2 class="screen-title">案内の一覧（${esc(nav.route.label)}）</h2><span class="grow"></span><button type="button" class="f2-btn f2-btn--subtle" data-action="theme">${nm.dark ? '昼の地図' : '夜の地図'}</button><button type="button" class="f2-btn f2-btn--subtle" data-action="list">閉じる</button></div>
     <ol class="steps-live">${nav.model.steps.filter((x) => !x.merged).map((x) => `<li ${x === nav.st.next ? 'aria-current="step"' : ''} data-done="${x.at <= nav.along}"><span>${esc(shortText(x))}${subText(x) ? `<br><span class="small muted">${esc(subText(x))}</span>` : ''}</span><span class="d">${fmtDist(Math.max(0, x.at - nav.along))}</span></li>`).join('')}</ol>
     ${nav.model.hazards.length ? `<h3>この経路の注意</h3><ul class="steps-live">${nav.model.hazards.map((h) => `<li><span>${esc(hazardText({ ...h, inM: Math.max(0, h.at0 - nav.along) }))}</span></li>`).join('')}</ul>` : ''}`;
 }

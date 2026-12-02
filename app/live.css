@@ -23,7 +23,7 @@
   position: absolute; z-index: 800; left: var(--space-sm); right: var(--space-sm); bottom: calc(var(--space-sm) + env(safe-area-inset-bottom));
   display: flex; flex-direction: column; gap: var(--space-xs);
 }
-.drive__bar { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; padding: var(--space-sm) var(--space-md); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-16); }
+.drive__bar { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: nowrap; padding: var(--space-sm) var(--space-md); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-16); }
 .drive__bar .grow { flex: 1; }
 .drive__eta-time { font: 700 22px/28px var(--font-sans); }
 .drive__eta-time .small { font-weight: 400; margin-left: 4px; color: var(--ink-secondary); }
@@ -78,3 +78,16 @@
 .maplibregl-popup-content { padding: var(--space-md); border-radius: var(--radius-lg); box-shadow: var(--shadow-8); background: var(--surface); color: var(--ink); }
 .me-arrow { width: 30px; height: 30px; background: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Ccircle cx='15' cy='15' r='13' fill='%23ffffff'/%3E%3Cpath d='M15 4 L23 23 L15 18.5 L7 23 Z' fill='%235b5fc7'/%3E%3C/svg%3E"); filter: drop-shadow(0 1px 3px rgba(0,0,0,.4)); }
 .map-pop { display: flex; flex-direction: column; gap: var(--space-xs); }
+
+/* スマホ: 走行中の帯は 1 行に。押す所は 44 px 以上 */
+.drive__bar .f2-btn { min-height: 44px; min-width: 44px; padding-inline: var(--space-sm); }
+.drive__eta { min-width: 0; }
+.drive__eta .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 600px) {
+  .topbar .f2-link { display: none; }
+  .drive__dist { font-size: 30px; line-height: 36px; }
+  .drive__eta-time { font-size: 20px; }
+  .drive__eta-time .small { display: none; }
+}
+/* 地図の出典は畳んでおく（i で開く） */
+.maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-inner { display: none; }

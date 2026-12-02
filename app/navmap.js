@@ -94,6 +94,9 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
   }
   map.on('style.load', () => { addOverlays(); applyMode(); });
   await new Promise((r) => map.once('load', r));
+  // 出典の表示は、狭い画面で地図を覆うので畳んだ状態から始める
+  container.querySelector?.('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+  document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
 
   map.on('click', (ev) => onClick?.([ev.lngLat.lng, ev.lngLat.lat], ev));
   map.on('click', 'alts', (ev) => { const id = ev.features?.[0]?.properties?.id; if (id) api.onAltClick?.(id); });
@@ -225,7 +228,7 @@ function createInset(el, styleOf) {
       m.resize();
       m.getSource('r').setData({ type: 'FeatureCollection', features: [line(coords)] });
       m.getSource('h').setData({ type: 'FeatureCollection', features: end ? [point(end, { b: endBearing })] : [] });
-      m.jumpTo({ center, bearing, zoom: 18.2, pitch: 0 });
+      m.jumpTo({ center, bearing, zoom: 17.6, pitch: 0, padding: { top: 0, bottom: 40, left: 0, right: 0 } });
     },
     hide() { el.hidden = true; },
   };

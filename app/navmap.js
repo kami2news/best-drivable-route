@@ -39,11 +39,11 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
       add({ id: `reg-${kind}`, type: 'line', source: 'regs', minzoom: 13, filter: ['==', ['get', 'kind'], kind],
         paint: { 'line-color': color, 'line-width': ['interpolate', ['linear'], ['zoom'], 13, 2, 18, 6], 'line-dasharray': dash } });
     add({ id: 'oneway', type: 'symbol', source: 'regs', minzoom: 15.5, filter: ['==', ['get', 'kind'], 'oneway'],
-      layout: { 'symbol-placement': 'line', 'symbol-spacing': 80, 'text-field': '→', 'text-font': ['NotoSansJP-Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 15.5, 12, 19, 22], 'text-keep-upright': false, 'text-allow-overlap': true },
+      layout: { 'symbol-placement': 'line', 'symbol-spacing': 80, 'text-field': '→', 'text-font': ['Noto Sans Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 15.5, 12, 19, 22], 'text-keep-upright': false, 'text-allow-overlap': true },
       paint: { 'text-color': C.oneway, 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.5 } });
     // ---- 独自の描き込み（DEC-021）: 信号・一時停止・最高速度・交差点名
     add({ id: 'd-speed', type: 'symbol', source: 'detail', minzoom: 15.5, filter: ['==', ['get', 'kind'], 'speed'],
-      layout: { 'icon-image': 'nav-speed', 'icon-size': 0.9, 'text-field': ['to-string', ['get', 'speed']], 'text-font': ['NotoSansJP-Regular'], 'text-size': 11, 'icon-padding': 20, 'text-allow-overlap': false },
+      layout: { 'icon-image': 'nav-speed', 'icon-size': 0.9, 'text-field': ['to-string', ['get', 'speed']], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'icon-padding': 20, 'text-allow-overlap': false },
       paint: { 'text-color': '#1a1a1a' } });
     add({ id: 'd-stop', type: 'symbol', source: 'detail', minzoom: 16, filter: ['==', ['get', 'kind'], 'stop'],
       layout: { 'icon-image': 'nav-stop', 'icon-size': ['interpolate', ['linear'], ['zoom'], 16, 0.7, 18, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
@@ -51,13 +51,13 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
       layout: { 'icon-image': 'nav-signal', 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.6, 18, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true },
       paint: { 'icon-opacity': ['match', ['get', 'kind'], 'signal-est', 0.45, 1] } });
     add({ id: 'd-isec', type: 'symbol', source: 'detail', minzoom: 15, filter: ['==', ['get', 'kind'], 'isec'],
-      layout: { 'icon-image': 'nav-isec', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 6, 3, 6], 'text-field': ['get', 'name'], 'text-font': ['NotoSansJP-Regular'],
+      layout: { 'icon-image': 'nav-isec', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 6, 3, 6], 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'],
         'text-size': ['interpolate', ['linear'], ['zoom'], 15, 10, 18, 13], 'text-anchor': 'bottom', 'text-offset': [0, -1.1], 'text-padding': 6 },
       paint: { 'text-color': '#ffffff' } });
     add({ id: 'd-crossing', type: 'symbol', source: 'detail', minzoom: 14.5, filter: ['==', ['get', 'kind'], 'crossing'],
       layout: { 'icon-image': 'nav-crossing', 'icon-size': ['interpolate', ['linear'], ['zoom'], 14.5, 0.7, 18, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
     add({ id: 'd-landmark', type: 'symbol', source: 'detail', minzoom: 14, filter: ['==', ['get', 'kind'], 'landmark'],
-      layout: { 'icon-image': 'nav-landmark', 'icon-size': 0.9, 'text-field': ['get', 'name'], 'text-font': ['NotoSansJP-Regular'], 'text-size': 12,
+      layout: { 'icon-image': 'nav-landmark', 'icon-size': 0.9, 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 12,
         'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true, 'icon-allow-overlap': true },
       paint: { 'text-color': dark ? '#ffd27a' : '#7a4a00', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 2 } });
     add({ id: 'alts-case', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.altCase, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 6, 17, 14] } });
@@ -87,7 +87,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
         ['all', ['in', ['get', 'subclass'], ['literal', ['convenience', 'supermarket']]], ['literal', kinds.includes('grocery')]]]);
     }
     // 速さで減らす: 30 km/h 超で記号・川の名前・最高速度の標識、60 km/h 超で道路名も
-    for (const l of map.getStyle().layers) if (l.id.startsWith('注記シンボル付き')) vis(l.id, level < 1);
+    vis('label-quarter', level < 2);
     vis('water-name', level < 1);
     vis('road-name', level < 2);
     vis('d-speed', !driving);
@@ -158,6 +158,10 @@ function canvas(w, h, draw) {
 }
 function addDetailImages(map) {
   if (map.hasImage('nav-signal')) return;
+  // 道路番号の標識（国道: 青の逆五角形に近い角丸、県道: 緑がかった青、高速: 緑）。文字の長さに合わせて伸ばす
+  for (const [id, fill] of [['nav-shield', '#1d4fa3'], ['nav-shield-p', '#2f6fb8'], ['nav-shield-e', '#1f7a3a']])
+    map.addImage(id, canvas(20, 20, (g) => { g.fillStyle = fill; g.strokeStyle = '#ffffff'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(1, 1, 18, 18, 4); g.fill(); g.stroke(); }),
+      { pixelRatio: 2, stretchX: [[5, 15]], stretchY: [[5, 15]], content: [4, 4, 16, 16] });
   // 踏切（警戒標識の形: 黄色のひし形に汽車）
   map.addImage('nav-crossing', canvas(24, 24, (g) => {
     g.translate(12, 12); g.rotate(Math.PI / 4);
@@ -209,7 +213,7 @@ function createInset(el, styleOf) {
     ready = new Promise((r) => m.once('load', () => {
       m.setLayoutProperty('bldg-3d', 'visibility', 'none');
       m.setLayerZoomRange('bldg', 14, 24);
-      for (const l of m.getStyle().layers) if (l.id.startsWith('注記') || l.id.startsWith('poi') || l.id === 'road-name') m.setLayoutProperty(l.id, 'visibility', 'none');
+      for (const l of m.getStyle().layers) if (l.id.startsWith('label') || l.id.startsWith('poi') || l.id === 'road-name' || l.id === 'station' || l.id === 'road-shield') m.setLayoutProperty(l.id, 'visibility', 'none');
       m.addSource('r', { type: 'geojson', data: EMPTY });
       m.addLayer({ id: 'r-case', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 16 } });
       m.addLayer({ id: 'r', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? '#8f93ff' : '#5b5fc7', 'line-width': 10 } });

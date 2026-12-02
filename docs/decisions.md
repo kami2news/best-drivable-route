@@ -7,10 +7,17 @@
 
 | 番号 | 内容 | 選択肢 | 期限 |
 |---|---|---|---|
-| 未決 3 | 開発順 Web/PWA → iOS（v0.9 仮仕様）と、計画書の Flutter をどうつなぐか | Flutter で Web/PWA から作る（案）／Web は別の技術 | P3 の始め（D6） |
 | D1 | 評価係数の承認（v2 ＋ v3 の追加分） | [仕様案](score-spec-proposal.md) の「承認してほしい点」 | P0 の終わり |
 
 ## 決定
+
+### 2026-12-03 DEC-027 アプリは Flutter で作る（未決 3 を解決）
+
+ユーザーの指示（「しおりとナビは flutter 完全対応」）。スマホで使うものは Flutter で作るのが基本で、ナビはその対象。v0.9 の仮仕様「Web/PWA → iOS」は、Flutter で Android・iOS・Web を同じコードから出す形に置き換える。
+- 経路エンジンを Dart に移した（`flutter/lib/engine/`）。JavaScript 版と同じ候補・数値・推奨理由・案内の文になることを、`tools/export-flutter-golden.mjs` で作った 32 件の見本で毎回確かめる。エンジンの仕様を変えるときは、当面は両方を直して見本を作り直す。
+- 係数・車種・道路データの正本は `engine/params.js`・`data/` のまま。`tools/export-flutter-data.mjs` で `flutter/assets/data/` に JSON で書き出す（値を二重に持たない）。
+- 画面は `app/`（模式図の試作）と同じ流れを Flutter で作った。実地図版（`app/live.html`：地理院ベクトル地図・GPS・音声）は次の段階で Flutter に移す（MapLibre の Flutter 版を使う案）。
+- エンジンをサーバーで動かすかどうか（README の未決）は、端末内（Dart）で動かす形を先に作った。データが大きくなったら P3 で見直す。
 
 ### 2026-12-03 DEC-025 地図の質: 純正ナビ風の配色・実際の幅の道路・施設の記号
 

@@ -1,0 +1,48 @@
+# ナビ試作 — Flutter 版 / Flutter app
+
+ナビ試作（Best Drivable Route）の Flutter 版。Android・iOS を主な対象にし、同じコードで Web・Windows・macOS にも出す（DEC-027）。デザインは [KM1](https://github.com/kami2news/km1-design-system)（`lib/km1/` に写して使う）。
+
+## 中身 / Layout
+
+```
+lib/engine/      経路エンジン（engine/*.js を Dart に移したもの）。道路データと係数は JSON（Map）のまま扱う
+  core.dart        車両・車幅と全長の区分・道路グラフ・曲がり方の分類
+  scoring.dart     幅員の解決・狭路レベル・通行可否・Road Score・Intersection Score・報告の反映
+  router.dart      A* の探索・候補の比較・推奨理由・案内の手順
+lib/state.dart   画面の状態（Riverpod）。目的地を探す → 条件と候補 → 案内中 → 到着
+lib/ui/          地図（CustomPaint で道路網を描く）とパネル
+assets/data/     data/ と engine/params.js から書き出した JSON（直接編集しない）
+test/            エンジンの検証（tests/*.test.js を移したもの）、JavaScript 版との照合、画面の通し確認
+```
+
+## データとエンジンの正本 / Source of truth
+
+係数・車種・道路データの正本は、リポジトリの `engine/params.js` と `data/`。直したら書き出し直す。
+
+```powershell
+node tools/export-flutter-data.mjs     # flutter/assets/data/ を作り直す
+node tools/export-flutter-golden.mjs   # JavaScript 版の結果の見本（flutter/test/fixtures/js-golden.json）を作り直す
+```
+
+`flutter test` は、Dart のエンジンが見本と同じ候補・所要時間・距離・運転負荷・★・推奨理由・注意書き・案内の文を出すかを確かめる（いまは 32 件すべて一致）。
+
+## 動かし方 / Run
+
+```powershell
+cd flutter
+flutter pub get
+flutter run                 # つないだ端末・エミュレーターで
+flutter run -d chrome       # Web で
+flutter test
+```
+
+## 進み具合 / Status
+
+| 機能 | Flutter 版 |
+|---|---|
+| 経路エンジン（通行可否・狭路レベル・負荷・A*・候補・推奨理由・案内・報告の反映） | ○（JavaScript 版と一致） |
+| 画面：エリアの切り替え（サンプル市・鶴ヶ峰）、施設名で探す、地図で選ぶ、経由地 5 か所 | ○ |
+| 画面：車種と寸法、道路の条件、候補の比較、除外した区間、狭路の色分け | ○ |
+| 画面：案内（案内地点ごとに進める試走）、到着、道路の報告（端末に保存して自分の経路に反映） | ○ |
+| 実地図版（地理院ベクトル地図・横浜西部の道路データ・GPS で現在地を追う・音声・交差点拡大図） | 次の段階（`app/live.html` から移す） |
+| 道路・車両 DB（`db/`） | 次の段階 |

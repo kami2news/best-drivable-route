@@ -1,0 +1,390 @@
+// 道路網の地図（app/app.js の mapSvg と同じ描き方）。指で拡大・移動でき、地図で選ぶエリアでは押した所のいちばん近い交差点を選ぶ。
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../engine/core.dart';
+import '../engine/router.dart';
+import '../engine/scoring.dart';
+import '../km1/km1_theme.dart';
+import '../km1/km1_widgets.dart';
+import '../state.dart';
+
+class MapView extends ConsumerStatefulWidget {
+  const MapView({super.key, required this.st});
+  final NaviState st;
+  @override
+  ConsumerState<MapView> createState() => _MapViewState();
+}
+
+class _MapViewState extends ConsumerState<MapView> {
+  final ctl = TransformationController();
+  String? _area;
+
+  @override
+  void didUpdateWidget(MapView old) {
+    super.didUpdateWidget(old);
+    if (_area != widget.st.area) ctl.value = Matrix4.identity();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = widget.st;
+    _area = st.area;
+    final c = context.km1;
+    final picking = st.screen == Screen.search && st.def.pickOnMap;
+    final sel = st.screen == Screen.guide || st.screen == Screen.arrive ? st.guide?.route : (st.stale ? null : st.selectedRoute);
+    final label = sel != null ? '地図。選んだ経路は ${sel.r.nodeIds.length} か所の交差点を通ります。' : '地図。${st.def.label}の道路網です。${picking ? '押した場所にいちばん近い交差点を選びます。' : ''}';
+    return LayoutBuilder(
+      builder: (context, box) {
+        final size = Size(box.maxWidth, box.maxHeight);
+        final fit = _Fit.of(st.graph, size, st.area == 'sample');
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: ColoredBox(
+                color: c.canvas,
+                child: Semantics(
+                  label: label,
+                  image: true,
+                  child: InteractiveViewer(
+                    transformationController: ctl,
+                    minScale: 1,
+                    maxScale: 12,
+                    child: GestureDetector(
+                      onTapUp: picking
+                          ? (e) {
+                              final id = fit.nearest(st.graph, e.localPosition);
+                              if (id != null) ref.read(naviProvider.notifier).pickNode(id);
+                            }
+                          : null,
+                      child: CustomPaint(size: size, painter: _MapPainter(st, fit, c, sel)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(left: Km1Space.sm, bottom: Km1Space.xs, right: Km1Space.sm, child: _Attribution(st.def.attribution)),
+            Positioned(
+              top: Km1Space.sm,
+              right: Km1Space.sm,
+              child: _Legend(st: st),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Attribution extends StatelessWidget {
+  const _Attribution(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    maxLines: 2,
+    overflow: TextOverflow.ellipsis,
+    style: Km1Text.caption1.copyWith(color: context.km1.inkSecondary, fontSize: 12),
+  );
+}
+
+class _Legend extends StatelessWidget {
+  const _Legend({required this.st});
+  final NaviState st;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.km1;
+    Widget row(Color color, String t, {bool dash = false}) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CustomPaint(size: const Size(24, 8), painter: _LinePainter(color, dash)),
+        const SizedBox(width: Km1Space.xs),
+        Text(t, style: Km1Text.caption1.copyWith(color: c.ink)),
+      ],
+    );
+    return Container(
+      padding: const EdgeInsets.all(Km1Space.sm),
+      decoration: BoxDecoration(
+        color: c.surface,
+        border: Border.all(color: c.stroke),
+        borderRadius: BorderRadius.circular(Km1Radius.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          row(c.brand, '選んだ経路'),
+          if (st.screen == Screen.compare) row(c.brandStroke, 'ほかの候補', dash: true),
+          if (st.showNarrow) ...[row(c.warningInk, '狭路 L2'), row(c.danger, '狭路 L3'), row(c.dangerInk, '狭路 L4'), row(c.ink, '狭路 L5')],
+          row(c.inkSecondary, '幅員不明', dash: true),
+        ],
+      ),
+    );
+  }
+}
+
+class _LinePainter extends CustomPainter {
+  _LinePainter(this.color, this.dash);
+  final Color color;
+  final bool dash;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = color
+      ..strokeWidth = 3;
+    if (!dash) {
+      canvas.drawLine(Offset(0, size.height / 2), Offset(size.width, size.height / 2), p);
+    } else {
+      for (var x = 0.0; x < size.width; x += 8) {
+        canvas.drawLine(Offset(x, size.height / 2), Offset(math.min(x + 4, size.width), size.height / 2), p);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LinePainter old) => old.color != color;
+}
+
+/// 道路網の座標（m、y は北が正）を画面に合わせる
+class _Fit {
+  _Fit(this.minX, this.maxY, this.scale, this.ox, this.oy, this.k);
+  final double minX, maxY, scale, ox, oy, k;
+
+  static _Fit of(RoadGraph g, Size size, bool roomRight) {
+    var x0 = double.infinity, x1 = -double.infinity, y0 = double.infinity, y1 = -double.infinity;
+    for (final n in g.nodes.values) {
+      final x = d(n['x']), y = d(n['y']);
+      x0 = math.min(x0, x);
+      x1 = math.max(x1, x);
+      y0 = math.min(y0, y);
+      y1 = math.max(y1, y);
+    }
+    final span = math.max(x1 - x0, y1 - y0);
+    final k = span / 3600;
+    final pad = 300 * k, padR = (roomRight ? 760 : 300) * k;
+    final w = x1 - x0 + pad + padR, h = y1 - y0 + pad * 2;
+    final s = math.min(size.width / w, size.height / h);
+    final ox = (size.width - w * s) / 2 + pad * s, oy = (size.height - h * s) / 2 + pad * s;
+    return _Fit(x0, y1, s, ox, oy, k * s);
+  }
+
+  Offset p(J n) => Offset(ox + (d(n['x']) - minX) * scale, oy + (maxY - d(n['y'])) * scale);
+  Offset xy(num x, num y) => Offset(ox + (x - minX) * scale, oy + (maxY - y) * scale);
+
+  String? nearest(RoadGraph g, Offset at) {
+    String? best;
+    var bd = double.infinity;
+    for (final n in g.nodes.values) {
+      final dd = (p(n) - at).distanceSquared;
+      if (dd < bd) {
+        bd = dd;
+        best = n['id'] as String;
+      }
+    }
+    return best;
+  }
+}
+
+class _MapPainter extends CustomPainter {
+  _MapPainter(this.st, this.fit, this.c, this.sel);
+  final NaviState st;
+  final _Fit fit;
+  final Km1Colors c;
+  final Candidate? sel;
+
+  static const _width = {'expressway': 30, 'motorway': 30, 'national': 34, 'major_local': 34, 'prefectural': 24, 'municipal': 18, 'residential': 14, 'alley': 10};
+
+  List<Offset> _pts(J l, [bool forward = true]) {
+    final g = st.graph;
+    final pts = [fit.p(g.node(l['from'] as String)), for (final s in (l['shape'] as List? ?? const [])) fit.xy((s as List)[0] as num, s[1] as num), fit.p(g.node(l['to'] as String))];
+    return forward ? pts : pts.reversed.toList();
+  }
+
+  Path _path(List<Offset> pts) {
+    final p = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (final o in pts.skip(1)) {
+      p.lineTo(o.dx, o.dy);
+    }
+    return p;
+  }
+
+  Path _routePath(List<Arc> arcs) {
+    final pts = <Offset>[];
+    for (var i = 0; i < arcs.length; i++) {
+      final a = arcs[i];
+      final x = _pts(a.link, a.from == a.link['from']);
+      pts.addAll(i == 0 ? x : x.skip(1));
+    }
+    return _path(pts);
+  }
+
+  void _dashed(Canvas canvas, Path path, Paint paint, double on, double off) {
+    for (final m in path.computeMetrics()) {
+      var dist = 0.0;
+      while (dist < m.length) {
+        canvas.drawPath(m.extractPath(dist, math.min(dist + on, m.length)), paint);
+        dist += on + off;
+      }
+    }
+  }
+
+  Paint _stroke(Color color, double w) => Paint()
+    ..color = color
+    ..strokeWidth = w
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // 線は地図の縮尺に合わせ、文字・旗・印は小さくなりすぎないよう下限を置く
+    final k = fit.k * 1.5;
+    final ks = math.max(fit.k, 0.3);
+    final g = st.graph;
+    final narrowColor = {2: c.warningInk, 3: c.danger, 4: c.dangerInk, 5: c.ink};
+    final links = g.links.values.toList();
+    // 縁 → 塗り の順に描く（交差点で縁が上に出ないように）
+    for (final l in links) {
+      final w = (_width[l['roadClass']] ?? 16) * k;
+      canvas.drawPath(_path(_pts(l)), _stroke(c.strokeStrong, w + 10 * k));
+    }
+    for (final l in links) {
+      final w = (_width[l['roadClass']] ?? 16) * k;
+      final path = _path(_pts(l));
+      canvas.drawPath(path, _stroke(l['expressway'] == true ? c.surfaceSunken : c.surface, w));
+      if (st.showNarrow) {
+        final lv = resolveWidth(l, st.vehicle, st.b.params).level;
+        final nc = narrowColor[lv];
+        if (nc != null) canvas.drawPath(path, _stroke(nc, w * 0.6));
+      }
+      if (l['oneway'] == true) _dashed(canvas, path, _stroke(c.inkSecondary, 3 * k), 4 * k, 40 * k);
+      if (jOf(l['restrictions'])?['noEntry'] == true) {
+        _dashed(canvas, path, _stroke(c.danger, 7 * k), 8 * k, 10 * k);
+      } else if (jList(l['timeRules']).isNotEmpty) {
+        _dashed(canvas, path, _stroke(c.warningInk, 6 * k), 14 * k, 12 * k);
+      }
+      final unknown = jList(l['widths']).isEmpty && l['widthRange'] == null && l['effectiveWidthM'] == null;
+      if (unknown) _dashed(canvas, path, _stroke(c.inkSecondary, 6 * k), 10 * k, 18 * k);
+    }
+    // 候補の比較：ほかの候補は点線、除外した区間は赤の点線
+    if (st.screen == Screen.compare && st.result?.ok == true && !st.stale) {
+      final seen = <String>{};
+      for (final cand in st.candidates) {
+        if (cand.id == st.selected || cand.sameAs != null || seen.contains(cand.signature)) continue;
+        seen.add(cand.signature);
+        _dashed(canvas, _routePath(cand.r.arcs), _stroke(c.brandStroke, 16 * k), 36 * k, 26 * k);
+        final mid = g.node(cand.r.nodeIds[cand.r.nodeIds.length ~/ 2]);
+        _tag(canvas, fit.p(mid).translate(0, -70 * ks), cand.label, ks);
+      }
+      final blocked = {for (final b in st.result!.blocked) b.linkId};
+      for (final l in links) {
+        if (blocked.contains(l['id'])) _dashed(canvas, _path(_pts(l)), _stroke(c.danger, 10 * k), 12 * k, 14 * k);
+      }
+    }
+    if (sel != null) {
+      final path = _routePath(sel!.r.arcs);
+      canvas.drawPath(path, _stroke(c.surface, 44 * k));
+      canvas.drawPath(path, _stroke(c.brand, 26 * k));
+      final gd = st.guide;
+      if (gd != null && st.screen == Screen.guide) {
+        final step = gd.steps[gd.idx];
+        final upto = sel!.r.nodeIds.indexOf(step.nodeId);
+        if (upto > 0) canvas.drawPath(_routePath(sel!.r.arcs.sublist(0, upto)), _stroke(c.inkSecondary, 26 * k));
+        final at = fit.p(g.node(step.nodeId));
+        canvas.drawCircle(at, 46 * ks, Paint()..color = c.surface);
+        canvas.drawCircle(at, 46 * ks, _stroke(c.brand, 10 * ks));
+        canvas.drawCircle(at, 22 * ks, Paint()..color = c.brand);
+      }
+    }
+    // 信号（観測は塗り、推定は縁だけ）・地物
+    if (g.pois.isNotEmpty) {
+      for (final n in g.nodes.values) {
+        final at = fit.p(n);
+        final r = Rect.fromCenter(center: at, width: 20 * ks, height: 20 * ks);
+        if (n['signal'] == true) canvas.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(4 * ks)), Paint()..color = c.ink);
+        if (n['signalEstimate'] != null) canvas.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(4 * ks)), _stroke(c.ink, 4 * ks));
+      }
+      const named = {'駅', '役所', 'コンビニ', 'ガソリンスタンド'};
+      for (final p in g.pois) {
+        final at = fit.xy(p['x'] as num, p['y'] as num);
+        final major = named.contains(p['kind']);
+        canvas.drawCircle(at, 9 * ks, Paint()..color = major ? c.brandInk : c.inkSecondary);
+        if (major) _text(canvas, (p['name'] ?? '') as String, at.translate(14 * ks, -16 * ks), 30 * ks, minor: true);
+      }
+    }
+    // 地名
+    final pinned = {...st.stops};
+    for (final n in g.nodes.values) {
+      if (n['name'] == null) continue;
+      final major = n['poi'] == true;
+      final below = pinned.contains(n['id']);
+      _text(canvas, n['name'] as String, fit.p(n).translate(40 * ks, (below ? 50 : -90) * ks), (major ? 56 : 44) * ks, minor: !major);
+    }
+    // 旗
+    void pin(String? id, String t) {
+      if (id == null) return;
+      final at = fit.p(g.node(id));
+      final r = RRect.fromRectAndRadius(Rect.fromLTWH(at.dx - 74 * ks, at.dy - 118 * ks, 148 * ks, 70 * ks), Radius.circular(8 * ks));
+      canvas.drawRRect(r, Paint()..color = c.brand);
+      canvas.drawPath(
+        Path()
+          ..moveTo(at.dx - 18 * ks, at.dy - 50 * ks)
+          ..lineTo(at.dx, at.dy - 18 * ks)
+          ..lineTo(at.dx + 18 * ks, at.dy - 50 * ks)
+          ..close(),
+        Paint()..color = c.brand,
+      );
+      _text(canvas, t, Offset(at.dx, at.dy - 104 * ks), 38 * ks, color: c.onBrand, center: true, halo: false);
+    }
+
+    pin(st.origin, '出発');
+    for (var i = 0; i < st.vias.length; i++) {
+      pin(st.vias[i], st.vias.length > 1 ? '経由${i + 1}' : '経由');
+    }
+    pin(st.dest, '目的地');
+  }
+
+  void _tag(Canvas canvas, Offset at, String t, double k) {
+    final fs = math.max(34 * k, 12.0);
+    final tp = TextPainter(text: TextSpan(text: t, style: TextStyle(fontSize: fs, fontWeight: FontWeight.w600, color: c.ink)), textDirection: TextDirection.ltr)..layout();
+    final r = RRect.fromRectAndRadius(Rect.fromCenter(center: at, width: tp.width + fs * 1.2, height: tp.height + fs * 0.6), Radius.circular(Km1Radius.md));
+    canvas.drawRRect(r, Paint()..color = c.surface);
+    canvas.drawRRect(r, _stroke(c.strokeStrong, 1));
+    tp.paint(canvas, at.translate(-tp.width / 2, -tp.height / 2));
+  }
+
+  void _text(Canvas canvas, String t, Offset at, double size, {bool minor = false, Color? color, bool center = false, bool halo = true}) {
+    final fs = math.max(size, 12.0);
+    final style = TextStyle(
+      fontSize: fs,
+      fontWeight: minor ? FontWeight.w400 : FontWeight.w600,
+      color: color ?? (minor ? c.inkSecondary : c.ink),
+      fontFamilyFallback: Km1Text.body1.fontFamilyFallback,
+    );
+    if (halo) {
+      final hp = TextPainter(
+        text: TextSpan(
+          text: t,
+          style: style.copyWith(
+            foreground: Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = fs / 4
+              ..color = c.surface,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      hp.paint(canvas, center ? at.translate(-hp.width / 2, 0) : at);
+    }
+    final tp = TextPainter(
+      text: TextSpan(text: t, style: style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, center ? at.translate(-tp.width / 2, 0) : at);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MapPainter old) => old.st.rev != st.rev || old.fit.scale != fit.scale || old.c != c;
+}

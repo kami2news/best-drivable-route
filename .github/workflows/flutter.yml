@@ -1,0 +1,36 @@
+name: flutter
+# Flutter 版（flutter/）の検査：エンジンが JavaScript 版と同じ結果になるか、画面が組み立てられるか
+on:
+  push:
+    paths: ['flutter/**', 'engine/**', 'data/**', 'tools/export-flutter-*.mjs', '.github/workflows/flutter.yml']
+  pull_request:
+    paths: ['flutter/**', 'engine/**', 'data/**', 'tools/export-flutter-*.mjs', '.github/workflows/flutter.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: data/ と engine/ から Flutter 版のデータと見本を作り直し、入っているものと同じか確かめる
+        run: |
+          node tools/export-flutter-data.mjs
+          node tools/export-flutter-golden.mjs
+          git diff --exit-code -- flutter/assets/data flutter/test/fixtures || (echo "data/ か engine/ を変えたら、node tools/export-flutter-data.mjs と node tools/export-flutter-golden.mjs を流してください" && exit 1)
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+        working-directory: flutter
+      - run: flutter analyze
+        working-directory: flutter
+      - run: flutter test
+        working-directory: flutter
+      - run: flutter build web --release --base-href /best-drivable-route/app-flutter/
+        working-directory: flutter

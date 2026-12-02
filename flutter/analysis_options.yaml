@@ -1,0 +1,14 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    # Flutter 3.47 から material.dart が非推奨（material_ui へ移行中）。KM1 の CI と同じく情報だけは落とさない
+    deprecated_member_use: ignore
+  exclude:
+    - lib/km1/**
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - macos/**

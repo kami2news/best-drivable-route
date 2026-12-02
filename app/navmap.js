@@ -228,7 +228,7 @@ function createInset(el, styleOf) {
       m.resize();
       m.getSource('r').setData({ type: 'FeatureCollection', features: [line(coords)] });
       m.getSource('h').setData({ type: 'FeatureCollection', features: end ? [arrowHead(end, endBearing)] : [] });
-      m.jumpTo({ center, bearing, zoom: 17.6, pitch: 0, padding: { top: 0, bottom: 40, left: 0, right: 0 } });
+      m.jumpTo({ center, bearing, zoom: el.clientWidth > 200 ? 16.9 : 16.5, pitch: 0, padding: { top: 0, bottom: Math.round(el.clientHeight * 0.3), left: 0, right: 0 } });
     },
     hide() { el.hidden = true; },
   };

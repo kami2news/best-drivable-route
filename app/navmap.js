@@ -210,16 +210,21 @@ function createInset(el, styleOf) {
       m.addSource('r', { type: 'geojson', data: EMPTY });
       m.addLayer({ id: 'r-case', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 16 } });
       m.addLayer({ id: 'r', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? '#8f93ff' : '#5b5fc7', 'line-width': 10 } });
+      // 行き先の矢じり
+      m.addImage('arrowhead', canvas(28, 28, (g) => { g.fillStyle = dark ? '#8f93ff' : '#5b5fc7'; g.strokeStyle = '#ffffff'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(14, 2); g.lineTo(26, 24); g.lineTo(14, 18); g.lineTo(2, 24); g.closePath(); g.stroke(); g.fill(); }), { pixelRatio: 2 });
+      m.addSource('h', { type: 'geojson', data: EMPTY });
+      m.addLayer({ id: 'h', type: 'symbol', source: 'h', layout: { 'icon-image': 'arrowhead', 'icon-size': 1.3, 'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true } });
       r();
     }));
     return ready;
   };
   return {
-    async show({ center, bearing, coords }) {
+    async show({ center, bearing, coords, end, endBearing }) {
       el.hidden = false;
       await ensure();
       m.resize();
       m.getSource('r').setData({ type: 'FeatureCollection', features: [line(coords)] });
+      m.getSource('h').setData({ type: 'FeatureCollection', features: end ? [point(end, { b: endBearing })] : [] });
       m.jumpTo({ center, bearing, zoom: 18.2, pitch: 0 });
     },
     hide() { el.hidden = true; },

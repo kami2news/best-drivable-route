@@ -235,10 +235,12 @@ function updateInset(nav) {
   const m = nav.model, nd = state.net.graph.node(n.nodeId);
   const i0 = m.cumLine.findIndex((c) => c >= n.at - 140), i1 = m.cumLine.findIndex((c) => c >= n.at + 90);
   const coords = m.line.slice(Math.max(0, i0), i1 < 0 ? m.line.length : i1 + 1);
-  const ia = Math.max(1, m.cumLine.findIndex((c) => c >= n.at - 25));
-  const [a, b] = [m.line[ia - 1], m.line[Math.min(m.line.length - 1, m.cumLine.findIndex((c) => c >= n.at) )]];
-  const bearing = ((Math.atan2((b[0] - a[0]) * m.mLon, (b[1] - a[1]) * 111320) * 180) / Math.PI + 360) % 360;
-  inset.show({ center: [nd.lon, nd.lat], bearing, coords });
+  // 入ってくる向き: 交差点の 30 m 手前から交差点まで
+  const at = (d) => { const k = Math.max(1, m.cumLine.findIndex((c) => c >= d)); const kk = k < 1 ? m.line.length - 1 : k; const [p0, p1] = [m.line[kk - 1], m.line[kk]]; const t = (d - m.cumLine[kk - 1]) / Math.max(1e-6, m.cumLine[kk] - m.cumLine[kk - 1]); return [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]; };
+  const bear = (a, b) => ((Math.atan2((b[0] - a[0]) * m.mLon, (b[1] - a[1]) * 111320) * 180) / Math.PI + 360) % 360;
+  const bearing = bear(at(Math.max(0, n.at - 30)), at(n.at));
+  const end = at(Math.min(m.totalM, n.at + 70)), endBearing = bear(at(Math.min(m.totalM, n.at + 50)), end);
+  inset.show({ center: [nd.lon, nd.lat], bearing, coords: coords.concat([end]), end, endBearing });
 }
 
 /** 試走: GPS なしで、道路の速さの 3 倍で経路を進む（家で確かめる用） */

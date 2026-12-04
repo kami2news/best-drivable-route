@@ -26,15 +26,17 @@ export function norm(s) {
 
 const KIND_RANK = { 駅: 0, 公共施設: 0, 公園: 0, 商業施設: 0, 学校: 1, 病院・医院: 1, バス停: 2, 駐車場: 2 };
 
-let indexPromise = null;
+const indexPromises = new Map();
 export function loadSearchIndex(url, fetchFn = fetch.bind(globalThis)) {
-  indexPromise ??= fetchFn(url).then(async (res) => {
+  if (indexPromises.has(url)) return indexPromises.get(url);
+  const pr = fetchFn(url).then(async (res) => {
     if (!res.ok) throw new Error(`検索の索引を読めませんでした（${res.status}）`);
     const json = JSON.parse(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text());
     const [L0, A0] = json.meta.base, K = json.meta.scale;
     return json.items.map(([x, y, name, kind, place, reading = '']) => ({ name, kind, place, lon: L0 + x / K, lat: A0 + y / K, key: norm(name), all: norm(`${name}${reading}${kind}${place}`) }));
-  }).catch((e) => { indexPromise = null; throw e; });
-  return indexPromise;
+  }).catch((e) => { indexPromises.delete(url); throw e; });
+  indexPromises.set(url, pr);
+  return pr;
 }
 
 /** 索引から探す */
@@ -46,7 +48,9 @@ export function searchIndex(items, q, near = null, limit = 20) {
     if (!words.every((w) => it.all.includes(w))) continue;
     // 名前がそのまま → 名前が語で始まる → 名前に語を含む → 種類・町名だけで当たる、の順。同じ段では、駅・役所などを先、バス停・駐車場を後に、近い順
     const w0 = words.join('');
-    const tier = it.key === w0 ? 0 : it.key.startsWith(words[0]) ? 1 : it.key.includes(words[0]) ? 2 : 3;
+    // 「新宿駅」と打っても駅の「新宿」がいちばん上に来るように、駅は語の終わりの「駅」を外して比べる
+    const ws = it.kind === '駅' ? w0.replace(/駅$/, '') : w0, w1 = it.kind === '駅' ? words[0].replace(/駅$/, '') : words[0];
+    const tier = it.key === ws || it.key === w0 ? 0 : it.key.startsWith(w1) ? 1 : it.key.includes(w1) ? 2 : 3;
     const d = near ? Math.hypot((it.lon - near.lon) * 91000, (it.lat - near.lat) * 111000) : 0;
     hits.push({ it, score: tier * 100000 + (KIND_RANK[it.kind] ?? 1) * 20000 + Math.min(d, 19999) });
   }

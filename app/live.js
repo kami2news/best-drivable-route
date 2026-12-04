@@ -66,9 +66,26 @@ function setPoint(k, p) {
   state.hits[k] = null;
   state.result = null; state.selected = null;
   nm.setRoutes([], null);
+  if (k === 'to') { pushRecent(p); state.query.to = ''; }
+  if (k === 'from') { editFrom = false; state.query.from = ''; }
   drawPins();
   render();
-  if (state.from && state.to) nm.fit([[state.from.lon, state.from.lat], [state.to.lon, state.to.lat]], 60);
+  if (state.from && state.to) { nm.fit([[state.from.lon, state.from.lat], [state.to.lon, state.to.lat]], 60); findRoutes(); }
+  else if (k === 'to' && !state.from) useHere(); // 出発地はふだん現在地
+}
+
+/** 現在地を出発地にする（取れなければ、出発地を選んでもらう） */
+function useHere() {
+  if (!('geolocation' in navigator)) { editFrom = true; state.error = 'この端末では現在地を使えません。出発地を探して選んでください。'; render(); return; }
+  state.loading = { msg: '現在地を確かめています', ratio: 0.03 };
+  render();
+  navigator.geolocation.getCurrentPosition((pos) => {
+    state.loading = null;
+    const pt = { lon: pos.coords.longitude, lat: pos.coords.latitude, label: '現在地' };
+    if (!inRegion(pt)) { editFrom = true; state.error = `現在地が${REGION.name}の外です。出発地を探して選んでください。`; render(); return; }
+    state.error = null;
+    setPoint('from', pt);
+  }, (err) => { state.loading = null; editFrom = true; state.error = `現在地を取得できませんでした（${err.message}）。出発地を探して選んでください。`; render(); }, { enableHighAccuracy: true, timeout: 15000 });
 }
 
 // ---------------------------------------------------------------- 道路網と経路
@@ -361,26 +378,54 @@ function hitsHtml(k) {
 }
 const renderHits = (k) => { const el = document.getElementById(`hits-${k}`); if (el) el.innerHTML = hitsHtml(k); };
 /** 探す: 地域の索引（施設・駅・バス停）を先に、国土地理院の住所・地名検索を後に。近い順 */
-const SEARCH_URL = new URL('data/regions/yokohama-west-search.json.gz', BASE).href;
+const SEARCH_URLS = ['data/regions/shutoken-search.json.gz', 'data/regions/yokohama-west-search.json.gz'].map((u) => new URL(u, BASE).href);
 function nearPoint() { const c = nm.map.getCenter(); return state.from && state.from.label !== '現在地' ? { lon: c.lng, lat: c.lat } : state.from ?? { lon: c.lng, lat: c.lat }; }
 async function localHits(q) {
-  try { return searchIndex(await loadSearchIndex(SEARCH_URL), q, nearPoint(), 15); } catch { return []; }
+  const lists = await Promise.all(SEARCH_URLS.map((u) => loadSearchIndex(u).catch(() => [])));
+  const hits = searchIndex(lists.flat(), q, nearPoint(), 30);
+  const seen = new Set();
+  return hits.filter((h) => { const key = `${h.name}|${Math.round(h.lon * 500)}|${Math.round(h.lat * 500)}`; return seen.has(key) ? false : seen.add(key); }).slice(0, 12);
 }
 
-function pointBlock(k) {
-  const p = state[k], label = k === 'from' ? '出発地' : '目的地';
-  return `
-    <div class="km1-field">
-      <label class="km1-label" for="q-${k}">${label}</label>
-      <p class="pt__now">${p ? `<b>${esc(p.label)}</b>` : '<span class="note">まだ決まっていません</span>'}</p>
-      <span id="hint-${k}" class="km1-hint">店名・駅・住所で探します。例：セブン 鶴ヶ峰</span>
-      <form class="pt__row" data-search="${k}" role="search">
-        <input id="q-${k}" class="km1-input" type="search" name="q" aria-describedby="hint-${k}" value="${esc(state.query[k])}" autocomplete="off">
-        <button type="submit" class="km1-btn">${ki('search')}検索</button>
-        ${k === 'from' ? `<button type="button" class="km1-btn km1-btn--subtle" data-action="here">${ki('location')}現在地</button>` : ''}
-      </form>
-      <div id="hits-${k}">${hitsHtml(k)}</div>
-    </div>`;
+/** 行き先（DEC-030）: 目的地の検索を主役にする。出発地はふだん現在地で、変えるときだけ開く */
+const recent = store.get('navi-live.recent', []);
+function pushRecent(p) {
+  const i = recent.findIndex((r) => r.label === p.label && Math.abs(r.lon - p.lon) < 1e-4 && Math.abs(r.lat - p.lat) < 1e-4);
+  if (i >= 0) recent.splice(i, 1);
+  recent.unshift({ lon: p.lon, lat: p.lat, label: p.label });
+  recent.length = Math.min(recent.length, 8);
+  store.set('navi-live.recent', recent);
+}
+function recentHtml() {
+  if (!recent.length) return '<p class="note">駅・店・住所の名前で探すか、地図を長めにタップして選べます。</p>';
+  return `<ul role="list" class="km1-list km1-list--dividers" aria-label="最近の目的地">
+    <li class="km1-lsec"><h3 class="km1-lsec__head"><span class="km1-lsec__title">最近の目的地</span></h3>
+    <ul role="list" class="km1-lsec__list">${recent.map((r, i) => `<li class="km1-li"><button type="button" class="km1-li__primary" data-recent="${i}">
+      <span class="km1-li__lead">${ki('clock')}</span><span class="km1-li__text"><span class="km1-li__title">${esc(r.label)}</span></span></button></li>`).join('')}</ul></li></ul>`;
+}
+let editFrom = false;
+function searchCard() {
+  const k = editFrom ? 'from' : 'to';
+  const fromLabel = state.from ? state.from.label : '現在地';
+  return `<section class="km1-card where" aria-label="行き先">
+    <div class="where__from">
+      <span class="where__tag">出発</span>
+      <span class="where__name">${esc(fromLabel)}</span>
+      <button type="button" class="km1-btn km1-btn--subtle" data-action="edit-from" aria-expanded="${editFrom}">${editFrom ? '出発地をそのままにする' : '変える'}</button>
+      ${state.from && state.to ? `<button type="button" class="km1-btn km1-btn--subtle" data-action="swap">${ki('sync')}入れ替える</button>` : ''}
+    </div>
+    ${editFrom ? `<div class="row"><button type="button" class="km1-btn" data-action="here">${ki('location')}現在地を使う</button></div>` : ''}
+    <form class="where__search" data-search="${k}" role="search">
+      <label class="km1-label" for="q-${k}">${editFrom ? '出発地を探す' : '目的地'}</label>
+      <div class="pt__row">
+        <input id="q-${k}" class="km1-input where__input" type="search" name="q" placeholder="駅・店・住所（例：新宿駅、セブン 鶴ヶ峰）" value="${esc(state.query[k])}" autocomplete="off" enterkeyhint="search">
+        <button type="submit" class="km1-btn">${ki('search')}探す</button>
+      </div>
+    </form>
+    ${!editFrom && state.to && !state.query.to ? `<p class="where__to"><span class="where__tag">目的地</span><b>${esc(state.to.label)}</b></p>
+      ${state.from && !state.loading && !state.result ? `<div class="row"><button type="button" class="km1-btn km1-btn--primary" data-action="find">${ki('search')}この行き先で経路を出す</button></div>` : ''}` : ''}
+    <div id="hits-${k}">${state.hits[k] ? hitsHtml(k) : (!editFrom && !state.to && !state.query.to ? recentHtml() : '')}</div>
+  </section>`;
 }
 
 /** 候補の一覧の 1 行（選ぶと地図の線が変わる） */
@@ -405,52 +450,48 @@ function renderProgress() { const el = document.getElementById('prog'); if (el &
 let optsOpen = false;
 function screenPlan() {
   const r = state.result;
-  const ready = state.from && state.to;
   const sel = r?.ok ? r.candidates.find((c) => c.id === state.selected) : null;
+  const spec = VEHICLE_SPECS.find((x) => x.id === state.vehicleId) || VEHICLE_SPECS[0];
   const vOpts = VEHICLE_SPECS.map((s) => `<option value="${s.id}" ${s.id === state.vehicleId ? 'selected' : ''}>${esc(specName(s))}（全幅 ${s.widthMm.toLocaleString('ja-JP')}&nbsp;mm）</option>`).join('');
-  const now = new Date();
-  let out = `<div class="km1-page">
-    <header class="km1-page__head">
-      <div><h1 class="km1-page__title">経路</h1><p class="km1-page__sub">${esc(REGION.name)}　${num(clock(now))}&nbsp;現在</p></div>
-      <div class="km1-page__actions"><button type="button" class="km1-btn km1-btn--subtle" data-action="theme">${ki(nm.dark ? 'weather-sunny' : 'eye')}${nm.dark ? '昼の地図' : '夜の地図'}</button></div>
-    </header>`;
-  if (sel) {
-    const arrive = new Date(Date.now() + sel.timeS * 1000);
-    out += `<section class="km1-card km1-card--accent" aria-labelledby="lead-title"><h2 id="lead-title" class="km1-card__title">${esc(sel.label)}の経路</h2>
-      <div class="lead"><p class="lead__arrive">${clock(arrive)}<small>着</small></p>
-        <div><p class="lead__what">${sel.timeMin}&nbsp;分・${km(sel.distanceM)}&nbsp;km</p><p class="lead__sub">${esc(state.from.label)} → ${esc(state.to.label)}</p></div></div></section>`;
-  }
+  let out = `<div class="km1-page plan">`;
+  // 1) 行き先（主役）。経路が出たあとは結果を先に見せ、行き先は下にたたむ
+  if (!r?.ok) out += searchCard();
   if (state.loading) out += progressHtml();
-  if (state.error) out += alertHtml('danger', state.error, '通信の状態を確かめて、もう一度「経路を探す」を押してください。');
+  if (state.error) out += alertHtml('danger', state.error);
   if (r && !r.ok) out += alertHtml('danger', r.message);
-  if (r?.ok) {
+  if (r?.ok && sel) {
+    const arrive = new Date(Date.now() + sel.timeS * 1000);
     const far = Math.max(state.snap.from, state.snap.to) > 120;
-    if (far) out += alertHtml('warning', `地点から道路まで ${Math.round(Math.max(state.snap.from, state.snap.to))} m 離れています`, 'いちばん近い道路から計算しました。');
-    out += `<div class="row">
+    out += `<section class="km1-card km1-card--accent" aria-labelledby="lead-title">
+        <h2 id="lead-title" class="km1-card__title">${esc(state.to.label)}まで</h2>
+        <div class="lead"><p class="lead__arrive">${clock(arrive)}<small>着</small></p>
+          <div><p class="lead__what">${sel.timeMin}&nbsp;分・${km(sel.distanceM)}&nbsp;km</p><p class="lead__sub">${esc(sel.label)}・${esc(state.from.label)}から</p></div></div>
+      </section>
+      <div class="row plan__go">
         <button type="button" class="km1-btn km1-btn--primary" data-action="start">${ki('play')}案内を開始</button>
-        <button type="button" class="km1-btn" data-action="sim">GPS なしで試走</button></div>
+        <button type="button" class="km1-btn" data-action="sim">GPS なしで試走</button>
+        <button type="button" class="km1-btn km1-btn--subtle" data-action="change-dest">${ki('search')}行き先を変える</button>
+      </div>
+      ${far ? alertHtml('warning', `地点から道路まで ${Math.round(Math.max(state.snap.from, state.snap.to))} m 離れています`, 'いちばん近い道路から計算しました。') : ''}
       <ul role="list" class="km1-list km1-list--dividers" aria-label="候補">
-        <li class="km1-lsec"><h2 id="sec-cand" class="km1-lsec__head"><span class="km1-lsec__title">候補</span><span class="km1-lsec__count">${r.candidates.length}&nbsp;件</span></h2>
+        <li class="km1-lsec"><h2 id="sec-cand" class="km1-lsec__head"><span class="km1-lsec__title">ほかの経路</span><span class="km1-lsec__count">${r.candidates.length}&nbsp;件</span></h2>
           <ul role="list" class="km1-lsec__list" aria-labelledby="sec-cand">${r.candidates.map(candRow).join('')}</ul></li>
       </ul>
-      ${sel ? `<section aria-labelledby="sec-why"><h2 id="sec-why" class="km1-lsec__head"><span class="km1-lsec__title">この経路にした理由</span></h2>
+      <details class="plan__why"><summary>この経路にした理由と注意（${sel.reasons.length + sel.caveats.length}&nbsp;件）</summary>
         <ul class="reasons">${sel.reasons.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
-        ${sel.caveats.map((t) => alertHtml('info', t)).join('')}</section>` : ''}`;
+        ${sel.caveats.map((t) => alertHtml('info', t)).join('')}</details>`;
   }
-  out += `
-    <section aria-labelledby="sec-where"><h2 id="sec-where" class="km1-lsec__head"><span class="km1-lsec__title">行き先</span></h2>
-      ${pointBlock('from')}${pointBlock('to')}
-      <p class="note">地図をタップしても選べます。対象は点線の枠の中です。</p>
-    </section>
-    <section aria-labelledby="sec-veh"><h2 id="sec-veh" class="km1-lsec__head"><span class="km1-lsec__title">車両</span></h2>
-      <div class="km1-field"><label class="km1-label" for="veh">車種</label><select class="km1-select" id="veh" data-action="vehicle">${vOpts}</select></div>
-      <label class="km1-check"><input class="km1-check__box" type="checkbox" data-action="usetime" ${state.useTime ? 'checked' : ''}>いまの時刻の時間帯規制（通学路の通行止めなど）を考える</label>
-    </section>
-    ${r?.ok ? `<div class="row"><button type="button" class="km1-btn" data-action="find" ${ready && !state.loading ? '' : 'aria-disabled="true"'}>${ki('sync')}経路を探し直す</button></div>`
-      : `<div class="row"><button type="button" class="km1-btn km1-btn--primary" data-action="find" ${ready && !state.loading ? '' : 'aria-disabled="true"'}>${ki('search')}経路を探す</button>${ready ? '' : '<span class="km1-hint">出発地と目的地を決めてください。</span>'}</div>`}
+  // 2) 車両（いつも使う 1 台を覚えておく。変えるときだけ選ぶ）
+  out += `<div class="km1-acc"><div class="km1-acc__item ${vehOpen ? 'km1-acc__item--open' : ''}">
+      <h2 class="km1-acc__heading"><button type="button" class="km1-acc__btn" data-action="veh" aria-expanded="${vehOpen}" aria-controls="veh-panel"><span class="km1-acc__chev">${ki('chevron-right')}</span><span class="km1-acc__title">車両：${esc(specName(spec))}</span><span class="km1-acc__meta">全幅 ${spec.widthMm.toLocaleString('ja-JP')}&nbsp;mm</span></button></h2>
+      <div id="veh-panel" class="km1-acc__panel" ${vehOpen ? '' : 'hidden'}>
+        <div class="km1-field"><label class="km1-label" for="veh">車種</label><select class="km1-select" id="veh" data-action="vehicle">${vOpts}</select></div>
+        <label class="km1-check"><input class="km1-check__box" type="checkbox" data-action="usetime" ${state.useTime ? 'checked' : ''}>いまの時刻の時間帯規制（通学路の通行止めなど）を考える</label>
+      </div></div></div>
     <div class="km1-acc"><div class="km1-acc__item ${optsOpen ? 'km1-acc__item--open' : ''}">
       <h2 class="km1-acc__heading"><button type="button" class="km1-acc__btn" data-action="opts" aria-expanded="${optsOpen}" aria-controls="opts-panel"><span class="km1-acc__chev">${ki('chevron-right')}</span><span class="km1-acc__title">地図の設定</span></button></h2>
       <div id="opts-panel" class="km1-acc__panel" ${optsOpen ? '' : 'hidden'}>
+        <div class="row"><button type="button" class="km1-btn" data-action="theme">${ki(nm.dark ? 'weather-sunny' : 'eye')}${nm.dark ? '昼の地図にする' : '夜の地図にする'}</button></div>
         <fieldset class="km1-fgroup"><legend class="km1-label">施設の記号（止まっているときだけ）</legend>
           ${[['fuel', 'ガソリンスタンド'], ['grocery', 'コンビニ・スーパー'], ['parking', '駐車場（名前のあるもの）']].map(([k, t]) => `<label class="km1-check"><input class="km1-check__box" type="checkbox" data-opt="poi" value="${k}" ${mapOpts.poiKinds.includes(k) ? 'checked' : ''}>${t}</label>`).join('')}
         </fieldset>
@@ -463,12 +504,13 @@ function screenPlan() {
           <li><i style="--legend:var(--red-600)"></i>通行止め</li><li><i class="dash" style="--legend:var(--orange-700)"></i>時間帯規制</li><li><i style="--legend:var(--brand)"></i>経路</li><li><i style="--legend:var(--magenta-700, var(--danger))"></i>この車には狭い道（拡大時）</li>
         </ul>
       </div></div></div>
-    <p class="note">判定に使った車両：${esc(describeVehicle(vehicle()))}。運転負荷の係数は${PARAMS_STATUS}です。規制は JARTIC のデータで、すべてではありません。実際の運転では現地の標識に従ってください。</p>
+    <p class="note">${esc(REGION.name)}で使えます。判定に使った車両：${esc(describeVehicle(vehicle()))}。運転負荷の係数は${PARAMS_STATUS}です。規制は JARTIC のデータで、すべてではありません。実際の運転では現地の標識に従ってください。</p>
     <p class="note">${esc(LIVE_ATTRIBUTION)}</p>
     <p class="note">designed by KM1</p>
   </div>`;
   return out;
 }
+let vehOpen = false;
 
 const ARROW_SVG = (m, size = 64) => {
   const rot = { straight: 0, 'slight-left': -40, left: -90, 'sharp-left': -135, 'slight-right': 40, right: 90, 'sharp-right': 135 }[m] ?? 0;
@@ -537,20 +579,29 @@ function render() {
 // ---------------------------------------------------------------- 操作
 
 const panel = document.getElementById('panel');
-panel.addEventListener('submit', async (ev) => {
+/** 探す: 首都圏の索引（駅・町名・施設）と横浜市西部の詳しい索引を先に、国土地理院の住所・地名検索を後に。近い順 */
+let searchSeq = 0;
+async function runSearch(k, q, { gsi = true } = {}) {
+  const seq = ++searchSeq;
+  const near = nearPoint();
+  const [local, g] = await Promise.all([localHits(q), gsi ? searchPlaces(q).catch(() => []) : []]);
+  if (seq !== searchSeq) return; // 打ち続けているあいだの古い答えは捨てる
+  const seen = new Set(local.map((h) => `${h.name}|${Math.round(h.lon * 200)}|${Math.round(h.lat * 200)}`));
+  const addr = g.filter((h) => !seen.has(`${h.name}|${Math.round(h.lon * 200)}|${Math.round(h.lat * 200)}`))
+    .map((h) => ({ ...h, sub: '住所・地名', distM: Math.round(Math.hypot((h.lon - near.lon) * 91000, (h.lat - near.lat) * 111000)) }))
+    .sort((a, b) => a.distM - b.distM);
+  state.hits[k] = [...local, ...addr].map((h) => ({ ...h, in: inRegion(h) })).sort((a, b) => b.in - a.in).slice(0, 20);
+  renderHits(k);
+}
+panel.addEventListener('submit', (ev) => {
   const k = ev.target.dataset.search;
   if (!k) return;
   ev.preventDefault();
   const q = ev.target.q.value.trim();
   state.query[k] = q;
-  if (!q) return;
-  const [local, gsi] = await Promise.all([localHits(q), searchPlaces(q).catch(() => [])]);
-  const near = nearPoint();
-  const merged = [...local, ...gsi.map((h) => ({ ...h, sub: '住所・地名', distM: Math.round(Math.hypot((h.lon - near.lon) * 91000, (h.lat - near.lat) * 111000)) }))];
-  state.hits[k] = merged.map((h) => ({ ...h, in: inRegion(h) })).sort((a, b) => b.in - a.in).slice(0, 25);
-  renderHits(k);
+  if (q) runSearch(k, q);
 });
-// 打ちながら候補を出す（地域の索引だけ。住所の検索は「検索」を押したとき）
+// 打ちながら候補を出す（索引はすぐ、住所の検索は打つ手が止まってから）
 let typeTimer = null;
 panel.addEventListener('input', (ev) => {
   const f = ev.target.closest('form[data-search]');
@@ -558,11 +609,8 @@ panel.addEventListener('input', (ev) => {
   const k = f.dataset.search, q = ev.target.value;
   state.query[k] = q;
   clearTimeout(typeTimer);
-  typeTimer = setTimeout(async () => {
-    if (q.trim().length < 2) { state.hits[k] = null; renderHits(k); return; }
-    state.hits[k] = (await localHits(q)).map((h) => ({ ...h, in: true }));
-    renderHits(k);
-  }, 180);
+  if (q.trim().length < 1) { state.hits[k] = null; renderHits(k); return; }
+  typeTimer = setTimeout(() => runSearch(k, q.trim(), { gsi: q.trim().length >= 2 }), 250);
 });
 panel.addEventListener('change', (ev) => {
   const o = ev.target.dataset.opt;
@@ -576,6 +624,8 @@ panel.addEventListener('change', (ev) => {
 
 });
 document.addEventListener('click', (ev) => {
+  const rec = ev.target.closest('[data-recent]');
+  if (rec) { const r = recent[+rec.dataset.recent]; if (r) setPoint('to', { ...r }); return; }
   const hit = ev.target.closest('[data-hit]');
   if (hit) {
     const [k, i] = hit.dataset.hit.split(':');
@@ -599,15 +649,11 @@ document.addEventListener('click', (ev) => {
   else if (a === 'list') { state.nav.showList = !state.nav.showList; render(); nm.map.resize(); }
   else if (a === 'follow') { follow = true; if (state.nav.pos) nm.setMe([state.nav.pos.lon, state.nav.pos.lat], state.nav.bearing, true); render(); }
   else if (a === 'theme') { nm.setDark(!nm.dark); render(); }
-  else if (a === 'here') {
-    if (!('geolocation' in navigator)) { state.error = 'この端末では現在地を使えません。'; render(); return; }
-    navigator.geolocation.getCurrentPosition((p) => {
-      const pt = { lon: p.coords.longitude, lat: p.coords.latitude, label: '現在地' };
-      if (!inRegion(pt)) { state.error = '現在地が対象の地域の外です。地図をタップするか、住所で選んでください。'; render(); return; }
-      state.error = null;
-      setPoint('from', pt);
-    }, (err) => { state.error = `現在地を取得できませんでした（${err.message}）`; render(); }, { enableHighAccuracy: true, timeout: 15000 });
-  }
+  else if (a === 'here') useHere();
+  else if (a === 'edit-from') { editFrom = !editFrom; state.hits.from = null; render(); if (editFrom) document.getElementById('q-from')?.focus(); }
+  else if (a === 'swap') { const f = state.from, t = state.to; state.from = t; state.to = f; store.set('navi-live.from', t); store.set('navi-live.to', f); state.result = null; drawPins(); render(); findRoutes(); }
+  else if (a === 'change-dest') { state.result = null; state.selected = null; nm.setRoutes([], null); render(); document.getElementById('q-to')?.focus(); }
+  else if (a === 'veh') { vehOpen = !vehOpen; render(); }
 });
 
 drawPins();

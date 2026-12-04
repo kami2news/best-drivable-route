@@ -89,3 +89,14 @@ html, body { margin: 0; height: 100%; background: var(--surface); color: var(--i
 .pt__now { margin: 0 0 var(--space-xs); }
 .km1-field + .km1-field { margin-top: var(--space-lg); }
 @media (max-width: 359px) { .live__area { display: none; } }
+/* 行き先（DEC-030）: 目的地の検索を主役に。出発地はふだん現在地で、1 行にたたむ */
+.where { display: flex; flex-direction: column; gap: var(--space-md); }
+.where__from, .where__to { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; margin: 0; font: 400 14px/20px var(--font-sans); }
+.where__tag { flex: none; padding: 0 var(--space-sm); border-radius: var(--radius-sm); background: var(--surface-2, var(--gray-100)); color: var(--ink-secondary); font: 600 12px/20px var(--font-sans); }
+.where__name { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.where__search { display: flex; flex-direction: column; gap: var(--space-xs); }
+.where__input { font-size: 16px; } /* スマホで打つときに画面が勝手に拡大しないよう 16px */
+.plan__go .km1-btn--primary { flex: 1 1 auto; }
+.plan__why summary { cursor: pointer; font: 600 14px/20px var(--font-sans); padding: var(--space-sm) 0; }
+.plan__why .km1-alert { margin-top: var(--space-sm); }
+.km1-acc__meta { margin-left: auto; font: 400 12px/18px var(--font-sans); color: var(--ink-secondary); }

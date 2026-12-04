@@ -1,4 +1,4 @@
-// 実地図版（DEC-016）: 旭区・瀬谷区・保土ケ谷区・緑区とその周辺で、実際の道路データから経路を出す。
+// 実地図版（DEC-016）: 東京・神奈川・千葉（DEC-029）で、実際の道路データから経路を出す。
 // 流れ: 出発地（現在地・住所検索・地図をタップ）と目的地を決める → 車両を選ぶ → 経路を探す
 //       → 候補を比べる（自動では案内を始めない。要件 2-1）→ 案内開始（GPS で現在地を追う）
 import { RoadGraph, DEFAULT_OPTIONS, planRoutes, resolveWidth, describeVehicle, PARAMS_STATUS } from '../engine/index.js';

@@ -45,7 +45,8 @@ export function searchIndex(items, q, near = null, limit = 20) {
   if (!words.length) return [];
   const hits = [];
   for (const it of items) {
-    if (!words.every((w) => it.all.includes(w))) continue;
+    // 駅は「〇〇駅」と打っても読みがなに邪魔されず当たるよう、語の終わりの「駅」を外しても比べる
+    if (!words.every((w) => it.all.includes(w) || (it.kind === '駅' && w.endsWith('駅') && it.all.includes(w.slice(0, -1))))) continue;
     // 名前がそのまま → 名前が語で始まる → 名前に語を含む → 種類・町名だけで当たる、の順。同じ段では、駅・役所などを先、バス停・駐車場を後に、近い順
     const w0 = words.join('');
     // 「新宿駅」と打っても駅の「新宿」がいちばん上に来るように、駅は語の終わりの「駅」を外して比べる
@@ -55,6 +56,13 @@ export function searchIndex(items, q, near = null, limit = 20) {
     hits.push({ it, score: tier * 100000 + (KIND_RANK[it.kind] ?? 1) * 20000 + Math.min(d, 19999) });
   }
   hits.sort((a, b) => a.score - b.score);
-  return hits.slice(0, limit).map(({ it }) => ({ name: it.name, sub: [it.kind, it.place].filter(Boolean).join('・'), lon: it.lon, lat: it.lat, source: 'osm',
+  // 同じ名前・同じ種類で 500 m 以内のもの（鉄道会社ごとの同じ駅など）は 1 つにまとめる
+  const kept = [];
+  for (const h of hits) {
+    if (kept.length >= limit) break;
+    if (kept.some((k) => k.it.name === h.it.name && k.it.kind === h.it.kind && Math.hypot((k.it.lon - h.it.lon) * 91000, (k.it.lat - h.it.lat) * 111000) < 500)) continue;
+    kept.push(h);
+  }
+  return kept.map(({ it }) => ({ name: it.kind === '駅' && !/駅$/.test(it.name) ? `${it.name}駅` : it.name, sub: [it.kind, it.place].filter(Boolean).join('・'), lon: it.lon, lat: it.lat, source: 'osm',
     distM: near ? Math.round(Math.hypot((it.lon - near.lon) * 91000, (it.lat - near.lat) * 111000)) : null }));
 }

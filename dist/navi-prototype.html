@@ -1541,7 +1541,8 @@ class RoadGraph {
       if (!l.oneway) this._addArc(l, l.to, l.from, 'r');
     }
     // A* の下限見積もり用: 最高速度と「リンク長 ÷ 直線距離」の最小値（見積もりが実際を超えないように）
-    this.maxSpeedMps = Math.max(...links.map((l) => l.speedKmh / 3.6));
+    // 区間が多いと Math.max(...配列) は呼び出しの深さを超えるので、ループで求める（首都圏、DEC-029）
+    this.maxSpeedMps = links.reduce((m, l) => Math.max(m, l.speedKmh / 3.6), 0);
     let ratio = 1;
     for (const l of links) {
       const a = this.nodes.get(l.from), b = this.nodes.get(l.to);

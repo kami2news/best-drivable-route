@@ -397,7 +397,7 @@ function pushRecent(p) {
   store.set('navi-live.recent', recent);
 }
 function recentHtml() {
-  if (!recent.length) return '<p class="note">駅・店・住所の名前で探すか、地図を長めにタップして選べます。</p>';
+  if (!recent.length) return '<p class="note">例：新宿駅、セブン 鶴ヶ峰、横浜市旭区役所。地図をタップして選ぶこともできます。</p>';
   return `<ul role="list" class="km1-list km1-list--dividers" aria-label="最近の目的地">
     <li class="km1-lsec"><h3 class="km1-lsec__head"><span class="km1-lsec__title">最近の目的地</span></h3>
     <ul role="list" class="km1-lsec__list">${recent.map((r, i) => `<li class="km1-li"><button type="button" class="km1-li__primary" data-recent="${i}">
@@ -418,7 +418,7 @@ function searchCard() {
     <form class="where__search" data-search="${k}" role="search">
       <label class="km1-label" for="q-${k}">${editFrom ? '出発地を探す' : '目的地'}</label>
       <div class="pt__row">
-        <input id="q-${k}" class="km1-input where__input" type="search" name="q" placeholder="駅・店・住所（例：新宿駅、セブン 鶴ヶ峰）" value="${esc(state.query[k])}" autocomplete="off" enterkeyhint="search">
+        <input id="q-${k}" class="km1-input where__input" type="search" name="q" placeholder="駅・店・住所で探す" value="${esc(state.query[k])}" autocomplete="off" enterkeyhint="search">
         <button type="submit" class="km1-btn">${ki('search')}探す</button>
       </div>
     </form>

@@ -11,9 +11,11 @@ import { decodeCompactJartic, applyJartic, applyWidthEvidence, attachSignalEstim
 
 /** 対象の地域（この範囲の JARTIC を置いている） */
 export const REGION = Object.freeze({
-  id: 'yokohama-west', name: '横浜市 旭区・瀬谷区・保土ケ谷区・緑区とその周辺',
-  bbox: [139.455, 35.425, 139.625, 35.555], jartic: 'data/regions/yokohama-west-jartic.json.gz', jarticMonth: '2026-10',
-  osm: 'data/regions/yokohama-west-osm.json.gz',
+  // 首都圏（DEC-029）。道路網は data/regions/shutoken/ の区画（tools/build-metro.mjs）。
+  // JARTIC はいま横浜市西部の切り出しだけ（区画の外は規制なし）。自前の地図タイルと店名の検索も横浜市西部だけ
+  id: 'shutoken', name: '東京都・神奈川県・千葉県',
+  bbox: [138.91577, 34.61682, 141.12493, 36.1041], jartic: 'data/regions/yokohama-west-jartic.json.gz', jarticMonth: '2026-10',
+  osm: 'data/regions/shutoken-osm.json.gz',
 });
 
 export const LIVE_ATTRIBUTION = '地図：国土地理院ベクトルタイルを加工／道路：国土地理院／規制：JARTIC 交通規制情報／信号・施設・バス路線：© OpenStreetMap contributors';
@@ -424,8 +426,8 @@ export function chunkKeysFor(index, bbox) {
 
 const chunkCache = new Map();
 /** 区画を 1 つ読む（同じ区画は 1 回だけ） */
-export function fetchChunk(dir, key, fetchFn = fetch.bind(globalThis)) {
-  const url = `${dir}c/${key}.json.gz`;
+export function fetchChunk(dir, key, fetchFn = fetch.bind(globalThis), kind = 'c') {
+  const url = `${dir}${kind}/${key}.json.gz`;
   if (!chunkCache.has(url)) {
     chunkCache.set(url, fetchFn(url).then((res) => {
       if (!res.ok) throw new Error(`道路データの区画 ${key} を読めませんでした（${res.status}）`);
@@ -453,20 +455,31 @@ export async function loadRegionChunks(points, opt = {}) {
     chunkIndexCache.set(dir, index);
   }
   const bbox = boundsFor(points, opt.marginM ?? 1500);
-  const [x0, y1] = tileKey(index.z, bbox[0], bbox[1]), [x1, y0] = tileKey(index.z, bbox[2], bbox[3]);
-  const have = new Set(index.chunks), keys = [];
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (have.has(`${x}-${y}`)) keys.push(`${x}-${y}`);
+  const keysIn = (z, b, have) => {
+    const [x0, y1] = tileKey(z, b[0], b[1]), [x1, y0] = tileKey(z, b[2], b[3]), out = [];
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (have.has(`${x}-${y}`)) out.push(`${x}-${y}`);
+    return out;
+  };
+  const have = new Set(index.chunks);
+  let keys = keysIn(index.z, bbox, have), mainKeys = [];
+  // 遠くへの経路（DEC-029）: 細かい区画が多すぎるときは、出発地・目的地の近く（3 km）だけ細かい区画を読み、間は幹線だけの区画を読む
+  const MAX_DETAIL = opt.maxDetailChunks ?? 100;
+  if (keys.length > MAX_DETAIL && index.main?.length) {
+    keys = [...new Set(points.flatMap((p) => keysIn(index.z, boundsFor([p], 3000), have)))];
+    mainKeys = keysIn(index.mainZ, bbox, new Set(index.main));
+  }
   const nodes = new Map(), links = new Map(), pois = new Map();
-  await pool(keys, 6, async (k) => {
-    const c = await fetchChunk(dir, k, fetchFn);
-    for (const nd of c.nodes) nodes.set(nd.id, nd);
+  const jobs = [...keys.map((k) => ['c', k]), ...mainKeys.map((k) => ['m', k])];
+  await pool(jobs, 6, async ([kind, k]) => {
+    const c = await fetchChunk(dir, k, fetchFn, kind);
+    for (const nd of c.nodes) if (!nodes.has(nd.id) || nd.signal) nodes.set(nd.id, nd);
     for (const l of c.links) links.set(l.id, l);
     for (const p of c.pois || []) pois.set(p.id, p);
   }, (d, n) => say(`道路データを読み込み中（${d}/${n}）`, 0.1 + (0.8 * d) / n));
   const area = largestComponent({ meta: { name: index.name, note: index.note, builtOn: index.builtOn }, nodes: [...nodes.values()], links: [...links.values()] });
   const keep = new Set(area.nodes.map((nd) => nd.id));
   area.pois = [...pois.values()].filter((p) => !p.nodeId || keep.has(p.nodeId));
-  return { area, bbox, origin: index.origin, stats: { chunks: keys.length, builtOn: index.builtOn, paramsVersion: index.paramsVersion, nodes: area.nodes.length, links: area.links.length } };
+  return { area, bbox, origin: index.origin, stats: { chunks: keys.length, mainChunks: mainKeys.length, builtOn: index.builtOn, paramsVersion: index.paramsVersion, nodes: area.nodes.length, links: area.links.length } };
 }
 
 /** 道路網の座標（m）を緯度経度に戻す */

@@ -44,8 +44,9 @@ test('範囲: 地域の外は切り、タイルを数える', () => {
   const b = boundsFor([{ lon: 139.46, lat: 35.43 }, { lon: 139.47, lat: 35.44 }], 1200);
   assert.ok(b[0] >= REGION.bbox[0] && b[1] >= REGION.bbox[1]);
   assert.ok(tilesFor(b).length > 0);
-  assert.equal(inRegion({ lon: 139.7, lat: 35.68 }), false);
+  assert.equal(inRegion({ lon: 140.5, lat: 36.5 }), false); // 茨城県の北部（首都圏の範囲の外）
   assert.equal(inRegion({ lon: 139.5455, lat: 35.4745 }), true);
+  assert.equal(inRegion({ lon: 139.7, lat: 35.68 }), true); // 新宿（DEC-029 で範囲に入った）
 });
 
 test('JARTIC の切り出し: 地域のファイルを読み、範囲で絞れる', () => {

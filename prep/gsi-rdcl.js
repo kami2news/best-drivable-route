@@ -66,7 +66,18 @@ export function parseRdcl(text) {
  * 区間を道路網にする。端点が同じ座標（1e-5 度、約 1 m）の区間どうしをつなぐ。
  * 座標は原点（origin）からのメートル（x＝東、y＝北）に直す。
  */
-export function rdclToArea(segments, { name, origin, date, source = '国土地理院 道路中心線（ベクトルタイル提供実験）', edgeWidths = null, edgeSource = '国土地理院 地理院地図Vector の道路縁から計算（20 パーセンタイル）', edgeDate = date } = {}) {
+/** 位置の鍵（経度・緯度の 10 万倍の整数）から、短い ID を作る */
+function nodeIdOf(k) { const [a, b] = k.split(',').map(Number); return `${a.toString(36)}.${b.toString(36)}`; }
+/** 文字列の短いハッシュ（36 進 7 桁） */
+function hash36(str) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36).slice(0, 7);
+}
+
+export function rdclToArea(segments, { name, origin, date, source = '国土地理院 道路中心線（ベクトルタイル提供実験）', edgeWidths = null, edgeSource = '国土地理院 地理院地図Vector の道路縁から計算（20 パーセンタイル）', edgeDate = date, globalIds = false } = {}) {
   const lat0 = origin?.[1] ?? segments[0].lonlat[0][1];
   const lon0 = origin?.[0] ?? segments[0].lonlat[0][0];
   const mPerDegLat = 111320, mPerDegLon = 111320 * Math.cos((lat0 * Math.PI) / 180);
@@ -84,7 +95,8 @@ export function rdclToArea(segments, { name, origin, date, source = '国土地�
   const nodes = new Map();
   const nodeOf = (ll) => {
     const k = find(key(ll));
-    if (!nodes.has(k)) { const [x, y] = toXY(ll); nodes.set(k, { id: `g${nodes.size}`, name: null, x, y, signal: null, visibility: null, lon: ll[0], lat: ll[1] }); }
+    // globalIds: 区画を分けて作っても同じ交差点が同じ ID になるよう、位置から ID を作る（首都圏の DB、DEC-029）
+    if (!nodes.has(k)) { const [x, y] = toXY(ll); nodes.set(k, { id: globalIds ? nodeIdOf(k) : `g${nodes.size}`, name: null, x, y, signal: null, visibility: null, lon: ll[0], lat: ll[1] }); }
     return nodes.get(k).id;
   };
   const links = [];
@@ -106,7 +118,7 @@ export function rdclToArea(segments, { name, origin, date, source = '国土地�
     const r = RANK[s.rank];
     const { roadClass, speedKmh } = classify(s.cat, s.rank);
     links.push({
-      id: `${s.rid}#${links.length}`, from, to,
+      id: globalIds ? `${s.rid}#${hash36(from + '|' + to)}` : `${s.rid}#${links.length}`, from, to,
       name: CATEGORY[s.cat] || '道路', // 道路名のデータはないので種別だけ（幅は widthRange・widths に持つ）
       roadClass, residential: roadClass === 'residential', lengthM: Math.round(lengthM * 10) / 10, speedKmh,
       // 道路縁から測れた区間は実測扱い（道路の全幅。歩道を含むことがある）、測れなかった区間は幅員区分だけ

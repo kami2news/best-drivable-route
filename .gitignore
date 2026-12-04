@@ -2,3 +2,4 @@ node_modules/
 shots/
 .DS_Store
 data/navi.sqlite
+data/shutoken.sqlite

@@ -474,7 +474,7 @@ function screenPlan() {
       </div>
       ${far ? alertHtml('warning', `地点から道路まで ${Math.round(Math.max(state.snap.from, state.snap.to))} m 離れています`, 'いちばん近い道路から計算しました。') : ''}
       <ul role="list" class="km1-list km1-list--dividers" aria-label="候補">
-        <li class="km1-lsec"><h2 id="sec-cand" class="km1-lsec__head"><span class="km1-lsec__title">ほかの経路</span><span class="km1-lsec__count">${r.candidates.length}&nbsp;件</span></h2>
+        <li class="km1-lsec"><h2 id="sec-cand" class="km1-lsec__head"><span class="km1-lsec__title">経路の候補</span><span class="km1-lsec__count">${r.candidates.length}&nbsp;件</span></h2>
           <ul role="list" class="km1-lsec__list" aria-labelledby="sec-cand">${r.candidates.map(candRow).join('')}</ul></li>
       </ul>
       <details class="plan__why"><summary>この経路にした理由と注意（${sel.reasons.length + sel.caveats.length}&nbsp;件）</summary>

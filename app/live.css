@@ -38,7 +38,7 @@ html, body { margin: 0; height: 100%; background: var(--surface); color: var(--i
 .live--driving .live__head { display: none; }
 .live--driving .live__body { grid-template-columns: 1fr; grid-template-rows: 1fr; }
 .live--driving .live__panel { display: none; }
-.live--driving.live--list .live__panel { display: block; position: absolute; z-index: 900; inset: 0 0 0 auto; width: min(480px, 100%); box-shadow: var(--shadow-28); } /* km1-allow: SHADOW 地図の上に浮く面 */
+.live--driving.live--list .live__panel { display: block; position: absolute; z-index: 900; inset: 0 0 0 auto; box-sizing: border-box; width: min(480px, 100%); box-shadow: var(--shadow-28); } /* km1-allow: SHADOW 地図の上に浮く面 */
 
 .live__banner { position: absolute; z-index: 800; top: var(--space-sm); left: var(--space-sm); right: var(--space-sm); box-shadow: var(--shadow-16); } /* km1-allow: SHADOW 地図の上に浮く面 */
 .live__banner[hidden], .live__drivebar[hidden], .live__inset[hidden] { display: none; }
@@ -100,3 +100,48 @@ html, body { margin: 0; height: 100%; background: var(--surface); color: var(--i
 .plan__why summary { cursor: pointer; font: 600 14px/20px var(--font-sans); padding: var(--space-sm) 0; }
 .plan__why .km1-alert { margin-top: var(--space-sm); }
 .km1-acc__meta { margin-left: auto; font: 400 12px/18px var(--font-sans); color: var(--ink-secondary); }
+
+/* ---- 道路の詳しい情報（DEC-031） */
+.road-info { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
+.road-info p { margin: 0; }
+.road-info__title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); font: 600 16px/22px var(--font-sans); overflow-wrap: anywhere; }
+.road-info__sub { font: 400 12px/18px var(--font-sans); color: var(--ink-secondary); }
+.road-info__rows { display: grid; grid-template-columns: auto 1fr; gap: var(--space-xxs) var(--space-md); margin: var(--space-xs) 0 0; font: 400 13px/18px var(--font-sans); }
+.road-info__row { display: contents; }
+.road-info__row dt { color: var(--ink-secondary); white-space: nowrap; }
+.road-info__row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.road-info__row dd small { display: block; font: 400 11px/16px var(--font-sans); color: var(--ink-tertiary); }
+.road-info__row--warning dd { color: var(--warning-ink); font-weight: 600; }
+.road-info__row--danger dd { color: var(--danger-ink); font-weight: 600; }
+.road-info__more summary { cursor: pointer; font: 600 13px/20px var(--font-sans); padding: var(--space-xxs) 0; }
+.road-info__classes { list-style: none; margin: 0; padding: 0; }
+.road-info__classes li { display: flex; justify-content: space-between; gap: var(--space-sm); padding: var(--space-xxs) 0; border-bottom: 1px solid var(--stroke-subtle); font: 400 12px/18px var(--font-sans); }
+.road-info__classes li[aria-current] { font-weight: 600; }
+.map-pop__go { flex-wrap: wrap; gap: var(--space-xs); margin-top: var(--space-xs); }
+.maplibregl-popup-content .road-slot { max-height: 36vh; overflow: auto; }
+/* 路線番号: 案内標識の色（一般道は青、高速は緑）の小さな札 */
+.road-ref { display: inline-block; padding: 0 var(--space-xs); border-radius: var(--radius-sm); background: var(--blue-700); color: #ffffff; font: 600 11px/18px var(--font-sans); white-space: nowrap; } /* km1-allow: COLOR 道路標識の色 */
+.road-ref--exp { background: var(--green-700); }
+/* 通る道路（経路の区間ごとの説明） */
+.plan__roads summary { cursor: pointer; font: 600 14px/20px var(--font-sans); padding: var(--space-sm) 0; }
+.secs { list-style: none; margin: 0; padding: 0; }
+.sec { border-bottom: 1px solid var(--stroke-subtle); }
+.sec__btn { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-xxs); width: 100%; padding: var(--space-sm) var(--space-xs); cursor: pointer; }
+.sec__btn:hover { background: var(--surface-hover); }
+.sec__btn:focus-visible { outline: 2px solid var(--focus-ring, var(--brand)); outline-offset: -2px; }
+.sec__head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-sm); }
+.sec__title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); font: 600 14px/20px var(--font-sans); overflow-wrap: anywhere; }
+.sec__len { flex: none; font: 400 13px/20px var(--font-sans-en); color: var(--ink-secondary); }
+.sec__facts { display: flex; justify-content: space-between; gap: var(--space-sm); font: 400 12px/18px var(--font-sans); color: var(--ink-secondary); }
+.sec__at { flex: none; font-variant-numeric: tabular-nums; }
+.sec__cautions { display: flex; flex-wrap: wrap; gap: var(--space-xxs); }
+.sec--current .sec__btn { box-shadow: inset 3px 0 0 var(--brand); background: var(--brand-tint); }
+.sec--done { opacity: 0.6; }
+/* 走行中: いま走っている道路 */
+.roadstrip { padding: var(--space-xs) var(--space-md); border: 1px solid var(--stroke); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-8); } /* km1-allow: SHADOW 地図の上に浮く面 */
+.roadstrip p { margin: 0; }
+.roadstrip__now { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); font: 400 14px/20px var(--font-sans); }
+.roadstrip__facts { color: var(--ink-secondary); font-size: 12px; }
+.roadstrip__next { font: 400 12px/18px var(--font-sans); color: var(--ink-secondary); }
+.road-detail { margin-bottom: var(--space-md); }
+.road-more { align-self: flex-start; }

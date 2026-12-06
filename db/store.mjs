@@ -100,6 +100,13 @@ export function addWidthObservation(db, areaId, linkId, { valueM, source, date }
     .run(areaId, linkId, valueM, source, date, at);
 }
 
+/** 道路の項目の観測を溜める（DEC-031）。obs: [{ attr, value, source, date }]。同じ出典・日付なら値を上書き */
+export function addAttrObservations(db, areaId, linkId, obs, at = nowIso()) {
+  const st = db.prepare(`INSERT INTO link_attr_observations (area_id, link_id, attr, value_json, source, observed_on, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (area_id, link_id, attr, source, observed_on) DO UPDATE SET value_json = excluded.value_json, recorded_at = excluded.recorded_at`);
+  for (const o of obs) st.run(areaId, linkId, o.attr, JSON.stringify(o.value), o.source, o.date, at);
+}
+
 /** DB の道路網を、区分別の狭路レベルなしで読む（計算の入力用） */
 function readRawArea(db, areaId) {
   const a = db.prepare('SELECT meta_json FROM areas WHERE area_id = ?').get(areaId);

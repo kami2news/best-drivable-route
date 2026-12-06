@@ -18,13 +18,15 @@ engine/            経路エンジン（依存なしの JavaScript、ブラウ�
   router.js        候補生成（おすすめ・速さ・走りやすさ）、推奨理由、案内の手順
   schema.js        道路データの形式チェック（docs/data-model.md）
   reports.js       ユーザー報告の検査・集計・自分の報告の反映（v0.9 §28）
-prep/              データの下ごしらえ（道路縁から幅員を計算、国土地理院の道路中心線を道路網に変換）
+prep/              データの下ごしらえ（道路縁から幅員を計算、国土地理院の道路中心線を道路網に変換、
+                   OpenStreetMap の道路名・車線・一方通行の当てはめ（enrich.js）、標高タイルからの勾配とカーブの半径（dem.js））
 data/sample-area.js  架空の検証用道路網
 data/real/          実データ（国土地理院の道路中心線と道路縁からの幅員、OpenStreetMap の地物。鶴ヶ峰駅周辺）
 data/tsurugamine-area.js  画面試作用に変換した道路網（node tools/gen-real-area.mjs で作り直す）
 data/vehicles.js     日本車 27 項目の寸法（メーカー諸元、出典つき）
 db/                schema.sql（道路・車両 DB の表）、store.mjs（読み書き）。npm run db で data/navi.sqlite を作る
 app/               画面試作（KM1 準拠。検索（経由地 5 か所まで）→ 条件と候補 → 案内中 → 到着・道路の報告）
+                   live.html が実地図版。roadinfo.js は道路の詳しい情報（道路を押したとき・通る道路・走行中の道路。DEC-031）
 tests/             検証ケース、v0.9 の例の校正、データ形式、幅員計算、A* の検証、車種データ、車格の区分、DB、ユーザー報告、交差点・鮮度、実データ、1 ファイル版の構文、案内の目印（81 件）
 tools/             1 ファイル化・画面の通し確認・アイコン抽出・車種ごとの狭路の境目の表
 docs/              要件定義 v0.9（原本）、決定の記録、評価モデルの仕様案（N-04）、トレーサビリティ表（N-02）、
@@ -43,6 +45,13 @@ npm run build            # dist/navi-prototype.html を作り直す
 npm run serve            # http://localhost:8080/app/ で開発用の画面を開く
 python3 tools/smoke.py dist/navi-prototype.html shots/   # 画面の通し確認（Playwright が必要）
 ```
+
+## 道路の詳しい情報（DEC-031）
+
+- **地図の道路を押す**と、その区間の道路名・路線番号・種別・道幅（出典つき）・車線・最高速度・一方通行・規制・坂・カーブ・橋とトンネル・踏切と、車の大きさの 5 区分ごとの通りやすさを出します。案内中も押せます。
+- **通る道路**（経路の候補の下）: 経路を同じ道路ごとの区間に分け、幅・車線・最高速度と、狭い所・規制・急な坂・急なカーブ・踏切をまとめます。押すと地図でその区間を示します。
+- **案内中**: 走っている道路（名前・車線・幅・坂）と次に入る道路を下に出し、一覧に「通る道路」を出します。10 % 以上の坂は「この先の注意」に出ます。
+- データは `tools/gen-metro-osm-roads.mjs`（OpenStreetMap の道路を取る）→ `tools/enrich-roads.mjs`（首都圏の区画に足す。標高タイルも取る）で作ります。画面試作用の鶴ヶ峰の道路網は `tools/enrich-area.mjs`。
 
 ## 画面の流れ（要件 2・4.3）
 

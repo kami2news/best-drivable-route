@@ -97,7 +97,7 @@ export function buildDriveModel(graph, route, steps, coordsOf, vehicle) {
       if (line.length) { const [ax, ay] = P(line.at(-1)), [bx, by] = P(p); at += Math.hypot(bx - ax, by - ay); }
       line.push(p); cumLine.push(at);
     });
-    linksAlong.push({ link: a.link, at0: start, at1: at, level: vehicle ? resolveWidth(a.link, vehicle).level : 0 });
+    linksAlong.push({ link: a.link, at0: start, at1: at, dir, level: vehicle ? resolveWidth(a.link, vehicle).level : 0 });
     const n = graph.node(a.to);
     nodesAlong.push({ id: a.to, at, signal: !!n.signal, stop: (n.regulationHints?.stop ?? 0) > 0, name: n.name });
   });
@@ -116,6 +116,17 @@ export function buildDriveModel(graph, route, steps, coordsOf, vehicle) {
     if (la.link.timeRules?.length) hazards.push({ kind: 'timed', at0: la.at0, at1: la.at1, text: la.link.timeRules.map((r) => r.label).join('、') });
   }
   for (const n of nodesAlong) if (n.stop && !n.signal) hazards.push({ kind: 'stop', at0: n.at, at1: n.at });
+  // 急な坂（勾配 10 % 以上が 40 m 以上。国土地理院の標高から計算。DEC-031）: 続く区間はまとめ、上りか下りかは進む向きで
+  let hill = null;
+  for (const la of linksAlong) {
+    const g = la.link.gradePct;
+    const pct = Number.isFinite(g) ? (la.dir === 'r' ? -g : g) : null;
+    if (pct != null && Math.abs(pct) >= 10) {
+      if (hill && la.at0 - hill.at1 < 15 && Math.sign(pct) === Math.sign(hill.pct)) { hill.at1 = la.at1; if (Math.abs(pct) > Math.abs(hill.pct)) hill.pct = pct; }
+      else { hill = { kind: 'steep', at0: la.at0, at1: la.at1, pct }; hazards.push(hill); }
+    } else if (pct != null || la.at1 - la.at0 > 15) hill = null;
+  }
+  for (let k = hazards.length - 1; k >= 0; k--) { const h = hazards[k]; if (h.kind === 'steep' && h.at1 - h.at0 < 40) hazards.splice(k, 1); }
   // 踏切（OpenStreetMap）: 区間に付いた位置を経路に当てはめる
   const tmp = { line, cumLine, mLon };
   for (const la of linksAlong) for (const c of la.link.levelCrossings || []) {
@@ -186,6 +197,7 @@ export function hazardText(h) {
   if (h.kind === 'narrow') return `${where} 狭い道 ${Math.round(h.at1 - h.at0)} m${Number.isFinite(h.minW) ? `（幅 ${h.minW.toFixed(1)} m）` : ''}`;
   if (h.kind === 'stop') return `${where} 一時停止`;
   if (h.kind === 'crossing') return `${where} 踏切`;
+  if (h.kind === 'steep') return `${where} 急な${h.pct > 0 ? '上り' : '下り'}坂 ${Math.round(h.at1 - h.at0)} m（${Math.abs(h.pct).toFixed(0)}%）`;
   return `${where} 時間帯規制（${h.text}）`;
 }
 
@@ -215,7 +227,7 @@ export function voiceFor(st, spoken, speedKmh = 40) {
 }
 const roundM = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)}キロ` : `${Math.max(50, Math.round(m / 50) * 50)}メートル`);
 
-/** この先の注意の読み上げ（踏切・一時停止・とても狭い道・時間帯規制）。150 m 以内に入ったら 1 回だけ */
+/** この先の注意の読み上げ（踏切・一時停止・とても狭い道・時間帯規制・12 % 以上の坂）。150 m 以内に入ったら 1 回だけ */
 export function hazardVoice(st, spoken) {
   for (const h of st.ahead) {
     const k = `h:${h.kind}:${Math.round(h.at0)}`;
@@ -225,6 +237,7 @@ export function hazardVoice(st, spoken) {
     if (h.kind === 'stop') return 'この先、一時停止です';
     if (h.kind === 'narrow') return h.level >= 4 ? 'この先、とても狭い道です。対向車に注意してください' : 'この先、狭い道が続きます';
     if (h.kind === 'timed') return 'この先、時間帯で規制のある道です';
+    if (h.kind === 'steep') { if (Math.abs(h.pct) < 12) continue; return h.pct > 0 ? 'この先、急な上り坂です' : 'この先、急な下り坂です。速度に注意してください'; }
   }
   return null;
 }

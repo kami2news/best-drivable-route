@@ -10,7 +10,9 @@ import '../engine/scoring.dart';
 import '../km1/km1_icons_b.dart';
 import '../km1/km1_theme.dart';
 import '../km1/km1_widgets.dart';
+import '../roadinfo.dart';
 import '../state.dart';
+import 'road_info_view.dart';
 
 String fmtKm(double m) => (m / 1000).toStringAsFixed(1);
 String fmtDist(double m) => m >= 1000 ? '${fmtKm(m)} km' : '${(m / 10).round() * 10} m';
@@ -443,6 +445,23 @@ class _ComparePanelState extends ConsumerState<ComparePanel> {
                 child: CandCard(cand: cand, st: st, selected: st.selected == cand.id, stale: stale, maxLoad: maxLoad, onTap: () => n.select(cand.id)),
               ),
           ]),
+        if (r != null && r.ok && !stale && st.selectedRoute != null)
+          () {
+            final secs = routeSections(st.selectedRoute!.r.arcs, st.vehicle, params);
+            final warn = secs.where((x) => x.cautions.any((k) => k.tone != 'info')).length;
+            return ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              trailing: const Km1BIcon(Km1BIconName.chevronDown, size: Km1Size.iconSm),
+              title: Text('通る道路（${secs.length} 区間${warn > 0 ? '・注意 $warn' : ''}）', style: Km1Text.body1Strong.copyWith(color: c.ink)),
+              onExpansionChanged: (open) {
+                if (!open) pickedRoad.value = const {};
+              },
+              children: [
+                const Hint('区間を押すと地図で示します。道幅・車線・最高速度・坂は、分かっているものだけ出しています。'),
+                for (final x in secs) RoadSectionTile(sec: x, onTap: () => pickedRoad.value = {...x.linkIds}),
+              ],
+            );
+          }(),
         if (r != null && r.blocked.isNotEmpty)
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
@@ -890,6 +909,21 @@ class _GuidePanelState extends ConsumerState<GuidePanel> {
         ),
         const SizedBox(height: Km1Space.lg),
         _facts(context, [('現在の道路', cur.roadName ?? ''), if (cur.city != null) ('市区町村', cur.city!), ('残りの距離', '${fmtKm(remainM)} km'), ('到着予定', clock(arrive))]),
+        // いま走っている道路の詳しい情報（DEC-031）
+        ...() {
+          final arcs = g.route.r.arcs;
+          final ai = g.route.r.nodeIds.indexOf(cur.nodeId).clamp(0, arcs.length - 1);
+          final along = arcs.take(ai).fold(0.0, (t, a) => t + d(a.link['lengthM']));
+          final secs = routeSections(arcs, st.vehicle, st.b.params);
+          return [
+            const SizedBox(height: Km1Space.lg),
+            Km1Card(title: 'いま走っている道路', child: RoadInfoView(info: roadInfo(arcs[ai].link, st.vehicle, st.b.params, dir: arcs[ai].dir), compact: true)),
+            const SizedBox(height: Km1Space.lg),
+            Section('通る道路（${secs.length} 区間）', [
+              for (final x in secs) RoadSectionTile(sec: x, along: along, onTap: () => pickedRoad.value = {...x.linkIds}),
+            ]),
+          ];
+        }(),
         const SizedBox(height: Km1Space.lg),
         Km1Meter(label: '目的地までの進み具合', value: (ratio * 100).clamp(0, 100).toDouble(), max: 100, valueText: '${(ratio * 100).round()}%', tone: Km1MeterTone.brand),
         const SizedBox(height: Km1Space.xxl),

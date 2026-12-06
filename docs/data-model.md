@@ -49,6 +49,21 @@ v0.9 §26 にない項目で持つもの：`name`（道路名、案内文用）�
 | `regulations` | `[{kind, source, date, windows, vehicleSpecific?}]` | 当てはめた規制の記録（JARTIC）。特定の車種だけのものは注意書き |
 | `busRoute` | true | バス路線（OpenStreetMap） |
 
+道路の詳しい情報（DEC-031）で足した項目：
+
+| 項目 | 型 | 備考 |
+|---|---|---|
+| `name` | 文字列 | OpenStreetMap の道路名（例「八王子街道」）。なければ路線番号、それもなければ地理院の種別（「市道」など） |
+| `ref` | 文字列 | 路線番号（「国道16号」「県道40号」「都道311号」、高速は「E1」など）。都道と県道は東京都の本土の外周（`data/regions/tokyo-mainland.json`）で呼び分ける |
+| `laneCount` | 整数 | OpenStreetMap の車線数。上下線が分かれた道は両方の合計 |
+| `speedLimitKmh` | km/h | JARTIC がない区間だけ OpenStreetMap の maxspeed で補う（`sources.speedLimit`） |
+| `oneway` | true | JARTIC がない区間だけ OpenStreetMap で補う。区間の 80 % 以上が重なり、30 m 以上で、上下線が分かれた道・中央分離帯のある道ではないときだけ |
+| `structure` | `'bridge'` / `'tunnel'` | 地理院の道路中心線の「状態」。なければ OpenStreetMap |
+| `structureName` | 文字列 | 橋・トンネルの名前（OpenStreetMap）。道路名にはしない |
+| `gradePct` | % | 国土地理院の標高タイル（DEM5A、なければ DEM10B）を 10 m ごとに引き、50 m の幅で見たいちばん急な所。始点→終点の向きの符号。橋・トンネルと 30 m 未満の区間は持たない |
+| `curveRadiusM` | m | 道路の形から推定したいちばん小さい半径（前後 15 m の 3 点、両端 8 m は除く）。まっすぐは 5000 |
+| `sources` | `{name, ref, lanes, speedLimit, oneway, structure, grade, curve}` | 項目ごとの出典（`OSM`・`JARTIC`・`GSI`・`DEM5A`・`DEM10B`・`shape`）。DB には `link_attr_observations` に出典・日付ごとに溜める |
+
 ## 道路種別（v0.9 §8 の 8 種）
 
 | 値 | 意味 | 幅員不明のときにみなす狭路レベル |

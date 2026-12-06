@@ -14,14 +14,14 @@ const REAL_NIGHT = { highway: '#36a35b', highwayCase: '#14472a', national: '#e06
   wide: '#6f7f9c', wideCase: '#26324a', normal: '#56657f', normalCase: '#202b40', narrow: '#46536b', narrowCase: '#1c2638' };
 
 const COLORS = {
-  day: { route: '#10218b', routeCase: '#ffffff', alt: '#8a8886', altCase: '#ffffff', closed: '#c50f1f', timed: '#bc4b09', oneway: '#10218b', narrow: '#e3008c', region: '#10218b', from: '#107c10', to: '#c50f1f' },
-  night: { route: '#7b8cff', routeCase: '#0f1115', alt: '#8a8886', altCase: '#0f1115', closed: '#ff6b6b', timed: '#f0a060', oneway: '#7b8cff', narrow: '#ff5cc8', region: '#7b8cff', from: '#54b054', to: '#ff6b6b' },
+  day: { route: '#10218b', routeCase: '#ffffff', alt: '#8a8886', altCase: '#ffffff', closed: '#c50f1f', timed: '#bc4b09', oneway: '#10218b', narrow: '#e3008c', region: '#10218b', from: '#107c10', to: '#c50f1f', pick: '#008575', pickCase: '#ffffff' },
+  night: { route: '#7b8cff', routeCase: '#0f1115', alt: '#8a8886', altCase: '#0f1115', closed: '#ff6b6b', timed: '#f0a060', oneway: '#7b8cff', narrow: '#ff5cc8', region: '#7b8cff', from: '#54b054', to: '#ff6b6b', pick: '#3bd4c0', pickCase: '#0f1115' },
 };
 
 export async function createNavMap(container, { center, zoom, region, onClick, onUserMove }) {
   const anno = await (await fetch(new URL('./vendor/gsi/anno-layers.json', import.meta.url))).json();
   let dark = isNight();
-  const data = { real: EMPTY, region: EMPTY, detail: EMPTY, regs: EMPTY, narrow: EMPTY, alts: EMPTY, route: EMPTY, pins: EMPTY };
+  const data = { real: EMPTY, region: EMPTY, detail: EMPTY, regs: EMPTY, narrow: EMPTY, alts: EMPTY, route: EMPTY, pick: EMPTY, pins: EMPTY };
   const map = new ml.Map({
     container, style: navStyle({ dark, anno }), center, zoom, minZoom: 9, maxZoom: 19.5, maxPitch: 60,
     attributionControl: false, dragRotate: true, pitchWithRotate: true, hash: false,
@@ -80,6 +80,9 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     add({ id: 'alts', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.alt, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 17, 9] } });
     add({ id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.routeCase, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 8, 17, 18] } });
     add({ id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.route, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 5, 17, 12] } });
+    // 押した道路（道路の詳しい情報を出している区間）: 経路より上、地点の印より下
+    add({ id: 'pick-case', type: 'line', source: 'pick', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.pickCase, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 9, 17, 20] } });
+    add({ id: 'pick', type: 'line', source: 'pick', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.pick, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 17, 10], 'line-dasharray': [1.2, 0.8] } });
     add({ id: 'pins', type: 'circle', source: 'pins',
       paint: { 'circle-radius': 9, 'circle-color': ['match', ['get', 'kind'], 'from', C.from, C.to], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } });
   }
@@ -141,6 +144,8 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
       applyBaseRoads();
     },
     setRegulations(feats) { set('regs', { type: 'FeatureCollection', features: feats.map((f) => line(f.coords, { kind: f.kind, tip: f.tip })) }); },
+    /** 押した道路を目立たせる（null で消す） */
+    setPicked(coords) { set('pick', coords ? { type: 'FeatureCollection', features: [line(coords)] } : EMPTY); },
     setNarrow(feats) { set('narrow', { type: 'FeatureCollection', features: feats.map((f) => line(f.coords, { lv: f.lv })) }); },
     setRoutes(alts, sel) {
       set('alts', { type: 'FeatureCollection', features: alts.map((a) => line(a.coords, { id: a.id })) });
@@ -151,7 +156,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
       const b = coords.reduce((bb, c) => bb.extend(c), new ml.LngLatBounds(coords[0], coords[0]));
       map.fitBounds(b, { padding: pad, maxZoom: 17, bearing: 0, pitch: 0, duration: 600 });
     },
-    popup(at, el) { popup?.remove(); popup = new ml.Popup({ closeButton: true, maxWidth: '260px' }).setLngLat(at).setDOMContent(el).addTo(map); },
+    popup(at, el, { maxWidth = '260px', onClose, anchor } = {}) { popup?.remove(); popup = new ml.Popup({ closeButton: true, maxWidth, ...(anchor ? { anchor } : {}) }).setLngLat(at).setDOMContent(el).addTo(map); if (onClose) popup.on('close', onClose); },
     closePopup() { popup?.remove(); popup = null; },
     /** 現在地（向き付き）。follow なら進行方向を上にして追う */
     setMe(pos, bearing, follow, zoom = 17) {

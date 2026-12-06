@@ -178,4 +178,18 @@ CREATE TABLE IF NOT EXISTS link_closures (
   FOREIGN KEY (area_id, link_id) REFERENCES links(area_id, link_id)
 );
 
+-- 道路の項目の観測（道路名・路線番号・車線数・最高速度・一方通行・勾配・カーブ・構造。DEC-031）
+-- 幅員と同じく、出典・日付ごとに溜める。リンクの attrs_json には採用した値を入れ、ここには根拠を残す
+CREATE TABLE IF NOT EXISTS link_attr_observations (
+  area_id     TEXT NOT NULL,
+  link_id     TEXT NOT NULL,
+  attr        TEXT NOT NULL,                -- 'name' 'ref' 'laneCount' 'speedLimitKmh' 'oneway' 'gradePct' 'curveRadiusM' 'structure'
+  value_json  TEXT NOT NULL,
+  source      TEXT NOT NULL,                -- 'OSM' 'DEM5A' 'DEM10B' 'shape' 'GSI'
+  observed_on TEXT NOT NULL,
+  recorded_at TEXT NOT NULL,
+  PRIMARY KEY (area_id, link_id, attr, source, observed_on),
+  FOREIGN KEY (area_id, link_id) REFERENCES links(area_id, link_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_levels_by_class ON link_class_levels (params_version, class_id, level);

@@ -3,7 +3,8 @@
 //       → 候補を比べる（自動では案内を始めない。要件 2-1）→ 案内開始（GPS で現在地を追う）
 import { RoadGraph, DEFAULT_OPTIONS, planRoutes, resolveWidth, describeVehicle, PARAMS_STATUS } from '../engine/index.js';
 import { VEHICLE_SPECS, specName, specToVehicle } from '../data/vehicles.js';
-import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, nearestNode, toLonLat, searchPlaces } from './loader.js';
+import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, nearestNode, toLonLat, searchPlaces, regionIndex, chunkKeysFor, fetchChunk } from './loader.js';
+import { roadInfo, routeSections, linkNear, roadTitle } from './roadinfo.js';
 import { createNavMap } from './navmap.js';
 import { attachMapDetail } from './mapdetail.js';
 import { loadSearchIndex, searchIndex } from './search.js';
@@ -43,21 +44,90 @@ const mapOpts = store.get('navi-live.mapopts', { poiKinds: ['fuel', 'grocery'], 
 nm.setOptions(mapOpts);
 const drawPins = () => nm.setPins(state.from && [state.from.lon, state.from.lat], state.to && [state.to.lon, state.to.lat]);
 
-function onMapClick([lon, lat]) {
-  if (state.nav) return;
+// ---------------------------------------------------------------- 道路を押して詳しい情報を見る（DEC-031）
+
+/** 押した位置の近くの区間を探す。経路の道路網が読み込み済みならそれを、なければ区画を 1〜4 個だけ読む */
+async function findRoadAt([lon, lat]) {
+  const z = nm.map.getZoom();
+  const tolM = Math.min(60, Math.max(6, (156543 * Math.cos((lat * Math.PI) / 180) / 2 ** z) * 16)); // 指先の大きさ（約 16 px）
+  const net = state.net;
+  if (net && covers(net.bbox, [lon, lat, lon, lat])) {
+    const p = [(lon - net.origin[0]) * 111320 * Math.cos((net.origin[1] * Math.PI) / 180), (lat - net.origin[1]) * 111320];
+    const hit = linkNear(net.area.links, (id) => { const n = net.graph.node(id); return n && [n.x, n.y]; }, p, tolM);
+    if (hit) return { link: hit.link, origin: net.origin, coords: linkCoords(net, hit.link), nodeLL: (id) => { const n = net.graph.node(id); return [n.lon, n.lat]; } };
+  }
+  const { dir, index } = await regionIndex({ base: BASE });
+  const d = tolM / 111320;
+  const keys = chunkKeysFor(index, [lon - d * 1.3, lat - d, lon + d * 1.3, lat + d]).slice(0, 4);
+  const chunks = await Promise.all(keys.map((k) => fetchChunk(dir, k)));
+  const nodes = new Map(), links = [];
+  for (const c of chunks) { for (const n of c.nodes) nodes.set(n.id, n); links.push(...c.links); }
+  const o = index.origin;
+  const p = [(lon - o[0]) * 111320 * Math.cos((o[1] * Math.PI) / 180), (lat - o[1]) * 111320];
+  const hit = linkNear(links, (id) => { const n = nodes.get(id); return n && [n.x, n.y]; }, p, tolM);
+  if (!hit) return null;
+  const l = hit.link, a = nodes.get(l.from), b = nodes.get(l.to);
+  return { link: l, origin: o, coords: [[a.lon, a.lat], ...(l.shape || []).map((xy) => toLonLat(o, xy)), [b.lon, b.lat]] };
+}
+
+const TONE_BADGE = { success: 'success', warning: 'warning', danger: 'danger', info: 'neutral' };
+const refBadge = (ref, roadClass) => (ref ? `<span class="road-ref road-ref--${roadClass === 'expressway' ? 'exp' : 'route'}">${esc(ref)}</span>` : '');
+/** 1 本の道路の情報（地図の吹き出し・走行中の一覧で使う） */
+let roadDetail = null; // 狭い画面で「詳しく見る」を押した道路（パネルの上に出す）
+const BRIEF = new Set(['width', 'lanes', 'speed', 'oneway', 'regs', 'grade']);
+function roadDetailHtml() {
+  if (!roadDetail) return '';
+  return `<section class="km1-card road-detail" aria-label="道路の情報">${roadInfoHtml(roadDetail)}
+    <div class="row"><button type="button" class="km1-btn" data-action="road-close">${ki('dismiss')}閉じる</button></div></section>`;
+}
+function roadInfoHtml(info, { compact = false, brief = false } = {}) {
+  const lv = info.classes.find((c) => c.mine);
+  if (brief) compact = true;
+  return `<div class="road-info">
+    <p class="road-info__title">${esc(info.title)}${refBadge(info.ref, info.roadClass)}</p>
+    <p class="road-info__sub">${info.title === info.classLabel ? '' : `${esc(info.classLabel)}　`}この車（${esc(lv.label.replace(/（.*）/, ''))}）：<span class="km1-badge km1-badge--${TONE_BADGE[info.level >= 3 || lv.hardBlocked ? 'danger' : info.level === 2 ? 'warning' : 'success']}">${esc(info.levelText)}</span></p>
+    <dl class="road-info__rows">${info.rows.filter((r) => (!compact || r.key !== 'length') && (!brief || BRIEF.has(r.key))).map((r) => `<div class="road-info__row${r.tone ? ` road-info__row--${r.tone}` : ''}"><dt>${esc(r.label)}</dt><dd>${esc(r.value)}${r.note ? `<small>${esc(r.note)}</small>` : ''}</dd></div>`).join('')}</dl>
+    ${compact ? '' : `<details class="road-info__more"><summary>車の大きさごとの通りやすさ</summary>
+      <ul class="road-info__classes">${info.classes.map((c) => `<li${c.mine ? ' aria-current="true"' : ''}><span>${esc(c.label)}${c.mine ? '（この車）' : ''}</span><span class="km1-badge km1-badge--${c.hardBlocked || c.level >= 3 ? 'danger' : c.level === 2 ? 'warning' : 'success'}">${esc(c.text)}</span></li>`).join('')}</ul></details>`}
+    ${brief ? '' : info.notes.map((t) => `<p class="note">${esc(t)}</p>`).join('')}
+  </div>`;
+}
+
+async function onMapClick([lon, lat]) {
   const p = { lon: +lon.toFixed(6), lat: +lat.toFixed(6) };
   const div = document.createElement('div');
   div.className = 'map-pop';
-  div.innerHTML = inRegion(p)
-    ? `<button type="button" class="km1-btn km1-btn--primary" data-k="to">ここを目的地にする</button><button type="button" class="km1-btn" data-k="from">ここを出発地にする</button>`
+  const pickHtml = state.nav ? '' : inRegion(p)
+    ? `<div class="row map-pop__go"><button type="button" class="km1-btn km1-btn--primary" data-k="to">ここを目的地にする</button><button type="button" class="km1-btn" data-k="from">ここを出発地にする</button></div>`
     : '<span>対象の地域（点線の枠）の外です。</span>';
+  div.innerHTML = `<div class="road-slot"><p class="note">道路を調べています…</p></div>${pickHtml}`;
   div.addEventListener('click', (e2) => {
     const k = e2.target.closest('button')?.dataset.k;
     if (!k) return;
     setPoint(k, { ...p, label: `地図で選んだ地点（${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}）` });
     nm.closePopup();
   });
-  nm.popup([lon, lat], div);
+  // 道路の情報は縦に長いので、押した所が上半分なら下へ、下半分なら上へ開く（画面の外や見出しの下に隠れないように）
+  const py = nm.map.project([lon, lat]).y, ch = nm.map.getContainer().clientHeight;
+  nm.popup([lon, lat], div, { maxWidth: '340px', anchor: py < ch / 2 ? 'top' : 'bottom', onClose: () => nm.setPicked(null) });
+  nm.setPicked(null);
+  const slot = div.querySelector('.road-slot');
+  if (!inRegion(p)) { slot.remove(); return; }
+  try {
+    const hit = await findRoadAt([lon, lat]);
+    if (!hit) { slot.innerHTML = '<p class="note">近くに道路のデータがありません。もう少し拡大して道路の上を押してください。</p>'; return; }
+    // 走行中で経路の上の区間なら、進む向きで坂や一方通行を言う
+    const la = state.nav?.model.linksAlong.find((x) => x.link.id === hit.link.id);
+    const info = roadInfo(hit.link, vehicle(), { dir: la?.dir ?? null });
+    // 狭い画面では地図が小さいので、吹き出しは要点だけにし、全部はパネルに出す
+    if (innerWidth < 640) {
+      slot.innerHTML = roadInfoHtml(info, { brief: true }) + '<button type="button" class="km1-btn km1-btn--subtle road-more">詳しく見る</button>';
+      slot.querySelector('.road-more').addEventListener('click', () => { roadDetail = info; if (state.nav) state.nav.showList = true; nm.closePopup(); nm.setPicked(hit.coords); render(); document.getElementById('panel').scrollTop = 0; });
+    } else slot.innerHTML = roadInfoHtml(info);
+    if (div.isConnected) nm.setPicked(hit.coords);
+  } catch (e) {
+    slot.innerHTML = `<p class="note">道路の情報を読めませんでした（${esc(e.message || e)}）。</p>`;
+  }
 }
 
 function setPoint(k, p) {
@@ -184,7 +254,7 @@ function drawRoutes() {
   if (sel && !state.nav) nm.fit(selCoords, 60);
 }
 
-function select(id) { state.selected = id; drawRoutes(); render(); }
+function select(id) { state.selected = id; nm.setPicked(null); drawRoutes(); render(); }
 
 // ---------------------------------------------------------------- 案内（GPS で現在地を追う）
 
@@ -210,7 +280,8 @@ function startNav(route = state.result?.candidates.find((x) => x.id === state.se
   const model = buildDriveModel(net.graph, route, null, (link, dir) => linkCoords(net, link, dir), vehicle());
   const prevSim = state.nav?.sim;
   if (state.nav?.watch != null) navigator.geolocation.clearWatch(state.nav.watch);
-  state.nav = { route, model, along: 0, pos: null, offM: 0, offSince: null, spoken: new Set(), watch: null, sim: null, st: driveState(model, 0), rerouting: false, showList: false };
+  const sections = routeSections(model.linksAlong, vehicle());
+  state.nav = { route, model, sections, along: 0, pos: null, offM: 0, offSince: null, spoken: new Set(), watch: null, sim: null, st: driveState(model, 0), rerouting: false, showList: false };
   follow = true;
   document.querySelector('.live').classList.add('live--driving');
   nm.setNarrowVisible(false);
@@ -447,13 +518,48 @@ function progressHtml() {
 }
 function renderProgress() { const el = document.getElementById('prog'); if (el && state.loading) el.outerHTML = progressHtml(); }
 
+/** 経路の道のり（arcs）を、走った距離つきの区間の並びにする */
+function linksAlongOf(route) {
+  let at = 0;
+  return route.arcs.map((a) => { const at0 = at; at += a.link.lengthM; return { link: a.link, at0, at1: at, dir: a.from === a.link.from ? 'f' : 'r' }; });
+}
+const sectionCache = new Map();
+function sectionsOf(route) {
+  const k = `${route.id}|${state.vehicleId}|${route.distanceM}`;
+  if (!sectionCache.has(k)) { if (sectionCache.size > 20) sectionCache.clear(); sectionCache.set(k, routeSections(linksAlongOf(route), vehicle())); }
+  return sectionCache.get(k);
+}
+const levelTone = (lv) => (lv >= 3 ? 'danger' : lv === 2 ? 'warning' : 'success');
+/** 1 つの区間の行（経路の区間ごとの説明・走行中の一覧） */
+function sectionRow(sec, i, { along = null } = {}) {
+  const cur = along != null && along >= sec.at0 && along < sec.at1;
+  const done = along != null && along >= sec.at1;
+  const dist = along == null ? `${fmtDist(sec.at0)}〜` : done ? '通過' : cur ? '走行中' : `${fmtDist(sec.at0 - along)} 先`;
+  return `<li class="sec${cur ? ' sec--current' : ''}${done ? ' sec--done' : ''}" ${cur ? 'aria-current="true"' : ''}>
+    <button type="button" class="sec__btn" data-sec="${i}">
+      <span class="sec__head"><span class="sec__title">${esc(sec.title)}${refBadge(sec.ref, sec.roadClass)}</span><span class="sec__len">${num(fmtDist(sec.lengthM).replace(' ', '&nbsp;'))}</span></span>
+      <span class="sec__facts">${esc(sec.classLabel)}・${esc(sec.facts.join('・'))}<span class="sec__at">${esc(dist)}</span></span>
+      ${sec.cautions.length ? `<span class="sec__cautions">${sec.cautions.map((c) => `<span class="km1-badge km1-badge--${TONE_BADGE[c.tone]}">${esc(c.text)}</span>`).join('')}</span>` : ''}
+    </button></li>`;
+}
+let secOpen = false;
+function sectionsHtml(route) {
+  const secs = sectionsOf(route);
+  const warn = secs.filter((x) => x.cautions.some((c) => c.tone !== 'info')).length;
+  return `<details class="plan__roads" ${secOpen ? 'open' : ''} data-toggle="sec">
+    <summary>通る道路（${secs.length}&nbsp;区間${warn ? `・注意 ${warn}` : ''}）</summary>
+    <p class="note">区間を押すと地図で示します。道幅・車線・最高速度・坂は、分かっているものだけ出しています。</p>
+    <ol class="secs" role="list">${secs.map((x, i) => sectionRow(x, i)).join('')}</ol>
+  </details>`;
+}
+
 let optsOpen = false;
 function screenPlan() {
   const r = state.result;
   const sel = r?.ok ? r.candidates.find((c) => c.id === state.selected) : null;
   const spec = VEHICLE_SPECS.find((x) => x.id === state.vehicleId) || VEHICLE_SPECS[0];
   const vOpts = VEHICLE_SPECS.map((s) => `<option value="${s.id}" ${s.id === state.vehicleId ? 'selected' : ''}>${esc(specName(s))}（全幅 ${s.widthMm.toLocaleString('ja-JP')}&nbsp;mm）</option>`).join('');
-  let out = `<div class="km1-page plan">`;
+  let out = `<div class="km1-page plan">${roadDetailHtml()}`;
   // 1) 行き先（主役）。経路が出たあとは結果を先に見せ、行き先は下にたたむ
   if (!r?.ok) out += searchCard();
   if (state.loading) out += progressHtml();
@@ -477,6 +583,7 @@ function screenPlan() {
         <li class="km1-lsec"><h2 id="sec-cand" class="km1-lsec__head"><span class="km1-lsec__title">経路の候補</span><span class="km1-lsec__count">${r.candidates.length}&nbsp;件</span></h2>
           <ul role="list" class="km1-lsec__list" aria-labelledby="sec-cand">${r.candidates.map(candRow).join('')}</ul></li>
       </ul>
+      ${sectionsHtml(sel)}
       <details class="plan__why"><summary>この経路にした理由と注意（${sel.reasons.length + sel.caveats.length}&nbsp;件）</summary>
         <ul class="reasons">${sel.reasons.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
         ${sel.caveats.map((t) => alertHtml('info', t)).join('')}</details>`;
@@ -543,6 +650,7 @@ function renderDrive() {
   const hz = st.ahead[0];
   bar.innerHTML = `
     ${hz ? alertHtml('warning', hazardText(hz)) : ''}
+    ${roadStrip(nav)}
     <div class="bar">
       ${st.speedLimit ? `<span class="speed-sign" role="img" aria-label="最高速度 ${st.speedLimit} km/h">${st.speedLimit}</span>` : ''}
       <div class="bar__eta"><p class="bar__time">${clock(arriveAt)}<small>〜${clock(late)} 着</small></p>
@@ -555,15 +663,39 @@ function renderDrive() {
   if (nav.showList) document.getElementById('panel').innerHTML = stepList();
 }
 
+/** 走行中: いま走っている道路と、次に入る道路（DEC-031） */
+function roadStrip(nav) {
+  if (nav.arrived || nav.offSince != null) return '';
+  const la = nav.model.linksAlong.find((x) => x.at1 >= nav.along) ?? nav.model.linksAlong.at(-1);
+  if (!la) return '';
+  const l = la.link, w = resolveWidth(l, vehicle());
+  const facts = [];
+  if (Number.isFinite(l.laneCount)) facts.push(`${l.laneCount} 車線`);
+  if (w.status === 'measured' || w.status === 'conflict') facts.push(`幅 約 ${w.widthM.toFixed(1)} m`);
+  if (l.oneway) facts.push('一方通行');
+  if (Number.isFinite(l.gradePct) && Math.abs(l.gradePct) >= 5) facts.push(`${(la.dir === 'r' ? -l.gradePct : l.gradePct) > 0 ? '上り' : '下り'} ${Math.abs(l.gradePct).toFixed(0)}%`);
+  const si = nav.sections.findIndex((x) => nav.along >= x.at0 && nav.along < x.at1);
+  const nxt = si >= 0 ? nav.sections[si + 1] : null;
+  const ref = l.ref && l.ref !== roadTitle(l) ? l.ref : null;
+  return `<div class="roadstrip" role="group" aria-label="走っている道路">
+    <p class="roadstrip__now"><b>${esc(roadTitle(l))}</b>${refBadge(ref, l.roadClass)}<span class="roadstrip__facts">${esc(facts.join('・'))}</span>
+      ${w.level >= 2 ? `<span class="km1-badge km1-badge--${levelTone(w.level)}">${esc(roadInfo(l, vehicle()).levelText)}</span>` : ''}</p>
+    ${nxt && nxt.at0 - nav.along < 1500 ? `<p class="roadstrip__next">${fmtDist(nxt.at0 - nav.along)} 先から ${esc(nxt.title)}${nxt.ref ? `（${esc(nxt.ref)}）` : ''}${nxt.maxLevel >= 3 ? '・狭い所あり' : ''}</p>` : ''}
+  </div>`;
+}
+
 function stepList() {
   const nav = state.nav;
   return `<div class="km1-page">
     <header class="km1-page__head"><div><h1 class="km1-page__title">案内の一覧</h1><p class="km1-page__sub">${esc(nav.route.label)}　残り ${km(nav.st.remainM)}&nbsp;km</p></div>
       <div class="km1-page__actions"><button type="button" class="km1-btn km1-btn--subtle" data-action="theme">${ki(nm.dark ? 'weather-sunny' : 'eye')}${nm.dark ? '昼の地図' : '夜の地図'}</button>
       <button type="button" class="km1-btn" data-action="list">${ki('dismiss')}閉じる</button></div></header>
+    ${roadDetailHtml()}
     <ol class="steps">${nav.model.steps.filter((x) => !x.merged).map((x) => `<li ${x === nav.st.next ? 'aria-current="step"' : ''} data-done="${x.at <= nav.along}"><span>${esc(shortText(x))}${subText(x) ? `<br><span class="note">${esc(subText(x))}</span>` : ''}</span><span class="d">${fmtDist(Math.max(0, x.at - nav.along))}</span></li>`).join('')}</ol>
     ${nav.model.hazards.length ? `<section aria-labelledby="sec-hz"><h2 id="sec-hz" class="km1-lsec__head"><span class="km1-lsec__title">この経路の注意</span><span class="km1-lsec__count">${nav.model.hazards.length}&nbsp;件</span></h2>
       <ul class="steps">${nav.model.hazards.map((h) => `<li><span>${esc(hazardText({ ...h, inM: Math.max(0, h.at0 - nav.along) }))}</span></li>`).join('')}</ul></section>` : ''}
+    <section aria-labelledby="sec-roads"><h2 id="sec-roads" class="km1-lsec__head"><span class="km1-lsec__title">通る道路</span><span class="km1-lsec__count">${nav.sections.length}&nbsp;区間</span></h2>
+      <ol class="secs" role="list">${nav.sections.map((x, i) => sectionRow(x, i, { along: nav.along })).join('')}</ol></section>
   </div>`;
 }
 
@@ -635,6 +767,8 @@ document.addEventListener('click', (ev) => {
     setPoint(k, { lon: h.lon, lat: h.lat, label: h.name });
     return;
   }
+  const secBtn = ev.target.closest('[data-sec]');
+  if (secBtn) { showSection(+secBtn.dataset.sec); return; }
   const btn = ev.target.closest('[data-action]');
   if (!btn || btn.getAttribute('aria-disabled') === 'true') return;
   const a = btn.dataset.action;
@@ -654,7 +788,29 @@ document.addEventListener('click', (ev) => {
   else if (a === 'swap') { const f = state.from, t = state.to; state.from = t; state.to = f; store.set('navi-live.from', t); store.set('navi-live.to', f); state.result = null; drawPins(); render(); findRoutes(); }
   else if (a === 'change-dest') { state.result = null; state.selected = null; nm.setRoutes([], null); render(); document.getElementById('q-to')?.focus(); }
   else if (a === 'veh') { vehOpen = !vehOpen; render(); }
+  else if (a === 'road-close') { roadDetail = null; nm.setPicked(null); render(); }
 });
+
+/** 区間を地図で示す（経路の線の上に重ねて、そこへ寄せる） */
+function showSection(i) {
+  const route = state.nav?.route ?? state.result?.candidates.find((c) => c.id === state.selected);
+  if (!route) return;
+  const secs = state.nav?.sections ?? sectionsOf(route);
+  const sec = secs[i];
+  if (!sec) return;
+  const coords = [];
+  for (const la of state.nav ? state.nav.model.linksAlong : linksAlongOf(route)) {
+    if (la.at1 <= sec.at0 || la.at0 >= sec.at1) continue;
+    const pts = linkCoords(state.net, la.link, la.dir);
+    coords.push(...(coords.length ? pts.slice(1) : pts));
+  }
+  if (coords.length < 2) return;
+  nm.setPicked(coords);
+  if (state.nav) { follow = false; renderDrive(); }
+  nm.fit(coords, 80);
+  say(`${sec.title}、${fmtDist(sec.lengthM)}。${sec.facts.join('、')}`);
+}
+panel.addEventListener('toggle', (ev) => { if (ev.target.dataset?.toggle === 'sec') secOpen = ev.target.open; }, true);
 
 drawPins();
 render();

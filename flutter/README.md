@@ -22,6 +22,7 @@ test/            エンジンの検証（tests/*.test.js を移したもの）�
 ```powershell
 node tools/export-flutter-data.mjs     # flutter/assets/data/ を作り直す
 node tools/export-flutter-golden.mjs   # JavaScript 版の結果の見本（flutter/test/fixtures/js-golden.json）を作り直す
+node tools/export-roadinfo-golden.mjs  # 道路の情報の見本（flutter/test/fixtures/roadinfo-golden.json）を作り直す
 ```
 
 `flutter test` は、Dart のエンジンが見本と同じ候補・所要時間・距離・運転負荷・★・推奨理由・注意書き・案内の文を出すかを確かめる（いまは 32 件すべて一致）。
@@ -44,5 +45,6 @@ flutter test
 | 画面：エリアの切り替え（サンプル市・鶴ヶ峰）、施設名で探す、地図で選ぶ、経由地 5 か所 | ○ |
 | 画面：車種と寸法、道路の条件、候補の比較、除外した区間、狭路の色分け | ○ |
 | 画面：案内（案内地点ごとに進める試走）、到着、道路の報告（端末に保存して自分の経路に反映） | ○ |
+| 道路の詳しい情報（DEC-031）：地図の道路を押して見る・通る道路（区間ごとの説明）・案内中の「いま走っている道路」 | ○（`lib/roadinfo.dart`。JavaScript 版と一致を `test/roadinfo_test.dart` で確認） |
 | 実地図版（地理院ベクトル地図・横浜西部の道路データ・GPS で現在地を追う・音声・交差点拡大図） | 次の段階（`app/live.html` から移す） |
 | 道路・車両 DB（`db/`） | 次の段階 |

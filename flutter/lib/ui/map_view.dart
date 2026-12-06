@@ -10,6 +10,7 @@ import '../engine/scoring.dart';
 import '../km1/km1_theme.dart';
 import '../km1/km1_widgets.dart';
 import '../state.dart';
+import 'road_info_view.dart';
 
 class MapView extends ConsumerStatefulWidget {
   const MapView({super.key, required this.st});
@@ -53,13 +54,23 @@ class _MapViewState extends ConsumerState<MapView> {
                     minScale: 1,
                     maxScale: 12,
                     child: GestureDetector(
-                      onTapUp: picking
-                          ? (e) {
-                              final id = fit.nearest(st.graph, e.localPosition);
-                              if (id != null) ref.read(naviProvider.notifier).pickNode(id);
-                            }
-                          : null,
-                      child: CustomPaint(size: size, painter: _MapPainter(st, fit, c, sel)),
+                      onTapUp: (e) {
+                        if (picking) {
+                          final id = fit.nearest(st.graph, e.localPosition);
+                          if (id != null) ref.read(naviProvider.notifier).pickNode(id);
+                          return;
+                        }
+                        // 道路を押すと詳しい情報を出す（DEC-031）。指の大きさ（約 24 px）を拡大率で割って地図の座標にする
+                        final z = ctl.value.getMaxScaleOnAxis();
+                        final link = fit.nearestLink(st.graph, e.localPosition, 24 / z);
+                        if (link == null) return;
+                        final onRoute = sel?.r.arcs.where((a) => a.linkId == link['id']).firstOrNull;
+                        showRoadSheet(context, link, st.vehicle, st.b.params, dir: onRoute?.dir);
+                      },
+                      child: ValueListenableBuilder<Set<String>>(
+                        valueListenable: pickedRoad,
+                        builder: (context, picked, _) => CustomPaint(size: size, painter: _MapPainter(st, fit, c, sel, picked)),
+                      ),
                     ),
                   ),
                 ),
@@ -173,6 +184,28 @@ class _Fit {
   Offset p(J n) => Offset(ox + (d(n['x']) - minX) * scale, oy + (maxY - d(n['y'])) * scale);
   Offset xy(num x, num y) => Offset(ox + (x - minX) * scale, oy + (maxY - y) * scale);
 
+  /// 押した位置にいちばん近い区間（画面の px で maxPx 以内）。同じくらいなら上位の種別を選ぶ
+  J? nearestLink(RoadGraph g, Offset at, double maxPx) {
+    const rank = {'expressway': 6, 'motorway': 5, 'national': 4, 'prefectural': 3, 'major_local': 3, 'municipal': 2, 'residential': 1, 'alley': 0};
+    J? best;
+    var bd = maxPx;
+    for (final l in g.links.values) {
+      final pts = [p(g.node(l['from'] as String)), for (final s in (l['shape'] as List? ?? const [])) xy((s as List)[0] as num, s[1] as num), p(g.node(l['to'] as String))];
+      for (var i = 1; i < pts.length; i++) {
+        final a = pts[i - 1], b = pts[i], ab = b - a;
+        final len2 = ab.distanceSquared;
+        final t = len2 == 0 ? 0.0 : (((at - a).dx * ab.dx + (at - a).dy * ab.dy) / len2).clamp(0.0, 1.0);
+        final dd = (a + ab * t - at).distance;
+        final better = dd < bd - 0.5 || (best != null && (dd - bd).abs() <= 0.5 && (rank[l['roadClass']] ?? 0) > (rank[best['roadClass']] ?? 0));
+        if (better) {
+          bd = dd;
+          best = l;
+        }
+      }
+    }
+    return best;
+  }
+
   String? nearest(RoadGraph g, Offset at) {
     String? best;
     var bd = double.infinity;
@@ -188,11 +221,12 @@ class _Fit {
 }
 
 class _MapPainter extends CustomPainter {
-  _MapPainter(this.st, this.fit, this.c, this.sel);
+  _MapPainter(this.st, this.fit, this.c, this.sel, [this.picked = const {}]);
   final NaviState st;
   final _Fit fit;
   final Km1Colors c;
   final Candidate? sel;
+  final Set<String> picked; // 押した道路・選んだ区間（DEC-031）
 
   static const _width = {'expressway': 30, 'motorway': 30, 'national': 34, 'major_local': 34, 'prefectural': 24, 'municipal': 18, 'residential': 14, 'alley': 10};
 
@@ -298,6 +332,16 @@ class _MapPainter extends CustomPainter {
         canvas.drawCircle(at, 22 * ks, Paint()..color = c.brand);
       }
     }
+    // 押した道路・選んだ区間を目立たせる（青緑の太い線）
+    if (picked.isNotEmpty) {
+      for (final id in picked) {
+        final l = g.links[id];
+        if (l == null) continue;
+        final path = _path(_pts(l));
+        canvas.drawPath(path, _stroke(c.surface, 40 * k));
+        canvas.drawPath(path, _stroke(const Color(0xFF008575), 24 * k));
+      }
+    }
     // 信号（観測は塗り、推定は縁だけ）・地物
     if (g.pois.isNotEmpty) {
       for (final n in g.nodes.values) {
@@ -386,5 +430,5 @@ class _MapPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _MapPainter old) => old.st.rev != st.rev || old.fit.scale != fit.scale || old.c != c;
+  bool shouldRepaint(covariant _MapPainter old) => old.st.rev != st.rev || old.fit.scale != fit.scale || old.c != c || old.picked != picked;
 }

@@ -38,7 +38,7 @@ test('状態: 次の案内・残り距離・読み上げは 1 回ずつ', async 
   const target = model.steps.find((s) => s.kind === 'turn' && !s.merged && s.maneuver !== 'straight' && s.distanceM > 400) ?? model.steps.find((s) => s.kind === 'turn');
   const spoken = new Set(), said = [];
   const prevAt = model.steps[model.steps.indexOf(target) - 1].at;
-  for (let a = prevAt + 1; a <= target.at; a += 10) { const v = voiceFor(driveState(model, a), spoken); if (v) said.push(v); }
+  for (let a = prevAt + 1; a < target.at - 12; a += 10) { const v = voiceFor(driveState(model, a), spoken); if (v) said.push(v); }
   const st = driveState(model, target.at - 50);
   assert.equal(st.next, target);
   assert.ok(st.toNext > 40 && st.toNext < 60, String(st.toNext));

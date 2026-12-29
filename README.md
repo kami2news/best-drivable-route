@@ -60,6 +60,13 @@ python3 tools/smoke.py dist/navi-prototype.html shots/   # 画面の通し確認
 - 料金は普通車の目安です（割引・時間帯別料金は入れていません）。係数は `engine/params.js` の `tollSystems`。
 - 経路の質は `node tools/route-quality.mjs`（首都圏の 40 組を OSRM の経路と比べる）で確かめます。`--only 千葉駅-横浜駅 --detail` で 1 組の通る道を出します。
 
+## 値の点検と混雑の見込み（DEC-033）
+
+- 道幅・速さ・信号・踏切の値は、区画を読むときに `prep/sanity.js` が点検して直します（区画ファイルは書き換えません）。
+- 混雑の見込みは、国土交通省「令和 3 年度 全国道路・街路交通情勢調査 一般交通量調査」（https://www.mlit.go.jp/road/census/r3/ ）を加工した表です。`node --max-old-space-size=8000 tools/gen-traffic.mjs <CSV と muni.json の場所>` で作り直します。市区町村の境界は国土数値情報（行政区域）を加工したものです。いまの渋滞ではありません。
+- 出発地・目的地の付け方と経路の計算は `app/trip.js`（画面と道具で共通）です。
+- `node tools/route-scan.mjs`（56 通りで不自然な所を拾う）、`node tools/time-check.mjs`（車載動画の時間と比べる）。どちらも `--traffic free|day|peak` で時間帯を変えられます。
+
 ## 画面の流れ（要件 2・4.3）
 
 1. **目的地を探す**：出発地（現在地）、目的地、経由地（任意）。目的地を選ぶまで「目的地に決定」は押せません。

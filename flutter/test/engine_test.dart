@@ -187,13 +187,13 @@ void main() {
       expect(steps.any((s) => s.kind == 'via'), isTrue);
     });
     test('有料道路回避の候補はおすすめが有料のときだけ（JavaScript 版と同じ文）', () {
-      final r = plan(g, ['c0', 'T']);
+      final r = plan(g, ['T', 'c0']);
       expect(route(r, 'recommended').r.tollYen, greaterThan(0));
       final nt = route(r, 'noToll');
       expect(nt.r.tollYen, 0);
       expect(nt.reasons.first, matches(RegExp('おすすめより料金が 330 円安く、4 分長くなります')));
       expect(plan(g, ['S', 'T']).candidates.any((c) => c.id == 'noToll'), isFalse);
-      expect(plan(g, ['c0', 'T'], const RouteOptions(tollPolicy: 'never')).candidates.any((c) => c.id == 'noToll'), isFalse);
+      expect(plan(g, ['T', 'c0'], const RouteOptions(tollPolicy: 'never')).candidates.any((c) => c.id == 'noToll'), isFalse);
     });
     test('全高 2.2 m では高さ制限の区間を除外しても経路は見つかる', () {
       final r = plan(g, ['S', 'T'], o, const Vehicle(id: 'x', name: 'x', lengthM: 4.31, widthM: 1.8, heightM: 2.2, minTurnRadiusM: 5.2));

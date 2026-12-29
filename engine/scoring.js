@@ -269,13 +269,13 @@ export function intersectionLoad(graph, inArc, outArc, turn, vehicle, params = P
 }
 
 export function linkTimeS(link) {
-  return link.lengthM / (link.speedKmh / 3.6);
+  return link.lengthM / (link.speedKmh / 3.6) + (link.delayS ?? 0) + (link.trafficS ?? 0); // delayS: 踏切の待ち時間、trafficS: 混雑の遅れの見込み（DEC-033）
 }
 
 export function turnDelayS(graph, inArc, turn, params = PARAMS) {
   const node = graph.node(inArc.to);
   let s = params.time.turnDelayS[turn.maneuver] ?? 0;
-  if (node.signal) s += params.time.signalDelayS;
+  if (node.signal) s += params.time.signalDelayS * (node.signalShare ?? 1);
   return s;
 }
 

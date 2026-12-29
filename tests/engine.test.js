@@ -191,7 +191,7 @@ test('サンプル市: 3 つの評価軸の候補が出て、判定に使った�
 
 test('有料道路回避の候補（§15）: おすすめが有料区間を使うときだけ足す', () => {
   const g = new RoadGraph(SAMPLE_AREA);
-  const r = planRoutes(g, ['c0', 'T'], V);
+  const r = planRoutes(g, ['T', 'c0'], V);
   assert.equal(r.candidates.find((c) => c.id === 'recommended').tollYen > 0, true);
   const nt = r.candidates.find((c) => c.id === 'noToll');
   assert.ok(nt);
@@ -199,7 +199,7 @@ test('有料道路回避の候補（§15）: おすすめが有料区間を使�
   assert.ok(nt.arcs.every((a) => !a.link.tollRoad));
   assert.match(nt.reasons[0], /おすすめより料金が 330 円安く、4 分長くなります/);
   assert.ok(!planRoutes(g, ['S', 'T'], V).candidates.some((c) => c.id === 'noToll'), 'おすすめが無料なら足さない');
-  assert.ok(!planRoutes(g, ['c0', 'T'], V, { tollPolicy: 'never' }).candidates.some((c) => c.id === 'noToll'));
+  assert.ok(!planRoutes(g, ['T', 'c0'], V, { tollPolicy: 'never' }).candidates.some((c) => c.id === 'noToll'));
 });
 
 test('サンプル市: 車幅 1.80 m・全高 2.2 m では高さ制限の区間を除外しても経路は見つかる', () => {

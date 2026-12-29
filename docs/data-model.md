@@ -39,6 +39,8 @@
 
 v0.9 §26 にない項目で持つもの：`name`（道路名、案内文用）、`lengthM`、`speedKmh`、`oneway`、`tollRoad`・`toll {cashYen, etcYen}`（区間ごとの固定額）・`tollSys`（料金の体系。`engine/params.js` の `tollSystems`、DEC-032）・`etcOnly`・`expressway`・`ramp`（高速道路の連絡路）、`verified`（実走で確認済み）。
 
+読み込むときに付ける項目（DEC-033、区画ファイルにはない）：`delayS`（踏切の待ち時間の見込み、秒）・`trafficS`（混雑の遅れの見込み、秒。時間帯で変わる）・`widths[].rawM`（区分の上限で抑える前の幅）・`closureDoubt`（取り違えとみて外した通行止め）、交差点の `signalShare`（近くの信号と待ち時間を分け合う割合）。
+
 データの融合（DEC-015）で足した項目：
 
 | 項目 | 型 | 備考 |

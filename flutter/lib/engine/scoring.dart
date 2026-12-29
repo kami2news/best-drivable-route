@@ -321,13 +321,13 @@ InterLoad intersectionLoad(RoadGraph g, Arc inArc, Arc outArc, Turn turn, Vehicl
   return InterLoad(pts, rank, items, node['visibility'] == null);
 }
 
-double linkTimeS(J link) => d(link['lengthM']) / (d(link['speedKmh']) / 3.6);
+double linkTimeS(J link) => d(link['lengthM']) / (d(link['speedKmh']) / 3.6) + (numOrNull(link['delayS']) ?? 0) + (numOrNull(link['trafficS']) ?? 0);
 
 double turnDelayS(RoadGraph g, Arc inArc, Turn turn, J params) {
   final node = g.node(inArc.to);
   final t = params['time'] as J;
   var s = numOrNull((t['turnDelayS'] as J)[turn.maneuver]) ?? 0;
-  if (node['signal'] == true) s += d(t['signalDelayS']);
+  if (node['signal'] == true) s += d(t['signalDelayS']) * (numOrNull(node['signalShare']) ?? 1);
   return s;
 }
 

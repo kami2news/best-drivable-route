@@ -6,8 +6,9 @@
 //   --shard 0/4 で 4 つに分けて並べて動かせる
 // 参照は「正解」ではない（料金・狭い道・渋滞を見ない、いちばん早い経路）。大きく離れた組を見つけて理由を調べるために使う。
 import fs from 'node:fs';
-import { loadRegionChunks, nearestNode } from '../app/loader.js';
-import { RoadGraph, planRoutes, DEFAULT_VEHICLE, DEFAULT_OPTIONS } from '../engine/index.js';
+import { planTrip } from '../app/trip.js';
+import { loadRegionChunks } from '../app/loader.js';
+import { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS } from '../engine/index.js';
 
 const arg = (k, d = null) => { const i = process.argv.indexOf(k); return i > 0 ? (process.argv[i + 1] ?? true) : d; };
 const REF = 'data/eval/route-ref.json';
@@ -61,9 +62,9 @@ for (const p of (only ? [only] : PAIRS.filter((_, i) => i % sn === si))) {
   const loadMs = Math.round(performance.now() - t);
   t = performance.now();
   const g = new RoadGraph(net.area);
-  const a = nearestNode(net.area, net.origin, pt(A)), b = nearestNode(net.area, net.origin, pt(B));
-  const res = planRoutes(g, [a.node.id, b.node.id], DEFAULT_VEHICLE, options);
-  const row = { pair: p, ref: ref[p], loadMs, planMs: Math.round(performance.now() - t), links: net.area.links.length, chunks: net.stats.chunks, mainChunks: net.stats.mainChunks, snap: [Math.round(a.distM), Math.round(b.distM)], cands: {} };
+  net.graph = g;
+  const { res, snap } = planTrip(net, pt(A), pt(B), DEFAULT_VEHICLE, options);
+  const row = { pair: p, ref: ref[p], loadMs, planMs: Math.round(performance.now() - t), links: net.area.links.length, chunks: net.stats.chunks, mainChunks: net.stats.mainChunks, snap: [Math.round(snap.from), Math.round(snap.to)], cands: {} };
   for (const c of res.ok ? res.candidates : []) {
     const tollKm = c.arcs.reduce((s, x) => s + (x.link.tollRoad ? x.link.lengthM : 0), 0) / 1000;
     const expKm = c.arcs.reduce((s, x) => s + (x.link.roadClass === 'expressway' || x.link.roadClass === 'motorway' ? x.link.lengthM : 0), 0) / 1000;

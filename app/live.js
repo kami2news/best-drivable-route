@@ -1,9 +1,11 @@
 // 実地図版（DEC-016）: 東京・神奈川・千葉（DEC-029）で、実際の道路データから経路を出す。
 // 流れ: 出発地（現在地・住所検索・地図をタップ）と目的地を決める → 車両を選ぶ → 経路を探す
 //       → 候補を比べる（自動では案内を始めない。要件 2-1）→ 案内開始（GPS で現在地を追う）
-import { RoadGraph, DEFAULT_OPTIONS, planRoutes, resolveWidth, describeVehicle, PARAMS_STATUS } from '../engine/index.js';
+import { RoadGraph, DEFAULT_OPTIONS, resolveWidth, describeVehicle, PARAMS_STATUS } from '../engine/index.js';
 import { VEHICLE_SPECS, specName, specToVehicle } from '../data/vehicles.js';
-import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, nearestNode, toLonLat, searchPlaces, regionIndex, chunkKeysFor, fetchMapChunk } from './loader.js';
+import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, toLonLat, searchPlaces, regionIndex, chunkKeysFor, fetchMapChunk } from './loader.js';
+import { planTrip } from './trip.js';
+import { TRAFFIC_PERIODS, periodAt } from '../prep/traffic.js';
 import { roadInfo, routeSections, linkNear, roadTitle } from './roadinfo.js';
 import { createNavMap } from './navmap.js';
 import { attachMapDetail } from './mapdetail.js';
@@ -22,7 +24,7 @@ const BASE = new URL('../', location.href).href; // リポジトリの最上位�
 const state = {
   from: store.get('navi-live.from', null), to: store.get('navi-live.to', null),
   vehicleId: store.get('navi-live.vehicle', 'toyota-alphard'),
-  useTime: true, query: { from: '', to: '' }, hits: { from: null, to: null },
+  useTime: true, traffic: 'auto', query: { from: '', to: '' }, hits: { from: null, to: null },
   net: null, loading: null, error: null, result: null, selected: null, snap: null,
   nav: null, // { route, steps, cum, line, watch, idx, offRoute }
 };
@@ -218,18 +220,21 @@ function drawRegulations() {
   nm.setNarrow(narrow);
 }
 
+/** 混雑の見込みの時間帯（自動なら、いまの曜日と時刻から） */
+const trafficPeriod = () => (state.traffic === 'auto' ? periodAt(new Date()) : state.traffic);
+
 async function findRoutes() {
   if (!state.from || !state.to) return;
   state.error = null; state.result = null;
   try {
     const net = await ensureNetwork([state.from, state.to]);
-    const a = nearestNode(net.area, net.origin, state.from), b = nearestNode(net.area, net.origin, state.to);
-    state.snap = { from: a.distM, to: b.distM };
     state.loading = { msg: '経路を計算中', ratio: 0.97 };
     renderProgress();
     await new Promise((r) => setTimeout(r, 20));
     const options = { ...DEFAULT_OPTIONS, ...(state.useTime ? { departAt: hhmm(new Date()) } : {}) };
-    const res = planRoutes(net.graph, [a.node.id, b.node.id], vehicle(), options);
+    const { res, snap, facility } = planTrip(net, state.from, state.to, vehicle(), options, { traffic: trafficPeriod() });
+    state.trafficUsed = net.traffic ? trafficPeriod() : null;
+    state.snap = { ...snap, facility };
     state.result = res;
     state.selected = res.ok ? res.candidates[0].id : null;
     say(res.ok ? `候補が ${res.candidates.filter((c) => !c.sameAs).length} 件見つかりました。` : res.message);
@@ -395,9 +400,8 @@ async function autoReroute() {
     const net = await ensureNetwork([{ lon: p.lon, lat: p.lat }, state.to]);
     // 高速道路を走っている間は、高速道路の上から探し直す（下の一般道に付けない）
     const onExpressway = /^(expressway|motorway)$/.test(nav.model?.linksAlong.find((x) => x.at1 >= (nav.along ?? 0))?.link.roadClass ?? '');
-    const a = nearestNode(net.area, net.origin, p, { expressway: onExpressway }), b = nearestNode(net.area, net.origin, state.to);
     const options = { ...DEFAULT_OPTIONS, ...(state.useTime ? { departAt: hhmm(new Date()) } : {}) };
-    const res = planRoutes(net.graph, [a.node.id, b.node.id], vehicle(), options);
+    const { res } = planTrip(net, { lon: p.lon, lat: p.lat }, state.to, vehicle(), options, { onExpressway, traffic: periodAt(new Date()) });
     if (!res.ok) throw new Error(res.message);
     const pick = res.candidates.find((c) => c.label === nav.route.label) ?? res.candidates[0];
     state.result = res; state.selected = pick.id;
@@ -583,7 +587,11 @@ function screenPlan() {
         <button type="button" class="km1-btn" data-action="sim">GPS なしで試走</button>
         <button type="button" class="km1-btn km1-btn--subtle" data-action="change-dest">${ki('search')}行き先を変える</button>
       </div>
-      ${far ? alertHtml('warning', `地点から道路まで ${Math.round(Math.max(state.snap.from, state.snap.to))} m 離れています`, 'いちばん近い道路から計算しました。') : ''}
+      ${state.trafficUsed ? `<div class="km1-field"><label class="km1-label" for="traffic">混雑の見込み</label><select class="km1-select" id="traffic" data-action="traffic">
+        <option value="auto" ${state.traffic === 'auto' ? 'selected' : ''}>いまの時刻に合わせる：${TRAFFIC_PERIODS[periodAt(new Date())]}</option>
+        ${Object.entries(TRAFFIC_PERIODS).map(([k, t]) => `<option value="${k}" ${state.traffic === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        ${state.traffic === 'auto' && [0, 6].includes(new Date().getDay()) ? '<p class="km1-hint">土日の調査はないため、空いているときの時間です。混みやすい行楽地へは「平日の朝夕」が目安になります。</p>' : ''}</div>` : ''}
+      ${far ? alertHtml('warning', `地点から道路まで ${Math.round(Math.max(state.snap.from, state.snap.to))} m 離れています`, state.snap.facility ? '高速道路の施設の入口・出口から計算しました。' : 'この車で行き来できる、いちばん近い道路から計算しました。') : ''}
       <ul role="list" class="km1-list km1-list--dividers" aria-label="候補">
         <li class="km1-lsec"><h2 id="sec-cand" class="km1-lsec__head"><span class="km1-lsec__title">経路の候補</span><span class="km1-lsec__count">${r.candidates.filter((c) => !c.sameAs).length}&nbsp;件</span></h2>
           <ul role="list" class="km1-lsec__list" aria-labelledby="sec-cand">${r.candidates.filter((c) => !c.sameAs).map(candRow).join('')}</ul></li>
@@ -757,6 +765,7 @@ panel.addEventListener('change', (ev) => {
   if (o) { store.set('navi-live.mapopts', mapOpts); nm.setOptions(mapOpts); return; }
   const a = ev.target.dataset.action;
   if (a === 'vehicle') { state.vehicleId = ev.target.value; store.set('navi-live.vehicle', state.vehicleId); state.result = null; nm.setRoutes([], null); drawRegulations(); render(); }
+  if (a === 'traffic') { state.traffic = ev.target.value; findRoutes(); }
   if (a === 'usetime') { state.useTime = ev.target.checked; state.result = null; nm.setRoutes([], null); render(); }
 
 });

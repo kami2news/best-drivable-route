@@ -304,6 +304,10 @@ function addReasons(cands, params) {
     if (c.conflictCount) caveats.push(`出典の食い違い ${c.conflictCount} か所（狭い方の値で評価）`);
     if (c.visibilityUnknown) caveats.push(`曲がる交差点の見通し ${c.visibilityUnknown} か所は不明`);
     if (c.tollEstimated) caveats.push('料金は普通車の目安（割引・時間帯で変わる）');
+    const crossings = c.arcs.filter((a) => a.link.delayS > 0);
+    if (crossings.length) caveats.push(`踏切 ${crossings.length} か所（待ち時間の見込み 計 ${Math.max(1, Math.round(crossings.reduce((s, a) => s + a.link.delayS, 0) / 60))} 分を含む）`);
+    const jamMin = Math.round(c.arcs.reduce((s, a) => s + (a.link.trafficS ?? 0), 0) / 60);
+    if (jamMin >= 1) caveats.push(`ふだんの混雑の見込み ${jamMin} 分を含む（平日の調査の平均。事故・行事・季節の混雑は含まない）`);
     if (c.regulationNotes?.length) caveats.push(`時間帯・車種による規制 ${c.regulationNotes.length} か所（${c.regulationNotes.slice(0, 2).join('、')}${c.regulationNotes.length > 2 ? ' ほか' : ''}）`);
     if (c.unknownAttrs.length) caveats.push(`${c.unknownAttrs.join('・')}のデータがない区間あり（負荷 0 として計算）`);
     c.reasons = r;

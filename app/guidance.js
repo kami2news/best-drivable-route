@@ -25,6 +25,7 @@ function headPts(pts, mLon, m = 20) { const out = [pts[0]]; let acc = 0; for (le
 const maneuverOf = (d) => { const a = Math.abs(d), side = d > 0 ? 'left' : 'right'; return a < 20 ? 'straight' : a < 50 ? `slight-${side}` : a < 140 ? side : `sharp-${side}`; };
 const ACT = { straight: '直進', 'slight-left': '左方向', 'slight-right': '右方向', left: '左折', right: '右折', 'sharp-left': '大きく左折', 'sharp-right': '大きく右折' };
 
+const ROAD_RANK = { expressway: 6, motorway: 6, national: 5, major_local: 4, prefectural: 4, municipal: 3, residential: 1, alley: 0 };
 const isHighway = (l) => l.roadClass === 'expressway' || l.roadClass === 'motorway';
 
 /** 弧の先 m メートルまでの形。区間が短いときは、その先（next で決める）をつなぐ */
@@ -73,7 +74,11 @@ export function buildDriveSteps(graph, route, coordsOf) {
         return;
       }
       const real = Math.abs(d) >= 45 ? others.length > 0 : others.some((o) => Math.abs(o) < Math.abs(d) + 25 && Math.abs(o) < 60);
-      if (isVia || real) {
+      // 道なりに進むだけの分岐は黙る: 同じ名前の道が続く、またはほかの道より格が高い道をまっすぐ進むとき（DEC-033）
+      const rankOf = (l) => ROAD_RANK[l.roadClass] ?? 0;
+      const through = Math.abs(d) < 25 && ((named(arc.link) && arc.link.name === prev.link.name)
+        || (graph.out.get(N) || []).filter((a) => a.link !== arc.link && a.link !== prev.link).every((a) => rankOf(a.link) < rankOf(arc.link)));
+      if (isVia || (real && !through)) {
         const landmark = graph.landmarkNear?.(N, LANDMARK_PRIORITY) ?? null;
         const ord = node.signal ? signals + 1 : null;
         const maneuver = maneuverOf(d);

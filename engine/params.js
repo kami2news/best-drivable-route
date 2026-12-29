@@ -81,7 +81,7 @@ export const PARAMS = Object.freeze({
 
   // ---- 時間モデル（推計） ----
   time: {
-    signalDelayS: 15,
+    signalDelayS: 12, // 等速の車載動画の所要時間と比べて決めた（DEC-033、tools/time-check.mjs）。前は 15
     turnDelayS: { left: 5, 'sharp-left': 8, right: 10, 'sharp-right': 14, 'slight-left': 2, 'slight-right': 3, straight: 0 },
   },
 

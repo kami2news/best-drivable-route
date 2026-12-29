@@ -398,6 +398,10 @@ void _addReasons(List<Candidate> cands, J params) {
     if (c.r.conflictCount > 0) cv.add('出典の食い違い ${c.r.conflictCount} か所（狭い方の値で評価）');
     if (c.r.visibilityUnknown > 0) cv.add('曲がる交差点の見通し ${c.r.visibilityUnknown} か所は不明');
     if (c.r.tollEstimated) cv.add('料金は普通車の目安（割引・時間帯で変わる）');
+    final crossings = c.r.arcs.where((a) => (numOrNull(a.link['delayS']) ?? 0) > 0);
+    if (crossings.isNotEmpty) cv.add('踏切 ${crossings.length} か所（待ち時間の見込み 計 ${math.max(1, _jsRound(crossings.fold(0.0, (s, a) => s + d(a.link['delayS'])) / 60))} 分を含む）');
+    final jamMin = _jsRound(c.r.arcs.fold(0.0, (s, a) => s + (numOrNull(a.link['trafficS']) ?? 0)) / 60);
+    if (jamMin >= 1) cv.add('ふだんの混雑の見込み $jamMin 分を含む（平日の調査の平均。事故・行事・季節の混雑は含まない）');
     if (c.r.regulationNotes.isNotEmpty) {
       cv.add('時間帯・車種による規制 ${c.r.regulationNotes.length} か所（${c.r.regulationNotes.take(2).join('、')}${c.r.regulationNotes.length > 2 ? ' ほか' : ''}）');
     }

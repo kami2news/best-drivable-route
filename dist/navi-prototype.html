@@ -1394,6 +1394,19 @@ const PARAMS = Object.freeze({
     never: { label: '使用しない', secPerYen: null }, // 有料区間を除外
   },
 
+  // ---- 有料道路の料金の目安（DEC-032、普通車・税込みにする前の額）。区間に tollSys（体系の名前）があるときに使う ----
+  // 距離制: （1 回ごとの固定額 baseYen ＋ perKmYen × 距離）× taxRate。group が同じ体系は続けて走る間、固定額を 1 回だけ取る。
+  // 出典: 首都高 2026-10-01 改定（32.472 円/km・300〜2,130 円、現金は上限額）、NEXCO（24.6 円/km、大都市近郊区間 29.52 円/km）、
+  //       東京湾アクアライン（ETC 800 円・現金 3,140 円。土日祝の時間帯別料金は入れていない）。割引は入れていない。
+  tollSystems: {
+    taxRate: 1.1,
+    shutoko: { label: '首都高速', group: 'shutoko', etc: { baseYen: 150, perKmYen: 32.472, minYen: 300, maxYen: 2130 }, cash: { flatYen: 2130 } },
+    nexcoUrban: { label: '高速道路（大都市近郊区間）', group: 'nexco', etc: { baseYen: 150, perKmYen: 29.52 } },
+    nexco: { label: '高速道路', group: 'nexco', etc: { baseYen: 150, perKmYen: 24.6 } },
+    aqualine: { label: '東京湾アクアライン', group: 'aqualine', etc: { flatYen: 800, lengthKm: 15.1 }, cash: { flatYen: 3140, lengthKm: 15.1 } },
+    local: { label: '地方の有料道路', group: 'local', etc: { baseYen: 0, perKmYen: 29.52 } }, // 路線ごとの料金は未調査。単価は仮
+  },
+
   // ---- 候補の評価軸（一般化コスト = 時間 + λload × 負荷 + 料金の換算） ----
   profiles: {
     recommended: { label: 'おすすめ', lambdaLoad: 'fromTimeBenefit', tollScale: 1 },
@@ -1532,6 +1545,8 @@ class RoadGraph {
     this.links = new Map(links.map((l) => [l.id, l]));
     /** @type {Map<string, Arc[]>} ノードから出る有向の弧 */
     this.out = new Map();
+    /** 弧の総数。弧の通し番号 arc.i は 0 から（探索で配列を引くため） */
+    this.arcCount = 0;
     for (const n of nodes) this.out.set(n.id, []);
     for (const l of links) {
       if (!this.nodes.has(l.from) || !this.nodes.has(l.to)) {
@@ -1584,7 +1599,7 @@ class RoadGraph {
   }
 
   _addArc(link, from, to, dir) {
-    const arc = { id: `${link.id}:${dir}`, link, from, to, dir };
+    const arc = { id: `${link.id}:${dir}`, link, from, to, dir, i: this.arcCount++, h: null };
     this.out.get(from).push(arc);
   }
 
@@ -1597,14 +1612,36 @@ class RoadGraph {
 
 /** @typedef {{id:string, link:object, from:string, to:string, dir:'f'|'r'}} Arc */
 
+/** 向きを測る長さ（m）: 交差点の前後この長さの形で、入る向き・出る向きを決める（DEC-032） */
+const HEADING_SPAN_M = 25;
+
+/** 点の並び（始点から）で、HEADING_SPAN_M だけ進んだ所 */
+function pointAlong(pts) {
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1], [bx, by] = pts[i], d = Math.hypot(bx - ax, by - ay);
+    if (acc + d >= HEADING_SPAN_M) { const t = (HEADING_SPAN_M - acc) / d; return [ax + (bx - ax) * t, ay + (by - ay) * t]; }
+    acc += d;
+  }
+  return pts[pts.length - 1];
+}
+
+/** 弧の始まりと終わりの向き（ラジアン）。区間の形（shape）があれば形から、なければ両端を結んだ向き。1 度計算したら弧に持つ */
+function headings(graph, arc) {
+  if (arc.h) return arc.h;
+  const p = graph.node(arc.from), q = graph.node(arc.to), shape = arc.link.shape;
+  if (!shape || shape.length === 0) { const h = Math.atan2(q.y - p.y, q.x - p.x); return (arc.h = [h, h]); }
+  const pts = [[p.x, p.y], ...(arc.dir === 'f' ? shape : [...shape].reverse()), [q.x, q.y]];
+  const s = pointAlong(pts), e = pointAlong([...pts].reverse());
+  return (arc.h = [Math.atan2(s[1] - p.y, s[0] - p.x), Math.atan2(q.y - e[1], q.x - e[0])]);
+}
+
 /**
  * 進入する弧 a から退出する弧 b への曲がり方を分類する（左側通行、y は北向きが正）。
  * @returns {{maneuver:string, angleDeg:number}}
  */
 function classifyTurn(graph, a, b) {
-  const p = graph.node(a.from), q = graph.node(a.to), r = graph.node(b.to);
-  const h1 = Math.atan2(q.y - p.y, q.x - p.x);
-  const h2 = Math.atan2(r.y - q.y, r.x - q.x);
+  const h1 = headings(graph, a)[1], h2 = headings(graph, b)[0];
   let d = ((h2 - h1) * 180) / Math.PI;
   while (d > 180) d -= 360;
   while (d <= -180) d += 360;
@@ -1909,6 +1946,50 @@ function tollYen(link, options) {
   return options.hasEtc && Number.isFinite(link.toll.etcYen) ? link.toll.etcYen : link.toll.cashYen;
 }
 
+const tollRate = (link, options, params) => {
+  const sys = link.tollSys && !link.toll ? params.tollSystems?.[link.tollSys] : null;
+  return sys ? { group: sys.group, ...(!options.hasEtc && sys.cash ? sys.cash : sys.etc) } : null;
+};
+
+/** 探索に使う料金（円）: 区間の長さぶん。固定の額の区間料金があればそれ、なければ体系の単価 × 距離（DEC-032） */
+function tollCostYen(link, options, params = PARAMS) {
+  const r = tollRate(link, options, params);
+  if (!r) return tollYen(link, options);
+  const km = link.lengthM / 1000;
+  if (r.flatYen) return r.lengthKm ? (r.flatYen * km) / r.lengthKm : 0;
+  return r.perKmYen * km * params.tollSystems.taxRate;
+}
+
+/** 探索に使う料金（円）: 料金の体系に新しく入るときの固定額。prev は直前の区間（なければ null） */
+function tollEntryYen(prev, link, options, params = PARAMS) {
+  const r = tollRate(link, options, params);
+  if (!r || (prev && tollRate(prev, options, params)?.group === r.group)) return 0;
+  if (r.flatYen) return r.lengthKm ? 0 : r.flatYen;
+  return r.baseYen * params.tollSystems.taxRate;
+}
+
+/** 経路の料金の合計。体系の料金は、続けて走った分をまとめて下限・上限を当て、10 円単位にする */
+function routeTollYen(links, options, params = PARAMS) {
+  let total = 0, run = null;
+  const close = () => {
+    if (!run) return;
+    let y = run.flat ?? (run.base + run.perKm) * params.tollSystems.taxRate;
+    if (run.min) y = Math.max(y, run.min);
+    if (run.max) y = Math.min(y, run.max);
+    total += Math.round(y / 10) * 10;
+    run = null;
+  };
+  for (const link of links) {
+    const r = tollRate(link, options, params);
+    if (run?.group !== r?.group) close();
+    if (!r) { total += tollYen(link, options); continue; }
+    run ??= { group: r.group, base: r.baseYen ?? 0, perKm: 0, flat: r.flatYen ?? null, min: r.minYen, max: r.maxYen };
+    run.perKm += ((r.perKmYen ?? 0) * link.lengthM) / 1000;
+  }
+  close();
+  return total;
+}
+
 /** 走りやすさの★（v0.9 §16） */
 function starsOf(loadPerKm, params = PARAMS) {
   return params.stars.find((s) => loadPerKm <= s.maxPerKm).stars;
@@ -2076,7 +2157,7 @@ function prepare(graph, vehicle, options = DEFAULT_OPTIONS, params = PARAMS, sto
 function arcCost(ctx, arc, lam) {
   const t = linkTimeS(arc.link);
   const l = ctx.load.get(arc.link.id).points;
-  const y = tollYen(arc.link, ctx.options);
+  const y = lam.lambdaYen ? tollCostYen(arc.link, ctx.options, ctx.params) : 0;
   return t + lam.lambdaLoad * l + lam.lambdaYen * y;
 }
 
@@ -2084,7 +2165,8 @@ function turnCost(ctx, a, b, lam) {
   const turn = classifyTurn(ctx.graph, a, b);
   const t = turnDelayS(ctx.graph, a, turn, ctx.params);
   const l = intersectionLoad(ctx.graph, a, b, turn, ctx.vehicle, ctx.params).points;
-  return t + lam.lambdaLoad * l;
+  const y = lam.lambdaYen ? tollEntryYen(a.link, b.link, ctx.options, ctx.params) : 0;
+  return t + lam.lambdaLoad * l + lam.lambdaYen * y;
 }
 
 /**
@@ -2093,32 +2175,36 @@ function turnCost(ctx, a, b, lam) {
  * useHeuristic: false でダイクストラ法（検証用）
  */
 function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = true) {
-  const { graph } = ctx;
-  const h = useHeuristic ? (id) => graph.lowerBoundS(id, toId) : () => 0;
-  const dist = new Map(), prev = new Map(), heap = new MinHeap();
+  const { graph } = ctx, n = graph.arcCount;
+  // 弧の通し番号で引く配列にする（首都圏の道路網は弧が 40 万本を超えるので、文字列の表では遅い）
+  const dist = new Float64Array(n).fill(Infinity), cost = new Float64Array(n).fill(NaN), hs = new Float64Array(n).fill(NaN);
+  const prev = new Array(n), heap = new MinHeap();
+  const h = (a) => { if (!useHeuristic) return 0; const v = hs[a.i]; return v === v ? v : (hs[a.i] = graph.lowerBoundS(a.to, toId)); };
+  const own = (a) => { const v = cost[a.i]; return v === v ? v : (cost[a.i] = arcCost(ctx, a, lam)); };
+  const usable = (a) => ctx.pass.get(a.link.id) && !ctx.arcBlocked?.has(a.id);
   ctx.expanded = 0;
-  const seed = (arc, c) => { if (c < (dist.get(arc.id) ?? Infinity)) { dist.set(arc.id, c); prev.set(arc.id, null); heap.push(c + h(arc.to), arc); } };
   for (const arc of graph.out.get(fromId)) {
-    if (!ctx.pass.get(arc.link.id) || ctx.arcBlocked?.has(arc.id)) continue;
+    if (!usable(arc)) continue;
     if (startArc && arc.link === startArc.link) continue; // 経由地で U ターンしない
-    const c0 = startArc ? turnCost(ctx, startArc, arc, lam) : 0;
-    seed(arc, c0 + arcCost(ctx, arc, lam));
+    const c = (startArc ? turnCost(ctx, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, ctx.options, ctx.params)) + own(arc);
+    if (c < dist[arc.i]) { dist[arc.i] = c; prev[arc.i] = null; heap.push(c + h(arc), arc); }
   }
   while (heap.size) {
     const [f, a] = heap.pop();
-    const c = dist.get(a.id);
-    if (f > c + h(a.to) + 1e-9) continue;
+    const c = dist[a.i];
+    if (f > c + h(a) + 1e-9) continue;
     ctx.expanded++;
     if (a.to === toId) {
       const path = [];
-      for (let x = a; x; x = prev.get(x.id)) path.push(x);
+      for (let x = a; x; x = prev[x.i]) path.push(x);
       return path.reverse();
     }
     for (const b of graph.out.get(a.to)) {
       if (b.link === a.link) continue; // その場での U ターンは候補にしない
-      if (!ctx.pass.get(b.link.id) || ctx.arcBlocked?.has(b.id)) continue;
-      const nc = c + turnCost(ctx, a, b, lam) + arcCost(ctx, b, lam);
-      if (nc < (dist.get(b.id) ?? Infinity)) { dist.set(b.id, nc); prev.set(b.id, a); heap.push(nc + h(b.to), b); }
+      // 曲がる負荷は 0 以上なので、区間だけで今の値を超えるなら、曲がり方を調べるまでもない
+      if (c + own(b) >= dist[b.i] || !usable(b)) continue;
+      const nc = c + turnCost(ctx, a, b, lam) + own(b);
+      if (nc < dist[b.i]) { dist[b.i] = nc; prev[b.i] = a; heap.push(nc + h(b), b); }
     }
   }
   return null;
@@ -2139,7 +2225,7 @@ function findPath(ctx, stops, profile, useHeuristic = true) {
 /** 経路を集計し、推奨理由と案内のもとになる情報を作る */
 function summarize(ctx, arcs, stops = []) {
   const { graph, vehicle, options, params } = ctx;
-  let distanceM = 0, timeS = 0, toll = 0, roadPts = 0, interPts = 0;
+  let distanceM = 0, timeS = 0, roadPts = 0, interPts = 0;
   let narrowM = 0, unknownWidthM = 0, rangeWidthM = 0, conflictCount = 0, rightTurns = 0, unsignalRight = 0, visibilityUnknown = 0;
   const levelM = [0, 0, 0, 0, 0, 0];
   const confM = { high: 0, medium: 0, low: 0 };
@@ -2159,7 +2245,6 @@ function summarize(ctx, arcs, stops = []) {
     const len = arc.link.lengthM;
     distanceM += len;
     timeS += linkTimeS(arc.link);
-    toll += tollYen(arc.link, options);
     roadPts += L.points;
     for (const k of Object.keys(breakdown)) breakdown[k] += L.parts[k] || 0;
     levelM[L.level] += len;
@@ -2210,7 +2295,7 @@ function summarize(ctx, arcs, stops = []) {
   return {
     arcs, stops,
     nodeIds: [arcs[0].from, ...arcs.map((a) => a.to)],
-    distanceM, timeS, tollYen: toll,
+    distanceM, timeS, tollYen: routeTollYen(arcs.map((a) => a.link), options, params), tollEstimated: arcs.some((a) => a.link.tollSys && !a.link.toll),
     load, roadPts, interPts, breakdown,
     stars: starsOf(distanceM ? load / (distanceM / 1000) : 0, params),
     narrowM, levelM, unknownWidthM, rangeWidthM, conflictCount, rightTurns, unsignalRight,
@@ -2308,13 +2393,14 @@ function addReasons(cands, params) {
     }
     if (c.tollYen > 0) r.push(`有料区間あり ${c.tollYen.toLocaleString('ja-JP')} 円`);
     else if (minToll === 0) r.push('料金なし');
-    if (c.narrowM > 0) r.push(`狭い道路（狭路レベル 3 以上）${km1(c.narrowM)} km`);
+    if (c.narrowM >= 50) r.push(`狭い道路（狭路レベル 3 以上）${km1(c.narrowM)} km`);
     if (c.rightTurns) r.push(`右折 ${c.rightTurns} 回（うち信号なし ${c.unsignalRight} 回）`);
     const caveats = [];
     if (c.unknownWidthM > 0) caveats.push(`幅員不明 ${km1(c.unknownWidthM)} km は安全側（狭いかもしれない前提）で評価`);
     if (c.rangeWidthM > 0) caveats.push(`幅員が区分でしか分からない区間 ${km1(c.rangeWidthM)} km は区分の下限（安全側）で評価`);
     if (c.conflictCount) caveats.push(`出典の食い違い ${c.conflictCount} か所（狭い方の値で評価）`);
     if (c.visibilityUnknown) caveats.push(`曲がる交差点の見通し ${c.visibilityUnknown} か所は不明`);
+    if (c.tollEstimated) caveats.push('料金は普通車の目安（割引・時間帯で変わる）');
     if (c.regulationNotes?.length) caveats.push(`時間帯・車種による規制 ${c.regulationNotes.length} か所（${c.regulationNotes.slice(0, 2).join('、')}${c.regulationNotes.length > 2 ? ' ほか' : ''}）`);
     if (c.unknownAttrs.length) caveats.push(`${c.unknownAttrs.join('・')}のデータがない区間あり（負荷 0 として計算）`);
     c.reasons = r;

@@ -279,6 +279,30 @@ void main() {
     expect(summarize(c, a).timeS, closeTo(summarize(c, b).timeS, 1e-6));
   });
 
+  group('料金の体系: JavaScript 版と同じ結果（DEC-032）', () {
+    final f = jsonDecode(File('test/fixtures/toll-golden.json').readAsStringSync()) as J;
+    final g = RoadGraph.fromJson(f['area'] as J);
+    for (final gc in (f['cases'] as List).cast<J>()) {
+      final oj = gc['options'] as J;
+      test('${gc['stops']} $oj', () {
+        final opt = RouteOptions(hasEtc: (oj['hasEtc'] as bool?) ?? true, tollPolicy: (oj['tollPolicy'] as String?) ?? 'standard', useExpressway: (oj['useExpressway'] as bool?) ?? true);
+        final r = plan(g, (gc['stops'] as List).cast<String>(), opt);
+        expect(r.ok, gc['ok']);
+        final want = (gc['candidates'] as List).cast<J>();
+        expect(r.candidates.map((c) => c.id).toList(), [for (final c in want) c['id']]);
+        for (var k = 0; k < want.length; k++) {
+          final c = r.candidates[k];
+          expect(c.signature, want[k]['signature']);
+          expect(c.r.tollYen, d(want[k]['tollYen']));
+          expect(c.r.timeS, closeTo(d(want[k]['timeS']), 1e-6));
+          expect(c.r.load, closeTo(d(want[k]['load']), 1e-6));
+          expect(c.reasons, want[k]['reasons']);
+          expect(c.caveats, want[k]['caveats']);
+        }
+      });
+    }
+  });
+
   group('JavaScript 版と同じ結果（tools/export-flutter-golden.mjs の見本）', () {
     final golden = jsonDecode(File('test/fixtures/js-golden.json').readAsStringSync()) as List;
     final graphs = <String, RoadGraph>{};

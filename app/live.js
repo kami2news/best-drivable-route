@@ -3,7 +3,7 @@
 //       → 候補を比べる（自動では案内を始めない。要件 2-1）→ 案内開始（GPS で現在地を追う）
 import { RoadGraph, DEFAULT_OPTIONS, planRoutes, resolveWidth, describeVehicle, PARAMS_STATUS } from '../engine/index.js';
 import { VEHICLE_SPECS, specName, specToVehicle } from '../data/vehicles.js';
-import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, nearestNode, toLonLat, searchPlaces, regionIndex, chunkKeysFor, fetchChunk } from './loader.js';
+import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, nearestNode, toLonLat, searchPlaces, regionIndex, chunkKeysFor, fetchMapChunk } from './loader.js';
 import { roadInfo, routeSections, linkNear, roadTitle } from './roadinfo.js';
 import { createNavMap } from './navmap.js';
 import { attachMapDetail } from './mapdetail.js';
@@ -59,7 +59,7 @@ async function findRoadAt([lon, lat]) {
   const { dir, index } = await regionIndex({ base: BASE });
   const d = tolM / 111320;
   const keys = chunkKeysFor(index, [lon - d * 1.3, lat - d, lon + d * 1.3, lat + d]).slice(0, 4);
-  const chunks = await Promise.all(keys.map((k) => fetchChunk(dir, k)));
+  const chunks = await Promise.all(keys.map((k) => fetchMapChunk(BASE, dir, k, index.z)));
   const nodes = new Map(), links = [];
   for (const c of chunks) { for (const n of c.nodes) nodes.set(n.id, n); links.push(...c.links); }
   const o = index.origin;
@@ -232,7 +232,7 @@ async function findRoutes() {
     const res = planRoutes(net.graph, [a.node.id, b.node.id], vehicle(), options);
     state.result = res;
     state.selected = res.ok ? res.candidates[0].id : null;
-    say(res.ok ? `候補が ${res.candidates.length} 件見つかりました。` : res.message);
+    say(res.ok ? `候補が ${res.candidates.filter((c) => !c.sameAs).length} 件見つかりました。` : res.message);
   } catch (e) {
     state.error = String(e.message || e);
   } finally {
@@ -393,7 +393,9 @@ async function autoReroute() {
   renderDrive();
   try {
     const net = await ensureNetwork([{ lon: p.lon, lat: p.lat }, state.to]);
-    const a = nearestNode(net.area, net.origin, p), b = nearestNode(net.area, net.origin, state.to);
+    // 高速道路を走っている間は、高速道路の上から探し直す（下の一般道に付けない）
+    const onExpressway = /^(expressway|motorway)$/.test(nav.model?.linksAlong.find((x) => x.at1 >= (nav.along ?? 0))?.link.roadClass ?? '');
+    const a = nearestNode(net.area, net.origin, p, { expressway: onExpressway }), b = nearestNode(net.area, net.origin, state.to);
     const options = { ...DEFAULT_OPTIONS, ...(state.useTime ? { departAt: hhmm(new Date()) } : {}) };
     const res = planRoutes(net.graph, [a.node.id, b.node.id], vehicle(), options);
     if (!res.ok) throw new Error(res.message);
@@ -499,15 +501,18 @@ function searchCard() {
   </section>`;
 }
 
+/** 料金の表示。体系から計算した額は目安なので「約」を付ける */
+const yenText = (c) => (c.tollYen > 0 ? `${c.tollEstimated ? '約 ' : ''}${c.tollYen.toLocaleString('ja-JP')}&nbsp;円` : '料金なし');
+/** 中身が同じ候補は 1 行にまとめ、名前を並べる */
+const candLabel = (c) => [c, ...state.result.candidates.filter((x) => x.sameAs === c.id)].map((x) => x.label).join('・');
 /** 候補の一覧の 1 行（選ぶと地図の線が変わる） */
 function candRow(c) {
   const conf = { 高: 'success', 中: 'warning', 低: 'danger' }[c.confidence];
   const sel = state.selected === c.id;
-  const same = c.sameAs ? state.result.candidates.find((x) => x.id === c.sameAs) : null;
   return `<li class="km1-li ${sel ? 'km1-li--selected' : ''}"><button type="button" class="km1-li__primary" data-action="select" data-id="${c.id}" aria-pressed="${sel}">
     <span class="km1-li__time">${c.timeMin}&nbsp;分</span>
-    <span class="km1-li__text"><span class="km1-li__title">${esc(c.label)}${same ? `（「${esc(same.label)}」と同じ）` : ''}</span>
-      <span class="km1-li__desc"><span class="km1-num">${km(c.distanceM)}</span>&nbsp;km　狭い道&nbsp;<span class="km1-num">${fmtDist(c.narrowM)}</span>　走りやすさ&nbsp;<span class="km1-num">${c.stars}</span>/5</span></span>
+    <span class="km1-li__text"><span class="km1-li__title">${esc(candLabel(c))}</span>
+      <span class="km1-li__desc"><span class="km1-num">${km(c.distanceM)}</span>&nbsp;km　${yenText(c)}　狭い道&nbsp;<span class="km1-num">${fmtDist(c.narrowM)}</span>　走りやすさ&nbsp;<span class="km1-num">${c.stars}</span>/5</span></span>
     <span class="km1-li__meta"><span class="km1-badge km1-badge--${conf}">確度&nbsp;${c.confidence}</span></span></button></li>`;
 }
 
@@ -571,7 +576,7 @@ function screenPlan() {
     out += `<section class="km1-card km1-card--accent" aria-labelledby="lead-title">
         <h2 id="lead-title" class="km1-card__title">${esc(state.to.label)}まで</h2>
         <div class="lead"><p class="lead__arrive">${clock(arrive)}<small>着</small></p>
-          <div><p class="lead__what">${sel.timeMin}&nbsp;分・${km(sel.distanceM)}&nbsp;km</p><p class="lead__sub">${esc(sel.label)}・${esc(state.from.label)}から</p></div></div>
+          <div><p class="lead__what">${sel.timeMin}&nbsp;分・${km(sel.distanceM)}&nbsp;km・${yenText(sel)}</p><p class="lead__sub">${esc(sel.label)}・${esc(state.from.label)}から</p></div></div>
       </section>
       <div class="row plan__go">
         <button type="button" class="km1-btn km1-btn--primary" data-action="start">${ki('play')}案内を開始</button>
@@ -580,8 +585,8 @@ function screenPlan() {
       </div>
       ${far ? alertHtml('warning', `地点から道路まで ${Math.round(Math.max(state.snap.from, state.snap.to))} m 離れています`, 'いちばん近い道路から計算しました。') : ''}
       <ul role="list" class="km1-list km1-list--dividers" aria-label="候補">
-        <li class="km1-lsec"><h2 id="sec-cand" class="km1-lsec__head"><span class="km1-lsec__title">経路の候補</span><span class="km1-lsec__count">${r.candidates.length}&nbsp;件</span></h2>
-          <ul role="list" class="km1-lsec__list" aria-labelledby="sec-cand">${r.candidates.map(candRow).join('')}</ul></li>
+        <li class="km1-lsec"><h2 id="sec-cand" class="km1-lsec__head"><span class="km1-lsec__title">経路の候補</span><span class="km1-lsec__count">${r.candidates.filter((c) => !c.sameAs).length}&nbsp;件</span></h2>
+          <ul role="list" class="km1-lsec__list" aria-labelledby="sec-cand">${r.candidates.filter((c) => !c.sameAs).map(candRow).join('')}</ul></li>
       </ul>
       ${sectionsHtml(sel)}
       <details class="plan__why"><summary>この経路にした理由と注意（${sel.reasons.length + sel.caveats.length}&nbsp;件）</summary>

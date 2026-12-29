@@ -37,7 +37,7 @@
 | confidence | `confidence` | high / medium / low / null | null ならエンジンが幅員の状態から決める |
 | updated_at | `widths[].date` ほか各出典の日付 | YYYY-MM-DD | 項目ごとに鮮度が違うため、出典ごとに持つ |
 
-v0.9 §26 にない項目で持つもの：`name`（道路名、案内文用）、`lengthM`、`speedKmh`、`oneway`、`tollRoad`・`toll {cashYen, etcYen}`・`etcOnly`・`expressway`、`verified`（実走で確認済み）。
+v0.9 §26 にない項目で持つもの：`name`（道路名、案内文用）、`lengthM`、`speedKmh`、`oneway`、`tollRoad`・`toll {cashYen, etcYen}`（区間ごとの固定額）・`tollSys`（料金の体系。`engine/params.js` の `tollSystems`、DEC-032）・`etcOnly`・`expressway`・`ramp`（高速道路の連絡路）、`verified`（実走で確認済み）。
 
 データの融合（DEC-015）で足した項目：
 

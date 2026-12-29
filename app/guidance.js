@@ -16,12 +16,24 @@ const ACT_VOICE = { straight: 'まっすぐです', 'slight-left': '左方向で
 //  - 45° 以上曲がり、ほかにも進める道がある（ただの曲がり角は案内しない）
 //  - 45° 未満でも、ほかに同じくらいまっすぐな道があって迷いうる（分岐）
 // 近すぎる案内（40 m 未満）は 1 つにまとめる（「左折、すぐ右折」）。
+// 高速道路・自動車専用道路の上（DEC-032）: 本線を走り続けるだけの所（出口の横を通るなど）は案内しない。
+//   本線から出る所・ジャンクションの分かれ目は、もう一方の道と比べて左右を決め、「分岐を左方向」と行き先の道路名で伝える。
 
 const bearingOf = (pts, mLon) => { const [a, b] = [pts[0], pts.at(-1)]; return Math.atan2((b[0] - a[0]) * mLon, (b[1] - a[1]) * 111320) * 180 / Math.PI; };
 const turnDeg = (bin, bout) => { let d = bin - bout; while (d > 180) d -= 360; while (d <= -180) d += 360; return d; }; // 正が左
 function headPts(pts, mLon, m = 20) { const out = [pts[0]]; let acc = 0; for (let i = 1; i < pts.length && acc < m; i++) { acc += Math.hypot((pts[i][0] - pts[i - 1][0]) * mLon, (pts[i][1] - pts[i - 1][1]) * 111320); out.push(pts[i]); } return out; }
 const maneuverOf = (d) => { const a = Math.abs(d), side = d > 0 ? 'left' : 'right'; return a < 20 ? 'straight' : a < 50 ? `slight-${side}` : a < 140 ? side : `sharp-${side}`; };
 const ACT = { straight: '直進', 'slight-left': '左方向', 'slight-right': '右方向', left: '左折', right: '右折', 'sharp-left': '大きく左折', 'sharp-right': '大きく右折' };
+
+const isHighway = (l) => l.roadClass === 'expressway' || l.roadClass === 'motorway';
+
+/** 弧の先 m メートルまでの形。区間が短いときは、その先（next で決める）をつなぐ */
+function aheadPts(graph, arc, coordsOf, mLon, m, next) {
+  let pts = coordsOf(arc.link, arc.from === arc.link.from ? 'f' : 'r').slice(), a = arc;
+  const len = (p) => { let s = 0; for (let i = 1; i < p.length; i++) s += Math.hypot((p[i][0] - p[i - 1][0]) * mLon, (p[i][1] - p[i - 1][1]) * 111320); return s; };
+  for (let k = 0; k < 6 && len(pts) < m; k++) { a = next(a); if (!a) break; pts = pts.concat(coordsOf(a.link, a.from === a.link.from ? 'f' : 'r').slice(1)); }
+  return headPts(pts, mLon, m);
+}
 
 export function buildDriveSteps(graph, route, coordsOf) {
   const lat0 = graph.node(route.arcs[0].from).lat;
@@ -39,6 +51,27 @@ export function buildDriveSteps(graph, route, coordsOf) {
       const d = turnDeg(bin, outOf(arc));
       const others = (graph.out.get(N) || []).filter((a) => a.link !== arc.link && a.link !== prev.link).map((a) => turnDeg(bin, outOf(a)));
       const isVia = stops.has(N);
+      // 行き先の道路名: 連絡路のときは、その先で最初に出る名前のある道
+      const toRoad = () => {
+        if (!arc.link.ramp) return named(arc.link);
+        const x = route.arcs.slice(i).find((y) => !y.link.ramp);
+        return x ? named(x.link) || (isHighway(x.link) ? '' : '一般道') : '';
+      };
+      const exits = () => { const x = route.arcs.slice(i).find((y) => !y.link.ramp); return !x || !isHighway(x.link); };
+      if (isHighway(prev.link) && isHighway(arc.link) && !isVia) {
+        const forks = (graph.out.get(N) || []).filter((a) => a.link !== arc.link && a.link !== prev.link && isHighway(a.link));
+        const stay = !arc.link.ramp && (forks.every((a) => a.link.ramp) || prev.link.name === arc.link.name);
+        if (forks.length && !stay) {
+          const mine = bearingOf(aheadPts(graph, arc, coordsOf, mLon, 120, (a) => route.arcs[route.arcs.indexOf(a) + 1]), mLon);
+          const theirs = bearingOf(aheadPts(graph, forks[0], coordsOf, mLon, 120, (a) => (graph.out.get(a.to) || []).find((b) => b.link !== a.link && isHighway(b.link))), mLon);
+          const maneuver = turnDeg(theirs, mine) > 0 ? 'slight-left' : 'slight-right';
+          steps.push({ kind: 'turn', maneuver, nodeId: N, where: exits() ? '出口' : node.name || '分岐', landmark: null, signal: false, signalOrdinal: null, highway: true,
+            roadName: arc.link.name, toRoad: toRoad(), distanceM: since, angle: Math.round(d) });
+          since = 0; signals = 0;
+        }
+        since += arc.link.lengthM;
+        return;
+      }
       const real = Math.abs(d) >= 45 ? others.length > 0 : others.some((o) => Math.abs(o) < Math.abs(d) + 25 && Math.abs(o) < 60);
       if (isVia || real) {
         const landmark = graph.landmarkNear?.(N, LANDMARK_PRIORITY) ?? null;
@@ -49,7 +82,7 @@ export function buildDriveSteps(graph, route, coordsOf) {
         else if (ord && ord <= 3) where = ord === 1 ? '次の信号' : `${ord} つ目の信号`;
         else if (landmark) where = `${landmark.name}の角`;
         steps.push({ kind: isVia ? 'via' : 'turn', maneuver, nodeId: N, where, landmark, signal: !!node.signal, signalOrdinal: ord,
-          roadName: arc.link.name, toRoad: named(arc.link), distanceM: since, angle: Math.round(d) });
+          roadName: arc.link.name, toRoad: toRoad(), distanceM: since, angle: Math.round(d) });
         since = 0; signals = 0;
       } else if (node.signal) signals++;
     }
@@ -207,7 +240,9 @@ export function hazardText(h) {
  */
 export function voiceFor(st, spoken, speedKmh = 40) {
   const k = `${st.idx}`;
-  const far = speedKmh >= 60 ? 700 : 300, near = speedKmh >= 60 ? 250 : 100;
+  // 高速道路では、車線を変える余裕を見て 2 km 手前・500 m 手前で言う
+  const fast = st.next.highway && speedKmh >= 60;
+  const far = fast ? 2000 : speedKmh >= 60 ? 700 : 300, near = fast ? 500 : speedKmh >= 60 ? 250 : 100;
   const n = st.next;
   const act = n.kind === 'arrive' ? 'まもなく目的地です' : (ACT_VOICE[n.maneuver] ?? '');
   const where = n.where ? `${n.where}を` : '';

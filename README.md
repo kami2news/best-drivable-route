@@ -19,7 +19,8 @@ engine/            経路エンジン（依存なしの JavaScript、ブラウ�
   schema.js        道路データの形式チェック（docs/data-model.md）
   reports.js       ユーザー報告の検査・集計・自分の報告の反映（v0.9 §28）
 prep/              データの下ごしらえ（道路縁から幅員を計算、国土地理院の道路中心線を道路網に変換、
-                   OpenStreetMap の道路名・車線・一方通行の当てはめ（enrich.js）、標高タイルからの勾配とカーブの半径（dem.js））
+                   OpenStreetMap の道路名・車線・一方通行の当てはめ（enrich.js）、標高タイルからの勾配（dem.js）とカーブの半径（curve.js）、
+                   高速道路の差し替え（expressway.js））
 data/sample-area.js  架空の検証用道路網
 data/real/          実データ（国土地理院の道路中心線と道路縁からの幅員、OpenStreetMap の地物。鶴ヶ峰駅周辺）
 data/tsurugamine-area.js  画面試作用に変換した道路網（node tools/gen-real-area.mjs で作り直す）
@@ -52,6 +53,12 @@ python3 tools/smoke.py dist/navi-prototype.html shots/   # 画面の通し確認
 - **通る道路**（経路の候補の下）: 経路を同じ道路ごとの区間に分け、幅・車線・最高速度と、狭い所・規制・急な坂・急なカーブ・踏切をまとめます。押すと地図でその区間を示します。
 - **案内中**: 走っている道路（名前・車線・幅・坂）と次に入る道路を下に出し、一覧に「通る道路」を出します。10 % 以上の坂は「この先の注意」に出ます。
 - データは `tools/gen-metro-osm-roads.mjs`（OpenStreetMap の道路を取る）→ `tools/enrich-roads.mjs`（首都圏の区画に足す。標高タイルも取る）で作ります。画面試作用の鶴ヶ峰の道路網は `tools/enrich-area.mjs`。
+
+## 高速道路の差し替えと経路の質（DEC-032）
+
+- 高速道路・自動車専用道路は OpenStreetMap の線を使います（国土地理院の道路中心線は 2015 年版で、横浜北西線などがないため）。`node --max-old-space-size=8000 tools/gen-expressway.mjs` が `data/regions/shutoken-expressway.json.gz` を作り、読み込むときに重ねます。
+- 料金は普通車の目安です（割引・時間帯別料金は入れていません）。係数は `engine/params.js` の `tollSystems`。
+- 経路の質は `node tools/route-quality.mjs`（首都圏の 40 組を OSRM の経路と比べる）で確かめます。`--only 千葉駅-横浜駅 --detail` で 1 組の通る道を出します。
 
 ## 画面の流れ（要件 2・4.3）
 

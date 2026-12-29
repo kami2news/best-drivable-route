@@ -284,6 +284,50 @@ export function tollYen(link, options) {
   return options.hasEtc && Number.isFinite(link.toll.etcYen) ? link.toll.etcYen : link.toll.cashYen;
 }
 
+const tollRate = (link, options, params) => {
+  const sys = link.tollSys && !link.toll ? params.tollSystems?.[link.tollSys] : null;
+  return sys ? { group: sys.group, ...(!options.hasEtc && sys.cash ? sys.cash : sys.etc) } : null;
+};
+
+/** 探索に使う料金（円）: 区間の長さぶん。固定の額の区間料金があればそれ、なければ体系の単価 × 距離（DEC-032） */
+export function tollCostYen(link, options, params = PARAMS) {
+  const r = tollRate(link, options, params);
+  if (!r) return tollYen(link, options);
+  const km = link.lengthM / 1000;
+  if (r.flatYen) return r.lengthKm ? (r.flatYen * km) / r.lengthKm : 0;
+  return r.perKmYen * km * params.tollSystems.taxRate;
+}
+
+/** 探索に使う料金（円）: 料金の体系に新しく入るときの固定額。prev は直前の区間（なければ null） */
+export function tollEntryYen(prev, link, options, params = PARAMS) {
+  const r = tollRate(link, options, params);
+  if (!r || (prev && tollRate(prev, options, params)?.group === r.group)) return 0;
+  if (r.flatYen) return r.lengthKm ? 0 : r.flatYen;
+  return r.baseYen * params.tollSystems.taxRate;
+}
+
+/** 経路の料金の合計。体系の料金は、続けて走った分をまとめて下限・上限を当て、10 円単位にする */
+export function routeTollYen(links, options, params = PARAMS) {
+  let total = 0, run = null;
+  const close = () => {
+    if (!run) return;
+    let y = run.flat ?? (run.base + run.perKm) * params.tollSystems.taxRate;
+    if (run.min) y = Math.max(y, run.min);
+    if (run.max) y = Math.min(y, run.max);
+    total += Math.round(y / 10) * 10;
+    run = null;
+  };
+  for (const link of links) {
+    const r = tollRate(link, options, params);
+    if (run?.group !== r?.group) close();
+    if (!r) { total += tollYen(link, options); continue; }
+    run ??= { group: r.group, base: r.baseYen ?? 0, perKm: 0, flat: r.flatYen ?? null, min: r.minYen, max: r.maxYen };
+    run.perKm += ((r.perKmYen ?? 0) * link.lengthM) / 1000;
+  }
+  close();
+  return total;
+}
+
 /** 走りやすさの★（v0.9 §16） */
 export function starsOf(loadPerKm, params = PARAMS) {
   return params.stars.find((s) => loadPerKm <= s.maxPerKm).stars;

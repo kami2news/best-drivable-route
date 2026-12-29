@@ -98,6 +98,19 @@ export const PARAMS = Object.freeze({
     never: { label: '使用しない', secPerYen: null }, // 有料区間を除外
   },
 
+  // ---- 有料道路の料金の目安（DEC-032、普通車・税込みにする前の額）。区間に tollSys（体系の名前）があるときに使う ----
+  // 距離制: （1 回ごとの固定額 baseYen ＋ perKmYen × 距離）× taxRate。group が同じ体系は続けて走る間、固定額を 1 回だけ取る。
+  // 出典: 首都高 2026-10-01 改定（32.472 円/km・300〜2,130 円、現金は上限額）、NEXCO（24.6 円/km、大都市近郊区間 29.52 円/km）、
+  //       東京湾アクアライン（ETC 800 円・現金 3,140 円。土日祝の時間帯別料金は入れていない）。割引は入れていない。
+  tollSystems: {
+    taxRate: 1.1,
+    shutoko: { label: '首都高速', group: 'shutoko', etc: { baseYen: 150, perKmYen: 32.472, minYen: 300, maxYen: 2130 }, cash: { flatYen: 2130 } },
+    nexcoUrban: { label: '高速道路（大都市近郊区間）', group: 'nexco', etc: { baseYen: 150, perKmYen: 29.52 } },
+    nexco: { label: '高速道路', group: 'nexco', etc: { baseYen: 150, perKmYen: 24.6 } },
+    aqualine: { label: '東京湾アクアライン', group: 'aqualine', etc: { flatYen: 800, lengthKm: 15.1 }, cash: { flatYen: 3140, lengthKm: 15.1 } },
+    local: { label: '地方の有料道路', group: 'local', etc: { baseYen: 0, perKmYen: 29.52 } }, // 路線ごとの料金は未調査。単価は仮
+  },
+
   // ---- 候補の評価軸（一般化コスト = 時間 + λload × 負荷 + 料金の換算） ----
   profiles: {
     recommended: { label: 'おすすめ', lambdaLoad: 'fromTimeBenefit', tollScale: 1 },

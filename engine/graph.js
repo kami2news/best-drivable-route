@@ -20,6 +20,8 @@ export class RoadGraph {
     this.links = new Map(links.map((l) => [l.id, l]));
     /** @type {Map<string, Arc[]>} ノードから出る有向の弧 */
     this.out = new Map();
+    /** 弧の総数。弧の通し番号 arc.i は 0 から（探索で配列を引くため） */
+    this.arcCount = 0;
     for (const n of nodes) this.out.set(n.id, []);
     for (const l of links) {
       if (!this.nodes.has(l.from) || !this.nodes.has(l.to)) {
@@ -72,7 +74,7 @@ export class RoadGraph {
   }
 
   _addArc(link, from, to, dir) {
-    const arc = { id: `${link.id}:${dir}`, link, from, to, dir };
+    const arc = { id: `${link.id}:${dir}`, link, from, to, dir, i: this.arcCount++, h: null };
     this.out.get(from).push(arc);
   }
 
@@ -85,14 +87,36 @@ export class RoadGraph {
 
 /** @typedef {{id:string, link:object, from:string, to:string, dir:'f'|'r'}} Arc */
 
+/** 向きを測る長さ（m）: 交差点の前後この長さの形で、入る向き・出る向きを決める（DEC-032） */
+export const HEADING_SPAN_M = 25;
+
+/** 点の並び（始点から）で、HEADING_SPAN_M だけ進んだ所 */
+function pointAlong(pts) {
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1], [bx, by] = pts[i], d = Math.hypot(bx - ax, by - ay);
+    if (acc + d >= HEADING_SPAN_M) { const t = (HEADING_SPAN_M - acc) / d; return [ax + (bx - ax) * t, ay + (by - ay) * t]; }
+    acc += d;
+  }
+  return pts[pts.length - 1];
+}
+
+/** 弧の始まりと終わりの向き（ラジアン）。区間の形（shape）があれば形から、なければ両端を結んだ向き。1 度計算したら弧に持つ */
+function headings(graph, arc) {
+  if (arc.h) return arc.h;
+  const p = graph.node(arc.from), q = graph.node(arc.to), shape = arc.link.shape;
+  if (!shape || shape.length === 0) { const h = Math.atan2(q.y - p.y, q.x - p.x); return (arc.h = [h, h]); }
+  const pts = [[p.x, p.y], ...(arc.dir === 'f' ? shape : [...shape].reverse()), [q.x, q.y]];
+  const s = pointAlong(pts), e = pointAlong([...pts].reverse());
+  return (arc.h = [Math.atan2(s[1] - p.y, s[0] - p.x), Math.atan2(q.y - e[1], q.x - e[0])]);
+}
+
 /**
  * 進入する弧 a から退出する弧 b への曲がり方を分類する（左側通行、y は北向きが正）。
  * @returns {{maneuver:string, angleDeg:number}}
  */
 export function classifyTurn(graph, a, b) {
-  const p = graph.node(a.from), q = graph.node(a.to), r = graph.node(b.to);
-  const h1 = Math.atan2(q.y - p.y, q.x - p.x);
-  const h2 = Math.atan2(r.y - q.y, r.x - q.x);
+  const h1 = headings(graph, a)[1], h2 = headings(graph, b)[0];
   let d = ((h2 - h1) * 180) / Math.PI;
   while (d > 180) d -= 360;
   while (d <= -180) d += 360;

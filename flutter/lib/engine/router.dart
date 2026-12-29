@@ -101,11 +101,11 @@ Ctx prepare(RoadGraph g, Vehicle v, RouteOptions options, J params, [List<String
   return (lambdaLoad: ll, lambdaYen: perYen * d(profile['tollScale']));
 }
 
-double _arcCost(Ctx c, Arc a, ({double lambdaLoad, double lambdaYen}) lam) => linkTimeS(a.link) + lam.lambdaLoad * c.load[a.linkId]!.points + lam.lambdaYen * tollYen(a.link, c.options);
+double _arcCost(Ctx c, Arc a, ({double lambdaLoad, double lambdaYen}) lam) => linkTimeS(a.link) + lam.lambdaLoad * c.load[a.linkId]!.points + (lam.lambdaYen > 0 ? lam.lambdaYen * tollCostYen(a.link, c.options, c.params) : 0);
 
 double _turnCost(Ctx c, Arc a, Arc b, ({double lambdaLoad, double lambdaYen}) lam) {
   final turn = classifyTurn(c.graph, a, b);
-  return turnDelayS(c.graph, a, turn, c.params) + lam.lambdaLoad * intersectionLoad(c.graph, a, b, turn, c.vehicle, c.params).points;
+  return turnDelayS(c.graph, a, turn, c.params) + lam.lambdaLoad * intersectionLoad(c.graph, a, b, turn, c.vehicle, c.params).points + (lam.lambdaYen > 0 ? lam.lambdaYen * tollEntryYen(a.link, b.link, c.options, c.params) : 0);
 }
 
 /// 1 区間の探索（A*）。startArc があれば、その弧で到着した状態から出発する（経由地の接続用）
@@ -118,7 +118,7 @@ List<Arc>? search(Ctx c, String fromId, String toId, ({double lambdaLoad, double
   for (final arc in g.out[fromId]!) {
     if (c.pass[arc.linkId] != true || c.arcBlocked.contains(arc.id)) continue;
     if (startArc != null && identical(arc.link, startArc.link)) continue; // 経由地で U ターンしない
-    final c0 = (startArc != null ? _turnCost(c, startArc, arc, lam) : 0) + _arcCost(c, arc, lam);
+    final c0 = (startArc != null ? _turnCost(c, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, c.options, c.params)) + _arcCost(c, arc, lam);
     if (c0 < (dist[arc.id] ?? double.infinity)) {
       dist[arc.id] = c0;
       prev[arc.id] = null;
@@ -207,7 +207,7 @@ class RouteSummary {
   final List<NarrowSpot> narrowSpots = [];
   String confidence = '低';
   Map<String, double> confidenceShare = {};
-  bool usesExpressway = false;
+  bool usesExpressway = false, tollEstimated = false;
   final List<Maneuver> maneuvers = [];
 }
 
@@ -224,7 +224,6 @@ RouteSummary summarize(Ctx c, List<Arc> arcs, [List<String> stops = const []]) {
     final len = d(arc.link['lengthM']);
     s.distanceM += len;
     s.timeS += linkTimeS(arc.link);
-    s.tollYen += tollYen(arc.link, c.options);
     s.roadPts += l.points;
     for (final k in s.breakdown.keys.toList()) {
       s.breakdown[k] = s.breakdown[k]! + (l.parts[k] ?? 0);
@@ -287,6 +286,8 @@ RouteSummary summarize(Ctx c, List<Arc> arcs, [List<String> stops = const []]) {
   s.stars = starsOf(s.distanceM > 0 ? s.load / (s.distanceM / 1000) : 0, c.params);
   s.nodeIds = [arcs.first.from, ...arcs.map((a) => a.to)];
   s.unknownAttrs = unknownAttrs.toList();
+  s.tollYen = routeTollYen(arcs.map((a) => a.link), c.options, c.params);
+  s.tollEstimated = arcs.any((a) => a.link['tollSys'] != null && a.link['toll'] == null);
   s.usesExpressway = arcs.any((a) => a.link['expressway'] == true);
   return s;
 }
@@ -389,13 +390,14 @@ void _addReasons(List<Candidate> cands, J params) {
     } else if (minToll == 0) {
       r.add('料金なし');
     }
-    if (c.r.narrowM > 0) r.add('狭い道路（狭路レベル 3 以上）${km1(c.r.narrowM)} km');
+    if (c.r.narrowM >= 50) r.add('狭い道路（狭路レベル 3 以上）${km1(c.r.narrowM)} km');
     if (c.r.rightTurns > 0) r.add('右折 ${c.r.rightTurns} 回（うち信号なし ${c.r.unsignalRight} 回）');
     final cv = <String>[];
     if (c.r.unknownWidthM > 0) cv.add('幅員不明 ${km1(c.r.unknownWidthM)} km は安全側（狭いかもしれない前提）で評価');
     if (c.r.rangeWidthM > 0) cv.add('幅員が区分でしか分からない区間 ${km1(c.r.rangeWidthM)} km は区分の下限（安全側）で評価');
     if (c.r.conflictCount > 0) cv.add('出典の食い違い ${c.r.conflictCount} か所（狭い方の値で評価）');
     if (c.r.visibilityUnknown > 0) cv.add('曲がる交差点の見通し ${c.r.visibilityUnknown} か所は不明');
+    if (c.r.tollEstimated) cv.add('料金は普通車の目安（割引・時間帯で変わる）');
     if (c.r.regulationNotes.isNotEmpty) {
       cv.add('時間帯・車種による規制 ${c.r.regulationNotes.length} か所（${c.r.regulationNotes.take(2).join('、')}${c.r.regulationNotes.length > 2 ? ' ほか' : ''}）');
     }

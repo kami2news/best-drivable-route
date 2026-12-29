@@ -3,7 +3,7 @@
 //  - 一時停止（JARTIC。信号のない交差点だけ）
 //  - 交差点名（青い案内標識の形）
 //  - 最高速度（JARTIC。区間の中ほどに標識の形で）
-import { regionIndex, chunkKeysFor, fetchChunk, toLonLat } from './loader.js';
+import { regionIndex, chunkKeysFor, fetchMapChunk, toLonLat } from './loader.js';
 
 export const DETAIL_MINZOOM = 14.5;
 export const REAL_ROAD_MINZOOM = 16;
@@ -22,7 +22,7 @@ export function attachMapDetail(nm, { base }) {
     const fresh = keys.filter((k) => !seen.has(k));
     if (!fresh.length) return;
     await Promise.all(fresh.map(async (k) => {
-      try { const c = await fetchChunk(idx.dir, k); seen.set(k, featuresOf(c, idx.index.origin)); seenRoads.set(k, roadsOf(c, idx.index.origin)); } catch { /* 次に動かしたときにまた試す */ }
+      try { const c = await fetchMapChunk(base, idx.dir, k, idx.index.z); seen.set(k, featuresOf(c, idx.index.origin)); seenRoads.set(k, roadsOf(c, idx.index.origin)); } catch { /* 次に動かしたときにまた試す */ }
     }));
     const all = new Map();
     for (const fs of seen.values()) for (const f of fs) all.set(f.properties.key, f);
@@ -84,7 +84,7 @@ export function roadsOf(chunk, origin) {
     const a = nodes.get(l.from), b = nodes.get(l.to);
     if (!a || !b) continue;
     const w = displayWidthM(l);
-    const cls = l.roadClass === 'expressway' ? 'highway' : l.roadClass === 'national' ? 'national' : l.roadClass === 'prefectural' ? 'pref' : w >= 5.5 ? 'wide' : w >= 3 ? 'normal' : 'narrow';
+    const cls = l.roadClass === 'expressway' || l.roadClass === 'motorway' ? 'highway' : l.roadClass === 'national' ? 'national' : l.roadClass === 'prefectural' ? 'pref' : w >= 5.5 ? 'wide' : w >= 3 ? 'normal' : 'narrow';
     out.push({ type: 'Feature', properties: { key: l.id, w, cls }, geometry: { type: 'LineString', coordinates: [[a.lon, a.lat], ...(l.shape || []).map((xy) => toLonLat(origin, xy)), [b.lon, b.lat]] } });
   }
   return out;

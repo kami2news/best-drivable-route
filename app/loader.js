@@ -7,6 +7,7 @@
 // どれも利用者のブラウザから直接読む（このサイトのサーバーは使わない）。
 import { rdclToArea, largestComponent } from '../prep/gsi-rdcl.js';
 import { attachPois } from '../prep/poi.js';
+import { applyExpressway } from '../prep/expressway.js';
 import { decodeCompactJartic, applyJartic, applyWidthEvidence, attachSignalEstimates, nodesNear, linksNear, linkGeom } from '../prep/fusion.js';
 
 /** 対象の地域（この範囲の JARTIC を置いている） */
@@ -16,6 +17,7 @@ export const REGION = Object.freeze({
   id: 'shutoken', name: '東京都・神奈川県・千葉県',
   bbox: [138.91577, 34.61682, 141.12493, 36.1041], jartic: 'data/regions/yokohama-west-jartic.json.gz', jarticMonth: '2026-10',
   osm: 'data/regions/shutoken-osm.json.gz',
+  expressway: 'data/regions/shutoken-expressway.json.gz', // 高速道路の差し替え（DEC-032）
 });
 
 export const LIVE_ATTRIBUTION = '地図：国土地理院ベクトルタイルを加工／道路：国土地理院／規制：JARTIC 交通規制情報／信号・施設・バス路線：© OpenStreetMap contributors';
@@ -437,6 +439,63 @@ export function fetchChunk(dir, key, fetchFn = fetch.bind(globalThis), kind = 'c
   return chunkCache.get(url);
 }
 
+let expresswayCache = null;
+/** 高速道路の差し替えデータ（DEC-032）を読む。読めなければ null（区画の高速道路をそのまま使う） */
+export function loadExpressway(base, fetchFn = fetch.bind(globalThis)) {
+  expresswayCache ??= fetchFn(new URL(REGION.expressway, base).href).then((res) => { if (!res.ok) throw new Error(String(res.status)); return gunzipJson(res); })
+    .catch((e) => { console.warn('高速道路の差し替えデータを読めませんでした', e); expresswayCache = null; return null; });
+  return expresswayCache;
+}
+
+/** 区画を 1 つ読み、高速道路を差し替えたもの（地図の表示・道路を押したとき用。元の区画は書き換えない） */
+export async function fetchMapChunk(base, dir, key, z, fetchFn = fetch.bind(globalThis)) {
+  const [c, hw] = await Promise.all([fetchChunk(dir, key, fetchFn), loadExpressway(base, fetchFn)]);
+  if (!hw) return c;
+  const [x, y] = key.split('-').map(Number), n = 2 ** z;
+  const lat = (v) => (180 / Math.PI) * Math.atan(Math.sinh(Math.PI * (1 - (2 * v) / n)));
+  const nodes = new Map(c.nodes.map((nd) => [nd.id, nd])), links = new Map(c.links.map((l) => [l.id, l]));
+  applyExpressway(nodes, links, hw, [(x / n) * 360 - 180, lat(y + 1), ((x + 1) / n) * 360 - 180, lat(y)]);
+  return { ...c, nodes: [...nodes.values()], links: [...links.values()] };
+}
+
+/**
+ * どこからでも来られて、どこへでも行ける交差点に印（core）を付ける。
+ * 一方通行の行き止まりなどを出発地・目的地に選ぶと「経路なし」になるため（DEC-032）。
+ */
+export function markCore(area) {
+  const out = new Map(), inn = new Map(), add = (m, a, b) => { const x = m.get(a); if (x) x.push(b); else m.set(a, [b]); };
+  for (const l of area.links) {
+    if (l.restrictions?.noEntry || l.closure) continue;
+    add(out, l.from, l.to); add(inn, l.to, l.from);
+    if (!l.oneway) { add(out, l.to, l.from); add(inn, l.from, l.to); }
+  }
+  const reach = (m, s) => { const S = new Set([s]), q = [s]; while (q.length) for (const b of m.get(q.pop()) || []) if (!S.has(b)) { S.add(b); q.push(b); } return S; };
+  const seeds = area.nodes.filter((n) => !n.hw && (out.get(n.id)?.length ?? 0) >= 3);
+  let core = new Set();
+  for (let i = 0; i < 8 && core.size < area.nodes.length * 0.5 && seeds.length; i++) {
+    const s = seeds[Math.floor((seeds.length * (i + 0.5)) / 8)].id;
+    if (core.has(s)) continue;
+    const F = reach(out, s), B = reach(inn, s), both = new Set([...F].filter((x) => B.has(x)));
+    if (both.size > core.size) core = both;
+  }
+  for (const n of area.nodes) n.core = core.has(n.id);
+  return core.size;
+}
+
+/**
+ * 遠くへの経路で読む幹線の区画（DEC-032）。出発地→区画→目的地と寄り道した長さが、直線の 1.35 倍＋8 km までのもの。
+ * 湾や川を回り込む経路（千葉→横浜の湾岸など）が範囲から外れないようにする。
+ */
+export function corridorKeys(index, points) {
+  const n = 2 ** index.mainZ, D = Math.PI / 180;
+  const dist = (a, b) => Math.hypot((a.lon - b.lon) * 111320 * Math.cos(35.6 * D), (a.lat - b.lat) * 111320);
+  return index.main.filter((k) => {
+    const [x, y] = k.split('-').map(Number);
+    const c = { lon: ((x + 0.5) / n) * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / n))) / D };
+    return points.some((p, i) => i > 0 && dist(points[i - 1], c) + dist(c, p) <= dist(points[i - 1], p) * 1.35 + 8000);
+  });
+}
+
 /**
  * 前もって作った道路網（data/regions/<id>/）から、地点を囲む区画だけを読んでつなぐ。
  * 区画の境目のリンクは両方の区画に入っているので、ID で重複を除く。
@@ -462,12 +521,15 @@ export async function loadRegionChunks(points, opt = {}) {
   };
   const have = new Set(index.chunks);
   let keys = keysIn(index.z, bbox, have), mainKeys = [];
-  // 遠くへの経路（DEC-029）: 細かい区画が多すぎるときは、出発地・目的地の近く（3 km）だけ細かい区画を読み、間は幹線だけの区画を読む
-  const MAX_DETAIL = opt.maxDetailChunks ?? 100;
-  if (keys.length > MAX_DETAIL && index.main?.length) {
-    keys = [...new Set(points.flatMap((p) => keysIn(index.z, boundsFor([p], 3000), have)))];
-    mainKeys = keysIn(index.mainZ, bbox, new Set(index.main));
+  // 遠くへの経路（DEC-029・032）: 細かい区画が多すぎるときは、出発地・目的地の近く（3 km）だけ細かい区画を読み、間は幹線だけの区画を読む。
+  // 幹線の区画は、回り込む経路も入るよう広めに読む。細かい区画で足りる距離でも、8 km を超えたら幹線を足す
+  const MAX_DETAIL = opt.maxDetailChunks ?? 48;
+  const spanM = Math.hypot((bbox[2] - bbox[0]) * 90600, (bbox[3] - bbox[1]) * 111320) - 4200;
+  if (index.main?.length && points.length > 1 && (keys.length > MAX_DETAIL || spanM > 8000)) {
+    if (keys.length > MAX_DETAIL) keys = [...new Set(points.flatMap((p) => keysIn(index.z, boundsFor([p], 3000), have)))];
+    mainKeys = corridorKeys(index, points);
   }
+  const hwJob = loadExpressway(base, fetchFn);
   const nodes = new Map(), links = new Map(), pois = new Map();
   const jobs = [...keys.map((k) => ['c', k]), ...mainKeys.map((k) => ['m', k])];
   await pool(jobs, 6, async ([kind, k]) => {
@@ -476,10 +538,18 @@ export async function loadRegionChunks(points, opt = {}) {
     for (const l of c.links) links.set(l.id, l);
     for (const p of c.pois || []) pois.set(p.id, p);
   }, (d, n) => say(`道路データを読み込み中（${d}/${n}）`, 0.1 + (0.8 * d) / n));
+  // 高速道路を差し替える（読んだ範囲のぶんだけ）
+  const hw = await hwJob;
+  const wide = mainKeys.length ? mainKeys.reduce((b, k) => {
+    const [x, y] = k.split('-').map(Number), n = 2 ** index.mainZ, lat = (v) => (180 / Math.PI) * Math.atan(Math.sinh(Math.PI * (1 - (2 * v) / n)));
+    return [Math.min(b[0], (x / n) * 360 - 180), Math.min(b[1], lat(y + 1)), Math.max(b[2], ((x + 1) / n) * 360 - 180), Math.max(b[3], lat(y))];
+  }, [...bbox]) : bbox;
+  const hwStats = hw ? applyExpressway(nodes, links, hw, wide) : null;
   const area = largestComponent({ meta: { name: index.name, note: index.note, builtOn: index.builtOn }, nodes: [...nodes.values()], links: [...links.values()] });
   const keep = new Set(area.nodes.map((nd) => nd.id));
   area.pois = [...pois.values()].filter((p) => !p.nodeId || keep.has(p.nodeId));
-  return { area, bbox, origin: index.origin, stats: { chunks: keys.length, mainChunks: mainKeys.length, builtOn: index.builtOn, paramsVersion: index.paramsVersion, nodes: area.nodes.length, links: area.links.length } };
+  markCore(area);
+  return { area, bbox, origin: index.origin, stats: { chunks: keys.length, mainChunks: mainKeys.length, expressway: hwStats, builtOn: index.builtOn, paramsVersion: index.paramsVersion, nodes: area.nodes.length, links: area.links.length } };
 }
 
 /** 道路網の座標（m）を緯度経度に戻す */
@@ -488,13 +558,22 @@ export function toLonLat(origin, [x, y]) {
   return [origin[0] + x / mLon, origin[1] + y / 111320];
 }
 
-/** 緯度経度にいちばん近い交差点（道路網のノード） */
-export function nearestNode(area, origin, { lon, lat }) {
+/**
+ * 緯度経度にいちばん近い交差点（道路網のノード）。
+ * 高速道路の上は選ばない（expressway: true のときは選ぶ。高速を走っている間の探し直し用）。
+ * いちばん近い点が一方通行の行き止まりなどのときは、200 m 以上は遠くならない範囲で、行き来できる点（core）を選ぶ
+ */
+export function nearestNode(area, origin, { lon, lat }, { expressway = false } = {}) {
   const mLon = 111320 * Math.cos((origin[1] * Math.PI) / 180);
   const x = (lon - origin[0]) * mLon, y = (lat - origin[1]) * 111320;
-  let best = null, bd = Infinity;
-  for (const n of area.nodes) { const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; best = n; } }
-  return { node: best, distM: bd };
+  let best = null, bd = Infinity, core = null, cd = Infinity;
+  for (const n of area.nodes) {
+    if (n.hw && !expressway) continue;
+    const d = Math.hypot(n.x - x, n.y - y);
+    if (d < bd) { bd = d; best = n; }
+    if (n.core && d < cd) { cd = d; core = n; }
+  }
+  return core && cd <= bd + 200 ? { node: core, distM: cd } : { node: best, distM: bd };
 }
 
 /** 国土地理院の地名・住所検索（このサイトからは利用者のブラウザで直接呼ぶ） */

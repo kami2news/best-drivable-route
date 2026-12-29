@@ -337,6 +337,67 @@ double tollYen(J link, RouteOptions o) {
   return o.hasEtc && isNum(t['etcYen']) ? d(t['etcYen']) : (numOrNull(t['cashYen']) ?? 0);
 }
 
+typedef _TollRate = ({String group, double? flatYen, double? lengthKm, double baseYen, double perKmYen, double? minYen, double? maxYen});
+
+_TollRate? _tollRate(J link, RouteOptions o, J params) {
+  if (link['tollSys'] == null || link['toll'] != null) return null;
+  final sys = jOf((params['tollSystems'] as J?)?[link['tollSys']]);
+  if (sys == null) return null;
+  final r = (!o.hasEtc ? jOf(sys['cash']) : null) ?? jOf(sys['etc'])!;
+  return (
+    group: sys['group'] as String, flatYen: numOrNull(r['flatYen']), lengthKm: numOrNull(r['lengthKm']),
+    baseYen: numOrNull(r['baseYen']) ?? 0, perKmYen: numOrNull(r['perKmYen']) ?? 0, minYen: numOrNull(r['minYen']), maxYen: numOrNull(r['maxYen']),
+  );
+}
+
+double _taxRate(J params) => d((params['tollSystems'] as J)['taxRate']);
+
+/// 探索に使う料金（円）: 区間の長さぶん。固定の額の区間料金があればそれ、なければ体系の単価 × 距離（DEC-032）
+double tollCostYen(J link, RouteOptions o, J params) {
+  final r = _tollRate(link, o, params);
+  if (r == null) return tollYen(link, o);
+  final km = d(link['lengthM']) / 1000;
+  if (r.flatYen != null) return r.lengthKm != null ? (r.flatYen! * km) / r.lengthKm! : 0;
+  return r.perKmYen * km * _taxRate(params);
+}
+
+/// 探索に使う料金（円）: 料金の体系に新しく入るときの固定額。prev は直前の区間（なければ null）
+double tollEntryYen(J? prev, J link, RouteOptions o, J params) {
+  final r = _tollRate(link, o, params);
+  if (r == null || (prev != null && _tollRate(prev, o, params)?.group == r.group)) return 0;
+  if (r.flatYen != null) return r.lengthKm != null ? 0 : r.flatYen!;
+  return r.baseYen * _taxRate(params);
+}
+
+/// 経路の料金の合計。体系の料金は、続けて走った分をまとめて下限・上限を当て、10 円単位にする
+double routeTollYen(Iterable<J> links, RouteOptions o, J params) {
+  var total = 0.0, perKm = 0.0;
+  _TollRate? run;
+  void close() {
+    final r = run;
+    if (r == null) return;
+    var y = r.flatYen ?? (r.baseYen + perKm) * _taxRate(params);
+    if (r.minYen != null && y < r.minYen!) y = r.minYen!;
+    if (r.maxYen != null && y > r.maxYen!) y = r.maxYen!;
+    total += (y / 10 + 0.5).floor() * 10;
+    run = null;
+    perKm = 0;
+  }
+
+  for (final link in links) {
+    final r = _tollRate(link, o, params);
+    if (run?.group != r?.group) close();
+    if (r == null) {
+      total += tollYen(link, o);
+      continue;
+    }
+    run ??= r;
+    perKm += (r.perKmYen * d(link['lengthM'])) / 1000;
+  }
+  close();
+  return total;
+}
+
 int starsOf(double loadPerKm, J params) => ((params['stars'] as List).cast<Map>().firstWhere((s) => loadPerKm <= (s['maxPerKm'] as num))['stars'] as num).toInt();
 
 // ---------------------------------------------------------------------------

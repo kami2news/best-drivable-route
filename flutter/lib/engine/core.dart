@@ -119,6 +119,7 @@ class Arc {
   Arc(this.link, this.from, this.to, this.dir) : id = '${link['id']}:$dir';
   final J link;
   final String from, to, dir, id;
+  (double, double)? headings; // 始まりと終わりの向き（1 度計算したら持っておく）
   String get linkId => link['id'] as String;
   String get name => (link['name'] ?? '名前のない道') as String;
 }
@@ -202,11 +203,42 @@ class Turn {
   final int angleDeg;
 }
 
+/// 向きを測る長さ（m）: 交差点の前後この長さの形で、入る向き・出る向きを決める（DEC-032）
+const headingSpanM = 25.0;
+
+(double, double) _pointAlong(List<(double, double)> pts) {
+  var acc = 0.0;
+  for (var i = 1; i < pts.length; i++) {
+    final (ax, ay) = pts[i - 1];
+    final (bx, by) = pts[i];
+    final len = _hyp(bx - ax, by - ay);
+    if (acc + len >= headingSpanM) {
+      final t = (headingSpanM - acc) / len;
+      return (ax + (bx - ax) * t, ay + (by - ay) * t);
+    }
+    acc += len;
+  }
+  return pts.last;
+}
+
+/// 弧の始まりと終わりの向き（ラジアン）。区間の形（shape）があれば形から、なければ両端を結んだ向き
+(double, double) _headings(RoadGraph g, Arc arc) => arc.headings ??= () {
+  final p = g.node(arc.from), q = g.node(arc.to);
+  final a = (d(p['x']), d(p['y'])), b = (d(q['x']), d(q['y']));
+  final shape = (arc.link['shape'] as List?) ?? const [];
+  if (shape.isEmpty) {
+    final h = math.atan2(b.$2 - a.$2, b.$1 - a.$1);
+    return (h, h);
+  }
+  final mid = [for (final s in shape) (d((s as List)[0]), d(s[1]))];
+  final pts = [a, ...(arc.dir == 'f' ? mid : mid.reversed), b];
+  final s = _pointAlong(pts), e = _pointAlong(pts.reversed.toList());
+  return (math.atan2(s.$2 - a.$2, s.$1 - a.$1), math.atan2(b.$2 - e.$2, b.$1 - e.$1));
+}();
+
 /// 進入する弧 a から退出する弧 b への曲がり方（左側通行、y は北が正）
 Turn classifyTurn(RoadGraph g, Arc a, Arc b) {
-  final p = g.node(a.from), q = g.node(a.to), r = g.node(b.to);
-  final h1 = math.atan2(d(q['y']) - d(p['y']), d(q['x']) - d(p['x']));
-  final h2 = math.atan2(d(r['y']) - d(q['y']), d(r['x']) - d(q['x']));
+  final h1 = _headings(g, a).$2, h2 = _headings(g, b).$1;
   var deg = (h2 - h1) * 180 / math.pi;
   while (deg > 180) {
     deg -= 360;

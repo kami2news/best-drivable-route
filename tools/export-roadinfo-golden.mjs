@@ -1,5 +1,6 @@
 // 道路の詳しい情報（app/roadinfo.js）の結果の見本を書き出す。Flutter 版（flutter/lib/roadinfo.dart）が同じ結果を出すかの確認に使う（DEC-031）
 // 使い方: node tools/export-roadinfo-golden.mjs → flutter/test/fixtures/roadinfo-golden.json
+import { readChunk } from './chunk-io.mjs';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { roadInfo, routeSections } from '../app/roadinfo.js';
@@ -17,7 +18,7 @@ const links = [
 // 実データ（首都圏の区画のうち、鶴ヶ峰駅の周り）からも数本
 const chunkFile = process.env.GOLDEN_CHUNK ?? 'data/regions/shutoken/c/14542-6463.json.gz';
 if (fs.existsSync(chunkFile)) {
-  const c = JSON.parse(zlib.gunzipSync(fs.readFileSync(chunkFile)));
+  const c = readChunk(chunkFile);
   const pick = c.links.filter((l) => l.sources?.name).slice(0, 6).concat(c.links.filter((l) => !l.sources?.name).slice(0, 4));
   links.push(...pick);
 }

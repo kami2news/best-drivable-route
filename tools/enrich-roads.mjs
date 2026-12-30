@@ -12,6 +12,7 @@ import zlib from 'node:zlib';
 import { enrichChunk, OsmRoadIndex, prefOfTokyo } from '../prep/enrich.js';
 import { decodePngRgb, demTileHeights, makeElevation } from '../prep/dem.js';
 import { toLonLat } from '../app/loader.js';
+import { readChunk, writeChunk } from './chunk-io.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const MINUTES = Number(arg('--minutes', 50));
@@ -19,7 +20,10 @@ const ONLY = arg('--only', null);
 const DB_PATH = arg('--db', null);
 const NO_DEM = process.argv.includes('--no-dem');
 const DIR = 'data/regions/shutoken';
-const DONE = '/tmp/metro/enrich-done.json';
+// --touched: build-metro.mjs --add が書いた区画だけ。--shard 0/2: 分けて同時に流す（DEC-034）
+const TOUCHED = process.argv.includes('--touched') ? new Set(JSON.parse(fs.readFileSync('/tmp/metro/touched.json'))) : null;
+const SHARD = arg('--shard', null)?.split('/').map(Number) ?? null;
+const DONE = `/tmp/metro/enrich-done${SHARD ? SHARD[0] : ''}.json`;
 const DEM_DIR = '/tmp/metro/dem';
 const index = JSON.parse(fs.readFileSync(path.join(DIR, 'index.json')));
 const origin = index.origin;
@@ -91,6 +95,8 @@ const files = [];
 for (const kind of ['c', 'm']) for (const f of fs.readdirSync(path.join(DIR, kind)).sort()) {
   const key = f.replace('.json.gz', '');
   if (ONLY && key !== ONLY) continue;
+  if (TOUCHED && !TOUCHED.has(`${kind}/${key}`)) continue;
+  if (SHARD && (Number(key.split('-')[0]) + Number(key.split('-')[1])) % SHARD[1] !== SHARD[0]) continue;
   files.push([kind, key]);
 }
 const t0 = Date.now();
@@ -101,11 +107,11 @@ for (const [kind, key] of files) {
   if (done.files[id] && !ONLY) continue;
   if ((Date.now() - t0) / 60000 > MINUTES) { console.log('時間の区切りで止めます（もう一度実行すると続きから）'); break; }
   const file = path.join(DIR, kind, `${key}.json.gz`);
-  const chunk = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)));
+  const chunk = readChunk(file);
   if (!NO_DEM) await prefetchDem(chunk);
   if (DEM_ONLY) { if (++n % 100 === 0) console.log(`標高タイル ${n}/${files.length}`); continue; }
   const st = enrichChunk(chunk, { origin, roads, elevation: NO_DEM ? null : elevation, date: today, osmDate: osm.meta.date });
-  fs.writeFileSync(file, zlib.gzipSync(JSON.stringify(chunk), { level: 9 }));
+  writeChunk(file, chunk);
   if (db && kind === 'c') {
     saveArea(db, 'shutoken', { meta: { name: index.name, origin }, nodes: [], links: chunk.links.map(({ classLevels, ...l }) => l) });
     for (const [linkId, obs] of st.observations) addAttrObservations(db, 'shutoken', linkId, obs);
@@ -123,7 +129,7 @@ for (const [kind, key] of files) {
 fs.writeFileSync(DONE, JSON.stringify(done));
 const fin = Object.keys(done.files).length;
 console.log(`済み ${fin}/${files.length}`, JSON.stringify(total));
-if (fin >= files.length && !ONLY) {
+if (fin >= files.length && !ONLY && !TOUCHED) {
   index.enrichedOn = today;
   index.enrich = { osmRoadsDate: osm.meta.date, dem: '国土地理院 標高タイル（DEM5A・DEM10B）', stats: total };
   fs.writeFileSync(path.join(DIR, 'index.json'), JSON.stringify(index));

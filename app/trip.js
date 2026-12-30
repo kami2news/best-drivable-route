@@ -33,7 +33,24 @@ export function planTrip(net, from, to, vehicle, options = {}, { onExpressway = 
   const opts = { ...DEFAULT_OPTIONS, ...options }, key = [vehicle.widthM, vehicle.heightM, vehicle.lengthM, JSON.stringify(options)].join();
   if (net.coreKey !== key) { markCore(net.area, (l) => checkPassable(l, { ...vehicle }, opts).passable); net.coreKey = key; }
   if ((net.trafficPeriod ?? 'free') !== traffic) { applyTraffic(net.area, net.origin, net.traffic, traffic); net.trafficPeriod = traffic; }
+  // 出発地・目的地が、冬期閉鎖で閉まっている道の上か（DEC-034）
+  const shut = (p) => {
+    if (!net.closures?.length) return null;
+    const mLon = 111320 * Math.cos((net.origin[1] * Math.PI) / 180), x = (p.lon - net.origin[0]) * mLon, y = (p.lat - net.origin[1]) * 111320;
+    let name = null, bd = 300;
+    for (const l of net.area.links) if (l.seasonal) for (const id of [l.from, l.to]) { const n = net.graph.node(id), d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; name = l.seasonal; } }
+    return name && bd < nearestNode(net.area, net.origin, p).distM ? net.closures.find((c) => c.name === name) : null;
+  };
+  const closedAt = { from: shut(from), to: shut(to) };
+  /** 閉鎖区間の入口（ゲート）のうち、相手の地点に近いほう */
+  const gate = (c, other) => {
+    const mLon = 111320 * Math.cos((net.origin[1] * Math.PI) / 180), x = (other.lon - net.origin[0]) * mLon, y = (other.lat - net.origin[1]) * 111320;
+    let best = null, bd = Infinity;
+    for (const l of net.area.links) if (l.seasonal === c.name) for (const id of [l.from, l.to]) { const n = net.graph.node(id), d = Math.hypot(n.x - x, n.y - y); if (n.core && d < bd) { bd = d; best = n; } }
+    return best;
+  };
   const pick = (p, role) => {
+    if (closedAt[role]) { const n = gate(closedAt[role], role === 'to' ? from : to); if (n) return [{ node: n, distM: 0 }]; }
     const near = nearestNode(net.area, net.origin, p, { expressway: role === 'from' && onExpressway });
     if (near.distM <= FAR_M) return [near];
     const f = facilityNodes(net.graph, net.origin, p, role);
@@ -45,5 +62,14 @@ export function planTrip(net, from, to, vehicle, options = {}, { onExpressway = 
     const t = res.ok ? res.candidates[0].timeS : Infinity;
     if (!best || t < best.t) best = { t, res, snap: { from: a.distM, to: b.distM }, facility: !!(a.facility || b.facility) };
   }
-  return best;
+  return { ...best, closedAt: closedAt.from || closedAt.to ? closedAt : null };
 }
+
+/** 出発地と目的地の間にあって、いま閉まっている道（遠回りの理由として伝えるもの） */
+export function closuresBetween(net, from, to) {
+  const d = (a, b) => Math.hypot((a[0] - b[0]) * 90600, (a[1] - b[1]) * 111320), A = [from.lon, from.lat], B = [to.lon, to.lat], direct = d(A, B);
+  return (net.closures ?? []).filter((c) => d(A, c.at) + d(c.at, B) <= direct * 1.2 + 2000);
+}
+
+/** 冬期閉鎖のせいで経路が出ない・遠くの道に付いたとき、もっと広い範囲を読んで計算し直すか */
+export const needsWider = (net, trip) => !!net.closures?.length && !net.wide && (!trip.res.ok || (!trip.closedAt && Math.max(trip.snap.from, trip.snap.to) > 1000));

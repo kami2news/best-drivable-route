@@ -4,9 +4,12 @@
 //  1. 高速道路の道を選ぶ: motorway・motorway_link、有料の国道級（小田原厚木道路・横浜新道など）と、それにつながる連絡路（_link）
 //  2. 端・分かれ目・一般道と接するところで区切って区間にする（どれも一方通行。向きは OSM）
 //  3. 一般道と接する点を、国土地理院の道路網の交差点（25 m 以内）か、区間の途中（区間を分ける）につなぐ
+//  1b. 国土地理院の道路網（2015 年版）にない新しい一般道（tools/find-new-roads.mjs の結果）も、同じしくみで足す（DEC-034）
 //  4. 国土地理院の道路網のうち、差し替えで消す区間（国道などに分類された自動車専用道路）の ID を並べる
 import fs from 'node:fs';
 import zlib from 'node:zlib';
+import { readChunk } from './chunk-io.mjs';
+import { tollSysByName } from '../prep/expressway.js';
 import { OsmRoadIndex, matchLink, refText, prefOfTokyo } from '../prep/enrich.js';
 
 const DIR = 'data/regions/shutoken', OUT = 'data/regions/shutoken-expressway.json.gz';
@@ -46,21 +49,36 @@ const inM = new Set(ways.filter((w) => /^motorway/.test(w.highway) || (/^trunk/.
     }
   }
 }
+// ---- 1b. 新しい一般道: 抜けている部分だけを切り出して足す
+const NEW = 'data/regions/shutoken-newroads.json';
+const newRuns = new Map();
+if (fs.existsSync(NEW)) {
+  const nr = JSON.parse(fs.readFileSync(NEW));
+  if (nr.count !== osm.ways.length) throw new Error('shutoken-newroads.json が OSM のまとめと合いません。tools/find-new-roads.mjs を流し直してください。');
+  for (const [i, runs] of nr.ways) {
+    if (inM.has(i)) continue;
+    newRuns.set(i, runs);
+    for (const [a, b] of runs) { const w = { ...ways[i], i: ways.length, src: i, surface: true, p: ways[i].p.slice(a, b + 1) }; ways.push(w); inM.add(w.i); }
+  }
+}
+/** 道 i の点 k が、国土地理院の道路網にもある部分か */
+const covered = (i, k) => { const runs = newRuns.get(i); if (!runs) return true; const n = ways[i].p.length, bad = (s) => runs.some(([a, b]) => s > a && s <= b); return (k > 0 && !bad(k)) || (k < n - 1 && !bad(k + 1)); };
 const M = ways.filter((w) => inM.has(w.i));
 
 // ---- 2. 区切る点
 const use = new Map(); // 点 → { m: 高速の道の数, end: 端か, other: 接する一般道 }
 for (const w of M) w.p.forEach((q, k) => {
   const e = use.get(key(q)) ?? { m: 0, end: false, other: [] };
-  e.m++; if (k === 0 || k === w.p.length - 1) e.end = true;
+  e.m++; if (w.surface) e.surface = (e.surface ?? 0) + 1; if (k === 0 || k === w.p.length - 1) e.end = true;
   use.set(key(q), e);
 });
 for (const w of ways) if (!inM.has(w.i)) w.p.forEach((q, k) => {
   const e = use.get(key(q));
   // どちらかの道の端のときだけ「つながっている」とみなす（立体交差で点が偶然重なるのを除く）
-  if (e && (e.end || k === 0 || k === w.p.length - 1)) e.other.push([w.i, k]);
+  // 新しい一般道は、点を共有していれば平面の交差点（立体交差なら点を共有しない）
+  if (e && covered(w.i, k) && (e.end || k === 0 || k === w.p.length - 1 || e.surface)) e.other.push([w.i, k]);
 });
-const isNode = (q) => { const e = use.get(key(q)); return e.end || e.other.length > 0; };
+const isNode = (q) => { const e = use.get(key(q)); return e.end || e.other.length > 0 || (e.surface > 0 && e.m > 1); };
 const segs = [];
 for (const w of M) {
   const dir = w.oneway || 1; // 向きの印がない 72 km ほど（対面通行の区間）は両方向の 2 本にする
@@ -69,7 +87,7 @@ for (const w of M) {
     const p = w.p.slice(s, k + 1);
     if (key(p[0]) !== key(p.at(-1)) || p.length > 3) {
       segs.push({ w, p: dir > 0 ? p : [...p].reverse() });
-      if (!w.oneway) segs.push({ w, p: [...p].reverse() });
+      if (!w.oneway && !w.surface) segs.push({ w, p: [...p].reverse() }); // 新しい一般道は 1 本の両方向の区間にする
     }
     s = k;
   }
@@ -78,7 +96,7 @@ for (const w of M) {
 // ---- 線の端のすき間（都県境などで 40 m まで離れている）をつなぐ: 終わりの点と、同じ向きに始まる点を同じ節にする
 const alias = new Map(); // 始まりの点 → 終わりの点
 const outOf = new Set(segs.map((s) => key(s.p[0]))), into = new Set(segs.map((s) => key(s.p.at(-1))));
-const isDead = (k) => !use.get(k).other.length;
+const isDead = (k) => !use.get(k).other.length && !use.get(k).surface;
 {
   const heading = (a, b) => Math.atan2(Y(b[1]) - Y(a[1]), X(b[0]) - X(a[0]));
   const starts = segs.filter((s) => !into.has(key(s.p[0])) && isDead(key(s.p[0])));
@@ -102,7 +120,7 @@ const ends = fs.existsSync(ENDS) ? JSON.parse(fs.readFileSync(ENDS)) : { source:
 {
   const aliased = new Set([...alias.keys(), ...alias.values()]);
   const [bw, bs, be, bn] = index.bbox;
-  const dead = [...use].filter(([k, e]) => e.end && !e.other.length && !aliased.has(k) && !(outOf.has(k) && into.has(k)) && (outOf.has(k) || into.has(k)))
+  const dead = [...use].filter(([k, e]) => e.end && !e.other.length && !aliased.has(k) && (e.surface ? e.m === 1 : !(outOf.has(k) && into.has(k))) && (outOf.has(k) || into.has(k)))
     .map(([k]) => [(L0 + unkey(k)[0] / K).toFixed(5), (A0 + unkey(k)[1] / K).toFixed(5), k]).filter(([x, y]) => x > bw && x < be && y > bs && y < bn);
   const todo = dead.filter(([x, y]) => !ends.points[`${x},${y}`]);
   for (let i = 0; i < todo.length; i += 40) {
@@ -140,25 +158,32 @@ const ends = fs.existsSync(ENDS) ? JSON.parse(fs.readFileSync(ENDS)) : { source:
 
 // ---- 有料の別と料金の体系
 const HIGH = (w) => {
+  if (w.surface) return null;
   if (!w.toll) return /_link$/.test(w.highway) ? undefined : null; // 有料の印がない連絡路は、となりから決める
   const n = w.name ?? '';
-  const lon = L0 + w.p[0][0] / K;
+  const lon = L0 + w.p[0][0] / K, lat = A0 + w.p[0][1] / K;
+  const own = tollSysByName(n);
+  if (own) return own;
   if (/首都高速/.test(n)) return 'shutoko';
   if (/アクアライン(?!連絡道)/.test(n)) return 'aqualine';
   if (/^(B|S\d|K\d|C1|C2|\d{1,2})$/.test(w.ref ?? '') && !n && /^motorway/.test(w.highway)) return 'shutoko';
-  if (/新湘南|箱根|芦ノ湖|伊豆|三浦縦貫|本町山中|真鶴|銚子連絡|東富士|雁坂|大橋有料|水海道|西湘/.test(n)) return 'local';
+  if (/新湘南|白糸ハイランド|箱根|芦ノ湖|伊豆|三浦縦貫|本町山中|真鶴|銚子連絡|東富士|大橋有料|西湘/.test(n)) return 'local';
   // 大都市近郊区間（割高の単価）と普通区間の境: 東名は厚木、中央道は八王子、東関東道は成田
   if (/東名高速/.test(n) && !/新東名/.test(n)) return lon > 139.36 ? 'nexcoUrban' : 'nexco';
   if (/中央自動車道/.test(n)) return lon > 139.31 ? 'nexcoUrban' : 'nexco';
   if (/東関東/.test(n)) return lon < 140.34 ? 'nexcoUrban' : 'nexco';
-  if (/外環|首都圏中央連絡|京葉道路|第三京浜|横浜新道|横浜横須賀|関越|東北自動車道|常磐|新空港/.test(n)) return 'nexcoUrban';
+  // 関越は東松山、東北道は加須、常磐道は谷田部まで（DEC-034）
+  if (/関越/.test(n)) return lat < 36.03 ? 'nexcoUrban' : 'nexco';
+  if (/東北自動車道/.test(n)) return lat < 36.115 ? 'nexcoUrban' : 'nexco';
+  if (/常磐/.test(n)) return lat < 36.03 ? 'nexcoUrban' : 'nexco';
+  if (/外環|首都圏中央連絡|京葉道路|第三京浜|横浜新道|横浜横須賀|新空港/.test(n)) return 'nexcoUrban';
   if (n) return /^motorway/.test(w.highway) || /小田原厚木/.test(n) ? 'nexco' : 'local';
   return undefined; // 名前のない連絡路: となりから決める
 };
 for (const w of M) w.sys = HIGH(w);
 {
   const at = new Map();
-  for (const w of M) for (const q of w.p) if (isNode(q)) { const k = key(q); if (!at.has(k)) at.set(k, []); at.get(k).push(w); }
+  for (const w of M) if (!w.surface) for (const q of w.p) if (isNode(q)) { const k = key(q); if (!at.has(k)) at.set(k, []); at.get(k).push(w); }
   for (let n = 1; n;) {
     n = 0;
     const set = [];
@@ -174,7 +199,7 @@ for (const w of M) w.sys = HIGH(w);
 }
 
 // ---- 3. 一般道とつなぐ
-const contacts = [...use].filter(([, e]) => e.other.length && e.m).map(([k, e]) => ({ k, x: unkey(k)[0], y: unkey(k)[1], other: e.other.map(([i, at]) => ({ w: ways[i], at })) }));
+const contacts = [...use].filter(([, e]) => e.other.length && e.m).map(([k, e]) => ({ k, near: e.surface === e.m, x: unkey(k)[0], y: unkey(k)[1], other: e.other.map(([i, at]) => ({ w: ways[i], at })) }));
 const Z = index.z;
 const tileOf = (lon, lat) => { const r = (lat * Math.PI) / 180; return [Math.floor(((lon + 180) / 360) * 2 ** Z), Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** Z)]; };
 const need = new Map();
@@ -194,7 +219,7 @@ const prefOf = prefOfTokyo(JSON.parse(fs.readFileSync('data/regions/tokyo-mainla
 const GENERIC = { national: '国道', prefectural: '県道', major_local: '県道', municipal: '市道' };
 let dropKm = 0;
 for (const f of index.main) {
-  const c = gunz(`${DIR}/m/${f}.json.gz`), nd = new Map(c.nodes.map((n) => [n.id, n]));
+  const c = readChunk(`${DIR}/m/${f}.json.gz`), nd = new Map(c.nodes.map((n) => [n.id, n]));
   let b = [Infinity, Infinity, -Infinity, -Infinity];
   for (const n of c.nodes) b = [Math.min(b[0], n.x), Math.min(b[1], n.y), Math.max(b[2], n.x), Math.max(b[3], n.y)];
   const g = idxAll.localGrid([b[0] - 40, b[1] - 40, b[2] + 40, b[3] + 40]), gs = idxSurface.localGrid([b[0] - 40, b[1] - 40, b[2] + 40, b[3] + 40]), gm = idxM.localGrid([b[0] - 40, b[1] - 40, b[2] + 40, b[3] + 40]);
@@ -234,7 +259,7 @@ const best = new Map(); // 接する点 → { score, link, t, node, d }
 for (const [k, set] of need) {
   const f = `${DIR}/c/${k}.json.gz`;
   if (!fs.existsSync(f)) continue;
-  const c = gunz(f), nd = new Map(c.nodes.map((n) => [n.id, n]));
+  const c = readChunk(f), nd = new Map(c.nodes.map((n) => [n.id, n]));
   const cand = c.links.filter((l) => (l.roadClass !== 'expressway' || keep.has(l.id)) && !drop.has(l.id)).map((l) => {
     const A = nd.get(l.from), B = nd.get(l.to), p = [[A.x, A.y], ...(l.shape || []), [B.x, B.y]];
     let b = [Infinity, Infinity, -Infinity, -Infinity];
@@ -258,12 +283,12 @@ for (const [k, set] of need) {
           }
           total += L;
         }
-        if (bd >= FAR) continue;
+        if (bd >= FAR || (ct.near && bd > 45)) continue; // 新しい一般道どうしの続きは、すぐ近くの道だけ
         const wide = /national|prefectural|major_local|municipal|expressway/.test(e.l.roadClass);
         const sameName = o.w.name && e.l.name && (e.l.name.includes(o.w.name) || o.w.name.includes(e.l.name));
         if (bd > 40 && !wide) continue; // 40 m より先は、広い道だけ（取り付け道路が元のデータより新しいとき）
         // 近さを基本に、向きの違い・道の格の違いを足し、同じ名前なら引く
-        const score = bd + (cos < 0.8 ? 25 : 0) + (major && !wide ? 70 : 0) - (sameName ? 15 : 0);
+        const score = bd + (cos < 0.8 ? 25 : 0) + (major && !wide ? (ct.near ? 25 : 70) : 0) - (sameName ? 15 : 0);
         const cur = best.get(ct.k);
         if (!cur || score < cur.score) best.set(ct.k, { score, link: e.l, t: bs / total, total, bs, d: bd, A: e.A, B: e.B });
       }
@@ -317,7 +342,7 @@ function simplify(p) {
 const num = (v) => { const m = /^(\d{2,3})$/.exec(String(v ?? '').trim()); const n = m ? Number(m[1]) : NaN; return n >= 20 && n <= 120 ? n : null; };
 const nodeOf = (q0) => {
   const k = alias.get(key(q0)) ?? key(q0), q = unkey(k);
-  return joined.get(k) ?? addNode(`h${q[0].toString(36)}.${q[1].toString(36)}`, q[0], q[1]);
+  return joined.get(k) ?? addNode(`${use.get(k)?.surface === use.get(k)?.m ? 's' : 'h'}${q[0].toString(36)}.${q[1].toString(36)}`, q[0], q[1]);
 };
 const links = [];
 let km = 0;
@@ -325,14 +350,17 @@ for (const { w, p } of segs) {
   const a = nodeOf(p[0]), b = nodeOf(p.at(-1));
   if (a === b) continue;
   const ramp = /_link$/.test(w.highway), sp = num(w.maxspeed);
-  const speed = sp ?? (ramp ? 40 : w.sys === 'shutoko' ? 60 : /^motorway/.test(w.highway) ? 80 : 60);
+  const cls = /^trunk/.test(w.highway) ? 0 : /^(primary|secondary)/.test(w.highway) ? 1 : 2; // 国道・県道・市道
+  const speed = sp ?? (w.surface ? [50, 40, 30][cls] : ramp ? 40 : w.sys === 'shutoko' ? 60 : /^motorway/.test(w.highway) ? 80 : 60);
   const name = w.name ? w.name.split(';')[0].replace(/\s*[（(][^）)]*[A-Za-z][^）)]*[）)]\s*$/, '').replace(/^アネスト岩田\s*/, '').trim() : null;
   const ref = w.ref ? w.ref.split(/[;,]/).map((s) => s.trim()).filter((s) => /^[A-Z]+\d*[A-Z]?$/.test(s) || w.sys === 'shutoko')[0] ?? w.ref.split(/[;,]/).map((s) => (/^\d+$/.test(s.trim()) ? `国道${s.trim()}号` : s.trim()))[0] : null;
+  const refS = w.surface ? refText(idxAll.ways[w.src], { roadClass: ['national', 'prefectural', 'municipal'][cls] }, prefOf) : ref;
+  const kind = w.surface ? 2 + cls + (w.oneway ? 0 : 3) : ramp ? 1 : 0; // 2〜4: 新しい国道・県道・市道（一方通行）、5〜7: 同じく両方向
   const s = simplify(p), d = [];
   // 形の差分は、つないだ節の座標（国土地理院の交差点に寄せたもの）からではなく節の番号の座標から数える
   let [, x, y] = nodes[a];
   for (const q of s.slice(1, -1)) { d.push(q[0] - x, q[1] - y); [x, y] = q; }
-  links.push([a, b, ramp ? 1 : 0, str(name), str(ref), speed, sp ? 1 : 0, w.lanes ?? 0, str(w.sys), w.structure === 'bridge' ? 1 : w.structure === 'tunnel' ? 2 : 0, d]);
+  links.push([a, b, kind, str(name), str(refS), speed, sp ? 1 : 0, w.lanes ?? 0, str(w.sys), w.structure === 'bridge' ? 1 : w.structure === 'tunnel' ? 2 : 0, d]);
   km += lenOf(p) / 1000;
 }
 const out = { meta: { source: '© OpenStreetMap contributors（ODbL）', date: osm.meta.date, base: osm.meta.base, scale: K, origin, builtFor: index.builtOn }, strings, nodes, links, drop: [...drop], free: [...free], keep: [...keep], fix, splits };

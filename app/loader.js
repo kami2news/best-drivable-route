@@ -5,6 +5,8 @@
 //   OpenStreetMap（Overpass API）… 信号・交差点名・バス路線・目印の施設
 //   JARTIC 交通規制情報（このサイトに置いた切り出し）… 一方通行・通行止め・最高速度・一時停止・横断歩道
 // どれも利用者のブラウザから直接読む（このサイトのサーバーは使わない）。
+import { unpackChunk } from '../prep/pack.js';
+import { applyClosures } from '../prep/closures.js';
 import { rdclToArea, largestComponent } from '../prep/gsi-rdcl.js';
 import { attachPois } from '../prep/poi.js';
 import { applyExpressway } from '../prep/expressway.js';
@@ -13,13 +15,14 @@ import { decodeCompactJartic, applyJartic, applyWidthEvidence, attachSignalEstim
 
 /** 対象の地域（この範囲の JARTIC を置いている） */
 export const REGION = Object.freeze({
-  // 首都圏（DEC-029）。道路網は data/regions/shutoken/ の区画（tools/build-metro.mjs）。
+  // 関東 1 都 6 県（DEC-029 の首都圏を DEC-034 で広げた）。道路網は data/regions/shutoken/ の区画（tools/build-metro.mjs）。
   // JARTIC はいま横浜市西部の切り出しだけ（区画の外は規制なし）。自前の地図タイルと店名の検索も横浜市西部だけ
-  id: 'shutoken', name: '東京都・神奈川県・千葉県',
-  bbox: [138.91577, 34.61682, 141.12493, 36.1041], jartic: 'data/regions/yokohama-west-jartic.json.gz', jarticMonth: '2026-10',
+  id: 'shutoken', name: '関東（1 都 6 県）',
+  bbox: [138.39702, 34.61682, 141.12493, 37.15506], jartic: 'data/regions/yokohama-west-jartic.json.gz', jarticMonth: '2026-10',
   osm: 'data/regions/shutoken-osm.json.gz',
   expressway: 'data/regions/shutoken-expressway.json.gz', // 高速道路の差し替え（DEC-032）
   traffic: 'data/regions/shutoken-traffic.json.gz', // 時間帯ごとの混雑の遅れ（DEC-033）
+  closures: 'data/regions/shutoken-closures.json', // 冬期閉鎖（DEC-034）
 });
 
 export const LIVE_ATTRIBUTION = '地図：国土地理院ベクトルタイルを加工／道路：国土地理院／規制：JARTIC 交通規制情報／信号・施設・バス路線：© OpenStreetMap contributors／混雑：国土交通省「令和3年度 全国道路・街路交通情勢調査」を加工';
@@ -435,7 +438,7 @@ export function fetchChunk(dir, key, fetchFn = fetch.bind(globalThis), kind = 'c
   if (!chunkCache.has(url)) {
     chunkCache.set(url, fetchFn(url).then((res) => {
       if (!res.ok) throw new Error(`道路データの区画 ${key} を読めませんでした（${res.status}）`);
-      return gunzipJson(res);
+      return gunzipJson(res).then(unpackChunk);
     }).catch((e) => { chunkCache.delete(url); throw e; }));
   }
   return chunkCache.get(url);
@@ -457,15 +460,24 @@ export function loadTraffic(base, fetchFn = fetch.bind(globalThis)) {
   return trafficCache;
 }
 
+let closureCache = null;
+/** 冬期閉鎖の表（DEC-034）を読む。読めなければ null（閉鎖は分からないまま） */
+export function loadClosures(base, fetchFn = fetch.bind(globalThis)) {
+  closureCache ??= fetchFn(new URL(REGION.closures, base).href).then((res) => { if (!res.ok) throw new Error(String(res.status)); return res.json(); })
+    .catch((e) => { console.warn('冬期閉鎖の表を読めませんでした', e); closureCache = null; return null; });
+  return closureCache;
+}
+
 /** 区画を 1 つ読み、高速道路を差し替えたもの（地図の表示・道路を押したとき用。元の区画は書き換えない） */
 export async function fetchMapChunk(base, dir, key, z, fetchFn = fetch.bind(globalThis)) {
-  const [c, hw] = await Promise.all([fetchChunk(dir, key, fetchFn), loadExpressway(base, fetchFn)]);
-  if (!hw) { const nodes = new Map(c.nodes.map((nd) => [nd.id, nd])), links = new Map(c.links.map((l) => [l.id, l])); sanitizeNetwork(nodes, links); return { ...c, nodes: [...nodes.values()], links: [...links.values()] }; }
+  const [c, hw, closures] = await Promise.all([fetchChunk(dir, key, fetchFn), loadExpressway(base, fetchFn), loadClosures(base, fetchFn)]);
+  if (!hw) { const nodes = new Map(c.nodes.map((nd) => [nd.id, nd])), links = new Map(c.links.map((l) => [l.id, l])); sanitizeNetwork(nodes, links); applyClosures(links, closures, new Date()); return { ...c, nodes: [...nodes.values()], links: [...links.values()] }; }
   const [x, y] = key.split('-').map(Number), n = 2 ** z;
   const lat = (v) => (180 / Math.PI) * Math.atan(Math.sinh(Math.PI * (1 - (2 * v) / n)));
   const nodes = new Map(c.nodes.map((nd) => [nd.id, nd])), links = new Map(c.links.map((l) => [l.id, l]));
   applyExpressway(nodes, links, hw, [(x / n) * 360 - 180, lat(y + 1), ((x + 1) / n) * 360 - 180, lat(y)]);
   sanitizeNetwork(nodes, links);
+  applyClosures(links, closures, new Date());
   return { ...c, nodes: [...nodes.values()], links: [...links.values()] };
 }
 
@@ -497,14 +509,15 @@ export function markCore(area, passable = null) {
 /**
  * 遠くへの経路で読む幹線の区画（DEC-032）。出発地→区画→目的地と寄り道した長さが、直線の 1.35 倍＋8 km までのもの。
  * 湾や川を回り込む経路（千葉→横浜の湾岸など）が範囲から外れないようにする。
+ * wide: 冬期閉鎖で大きく回り込むとき（金精峠が閉まると、沼田→日光は前橋・宇都宮を回る。DEC-034）
  */
-export function corridorKeys(index, points) {
+export function corridorKeys(index, points, wide = false) {
   const n = 2 ** index.mainZ, D = Math.PI / 180;
   const dist = (a, b) => Math.hypot((a.lon - b.lon) * 111320 * Math.cos(35.6 * D), (a.lat - b.lat) * 111320);
   return index.main.filter((k) => {
     const [x, y] = k.split('-').map(Number);
     const c = { lon: ((x + 0.5) / n) * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / n))) / D };
-    return points.some((p, i) => i > 0 && dist(points[i - 1], c) + dist(c, p) <= Math.min(dist(points[i - 1], p) * 1.35 + 8000, dist(points[i - 1], p) * 2.4 + 5000));
+    return points.some((p, i) => i > 0 && dist(points[i - 1], c) + dist(c, p) <= (wide ? dist(points[i - 1], p) * 3.6 + 10000 : Math.min(dist(points[i - 1], p) * 1.35 + 8000, dist(points[i - 1], p) * 2.4 + 5000)));
   });
 }
 
@@ -540,9 +553,9 @@ export async function loadRegionChunks(points, opt = {}) {
   const spanM = Math.hypot((bbox[2] - bbox[0]) * 90600, (bbox[3] - bbox[1]) * 111320) - 4200;
   if (index.main?.length && points.length > 1 && (keys.length > MAX_DETAIL || spanM > 2000)) {
     if (keys.length > MAX_DETAIL) keys = [...new Set(points.flatMap((p) => keysIn(index.z, boundsFor([p], 3000), have)))];
-    mainKeys = corridorKeys(index, points);
+    mainKeys = corridorKeys(index, points, opt.wide);
   }
-  const hwJob = loadExpressway(base, fetchFn), trafficJob = loadTraffic(base, fetchFn);
+  const hwJob = loadExpressway(base, fetchFn), trafficJob = loadTraffic(base, fetchFn), closureJob = opt.date ? loadClosures(base, fetchFn) : null;
   const nodes = new Map(), links = new Map(), pois = new Map();
   const jobs = [...keys.map((k) => ['c', k]), ...mainKeys.map((k) => ['m', k])];
   await pool(jobs, 6, async ([kind, k]) => {
@@ -559,11 +572,12 @@ export async function loadRegionChunks(points, opt = {}) {
   }, [...bbox]) : bbox;
   const hwStats = hw ? applyExpressway(nodes, links, hw, wide) : null;
   sanitizeNetwork(nodes, links); // 幅・速さ・信号の点検（DEC-033）
+  const closures = applyClosures(links, await closureJob, opt.date); // その日に閉まっている道（DEC-034）。date を渡したときだけ
   const area = largestComponent({ meta: { name: index.name, note: index.note, builtOn: index.builtOn }, nodes: [...nodes.values()], links: [...links.values()] });
   const keep = new Set(area.nodes.map((nd) => nd.id));
   area.pois = [...pois.values()].filter((p) => !p.nodeId || keep.has(p.nodeId));
   markCore(area);
-  return { area, bbox, origin: index.origin, traffic: await trafficJob, stats: { chunks: keys.length, mainChunks: mainKeys.length, expressway: hwStats, builtOn: index.builtOn, paramsVersion: index.paramsVersion, nodes: area.nodes.length, links: area.links.length } };
+  return { area, bbox, origin: index.origin, traffic: await trafficJob, closures, stats: { chunks: keys.length, mainChunks: mainKeys.length, expressway: hwStats, builtOn: index.builtOn, paramsVersion: index.paramsVersion, nodes: area.nodes.length, links: area.links.length } };
 }
 
 /** 道路網の座標（m）を緯度経度に戻す */

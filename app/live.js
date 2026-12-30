@@ -1,10 +1,10 @@
-// 実地図版（DEC-016）: 東京・神奈川・千葉（DEC-029）で、実際の道路データから経路を出す。
+// 実地図版（DEC-016）: 関東の 1 都 6 県（DEC-029・034）で、実際の道路データから経路を出す。
 // 流れ: 出発地（現在地・住所検索・地図をタップ）と目的地を決める → 車両を選ぶ → 経路を探す
 //       → 候補を比べる（自動では案内を始めない。要件 2-1）→ 案内開始（GPS で現在地を追う）
 import { RoadGraph, DEFAULT_OPTIONS, resolveWidth, describeVehicle, PARAMS_STATUS } from '../engine/index.js';
 import { VEHICLE_SPECS, specName, specToVehicle } from '../data/vehicles.js';
 import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, toLonLat, searchPlaces, regionIndex, chunkKeysFor, fetchMapChunk } from './loader.js';
-import { planTrip } from './trip.js';
+import { planTrip, closuresBetween, needsWider } from './trip.js';
 import { TRAFFIC_PERIODS, periodAt } from '../prep/traffic.js';
 import { roadInfo, routeSections, linkNear, roadTitle } from './roadinfo.js';
 import { createNavMap } from './navmap.js';
@@ -164,14 +164,14 @@ function useHere() {
 
 const covers = (outer, inner) => outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3];
 
-async function ensureNetwork(points) {
+async function ensureNetwork(points, wide = false) {
   const need = boundsFor(points, 500);
-  if (state.net && covers(state.net.bbox, need)) return state.net;
+  if (!wide && state.net && covers(state.net.bbox, need)) return state.net;
   state.loading = { msg: '準備中', ratio: 0.05 };
   render();
   const onProgress = (msg, ratio) => { state.loading = { msg, ratio }; renderProgress(); };
   let net;
-  try { net = await loadRegionChunks(points, { base: BASE, onProgress }); } catch (e) {
+  try { net = await loadRegionChunks(points, { base: BASE, onProgress, date: new Date(), wide }); net.wide = wide; } catch (e) {
     console.warn('前もって作った道路網を読めないため、その場で組み立てます', e);
     net = null;
   }
@@ -220,6 +220,16 @@ function drawRegulations() {
   nm.setNarrow(narrow);
 }
 
+/** 冬期閉鎖の知らせ（DEC-034） */
+function closureHtml() {
+  const { at, between = [] } = state.closed ?? {};
+  const guess = at?.estimated || between.some((c) => c.estimated);
+  const note = `の予定です（${guess ? '前の冬の日付から推定' : '県の発表'}）。雪で早く閉まる・開くのが遅れることがあります。`;
+  if (at) return alertHtml('warning', `${at.name}は冬期閉鎖中です`, `${at.label.replace(' 冬期閉鎖', '')}${note}閉鎖区間の手前までの経路を出しています。`);
+  if (!between.length) return '';
+  return alertHtml('info', '冬期閉鎖の道を避けています', `${between.slice(0, 3).map((c) => `${c.name} ${c.label.replace(' 冬期閉鎖', '')}`).join('、')}${note}`);
+}
+
 /** 混雑の見込みの時間帯（自動なら、いまの曜日と時刻から） */
 const trafficPeriod = () => (state.traffic === 'auto' ? periodAt(new Date()) : state.traffic);
 
@@ -227,12 +237,16 @@ async function findRoutes() {
   if (!state.from || !state.to) return;
   state.error = null; state.result = null;
   try {
-    const net = await ensureNetwork([state.from, state.to]);
+    let net = await ensureNetwork([state.from, state.to]);
     state.loading = { msg: '経路を計算中', ratio: 0.97 };
     renderProgress();
     await new Promise((r) => setTimeout(r, 20));
     const options = { ...DEFAULT_OPTIONS, ...(state.useTime ? { departAt: hhmm(new Date()) } : {}) };
-    const { res, snap, facility } = planTrip(net, state.from, state.to, vehicle(), options, { traffic: trafficPeriod() });
+    const go = () => planTrip(net, state.from, state.to, vehicle(), options, { traffic: trafficPeriod() });
+    let trip = go();
+    if (needsWider(net, trip)) { net = await ensureNetwork([state.from, state.to], true); trip = go(); }
+    const { res, snap, facility } = trip;
+    state.closed = { at: trip.closedAt?.to ?? trip.closedAt?.from ?? null, between: closuresBetween(net, state.from, state.to) };
     state.trafficUsed = net.traffic ? trafficPeriod() : null;
     state.snap = { ...snap, facility };
     state.result = res;
@@ -591,7 +605,8 @@ function screenPlan() {
         <option value="auto" ${state.traffic === 'auto' ? 'selected' : ''}>いまの時刻に合わせる：${TRAFFIC_PERIODS[periodAt(new Date())]}</option>
         ${Object.entries(TRAFFIC_PERIODS).map(([k, t]) => `<option value="${k}" ${state.traffic === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
         ${state.traffic === 'auto' && [0, 6].includes(new Date().getDay()) ? '<p class="km1-hint">土日の調査はないため、空いているときの時間です。混みやすい行楽地へは「平日の朝夕」が目安になります。</p>' : ''}</div>` : ''}
-      ${far ? alertHtml('warning', `地点から道路まで ${Math.round(Math.max(state.snap.from, state.snap.to))} m 離れています`, state.snap.facility ? '高速道路の施設の入口・出口から計算しました。' : 'この車で行き来できる、いちばん近い道路から計算しました。') : ''}
+      ${closureHtml()}
+      ${far && !state.closed?.at ? alertHtml('warning', `地点から道路まで ${Math.round(Math.max(state.snap.from, state.snap.to))} m 離れています`, state.snap.facility ? '高速道路の施設の入口・出口から計算しました。' : 'この車で行き来できる、いちばん近い道路から計算しました。') : ''}
       <ul role="list" class="km1-list km1-list--dividers" aria-label="候補">
         <li class="km1-lsec"><h2 id="sec-cand" class="km1-lsec__head"><span class="km1-lsec__title">経路の候補</span><span class="km1-lsec__count">${r.candidates.filter((c) => !c.sameAs).length}&nbsp;件</span></h2>
           <ul role="list" class="km1-lsec__list" aria-labelledby="sec-cand">${r.candidates.filter((c) => !c.sameAs).map(candRow).join('')}</ul></li>
@@ -724,7 +739,7 @@ function render() {
 // ---------------------------------------------------------------- 操作
 
 const panel = document.getElementById('panel');
-/** 探す: 首都圏の索引（駅・町名・施設）と横浜市西部の詳しい索引を先に、国土地理院の住所・地名検索を後に。近い順 */
+/** 探す: 関東の索引（駅・町名・施設）と横浜市西部の詳しい索引を先に、国土地理院の住所・地名検索を後に。近い順 */
 let searchSeq = 0;
 async function runSearch(k, q, { gsi = true } = {}) {
   const seq = ++searchSeq;

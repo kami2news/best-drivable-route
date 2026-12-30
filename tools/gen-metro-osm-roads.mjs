@@ -10,13 +10,15 @@ import zlib from 'node:zlib';
 
 const url = process.argv.slice(2).find((a) => a.startsWith('http')) || 'https://maps.mail.ru/osm/tools/overpass/api/interpreter';
 const CACHE = '/tmp/metro/osmroads';
-const OUT = process.argv.includes('--pack-only') ? '/tmp/metro/osmroads-partial.json.gz' : 'data/regions/shutoken-osmroads.json.gz';
+const OUT = process.argv.includes('--pack-only') && !process.argv.includes('--add') ? '/tmp/metro/osmroads-partial.json.gz' : 'data/regions/shutoken-osmroads.json.gz';
 const B = JSON.parse(fs.readFileSync('data/regions/shutoken-blocks.json'));
 const lonOf = (x) => (x / 2 ** B.z) * 360 - 180;
 const latOf = (y) => { const n = Math.PI - (2 * Math.PI * y) / 2 ** B.z; return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); };
 const STEP = 0.1;
+// --add: 足した区画（/tmp/metro/kanto-new.json）だけを取り、いまのまとめに合流させる（DEC-034）
+const ADD = process.argv.includes('--add');
 const cells = new Map();
-for (const [x, y] of B.blocks) {
+for (const [x, y] of ADD ? JSON.parse(fs.readFileSync('/tmp/metro/kanto-new.json')).added : B.blocks) {
   const w = lonOf(x), e = lonOf(x + 1), n = latOf(y), s = latOf(y + 1);
   for (let lon = Math.floor(w / STEP) * STEP; lon < e; lon += STEP) for (let lat = Math.floor(s / STEP) * STEP; lat < n; lat += STEP) {
     cells.set(`${lon.toFixed(1)}_${lat.toFixed(1)}`, [+lon.toFixed(1), +lat.toFixed(1), +(lon + STEP).toFixed(1), +(lat + STEP).toFixed(1)]);
@@ -65,6 +67,12 @@ const out = { meta: { source: 'OpenStreetMap contributors (ODbL) via Overpass AP
   fields: ['highway', 'ref', 'name', 'lanes', 'maxspeed', 'oneway', 'structure', 'toll', 'officialName', 'coords'] }, ways: [] };
 const seen = new Set();
 let missing = 0;
+if (ADD) {
+  // いまのまとめには道の ID がないので、形（最初と最後の点・点の数・種別）で二重を見分ける
+  const old = JSON.parse(zlib.gunzipSync(fs.readFileSync('data/regions/shutoken-osmroads.json.gz'))), dx = Math.round((old.meta.base[0] - L0) * K), dy = Math.round((old.meta.base[1] - A0) * K);
+  out.meta.date = old.meta.date;
+  for (const w of old.ways) { const c = [...w.at(-1)]; c[0] += dx; c[1] += dy; out.ways.push([...w.slice(0, -1), c]); seen.add(`${w[0]}:${c.join(',')}`); }
+}
 for (const k of keys) {
   const f = `${CACHE}/${k}.json`;
   if (!fs.existsSync(f)) { missing++; continue; }
@@ -81,6 +89,7 @@ for (const k of keys) {
     let px = 0, py = 0;
     const coords = [];
     for (const g of e.geometry) { const x = Math.round((g.lon - L0) * K), y = Math.round((g.lat - A0) * K); coords.push(x - px, y - py); px = x; py = y; }
+    if (ADD) { const sh = `${t.highway}:${coords.join(',')}`; if (seen.has(sh)) continue; seen.add(sh); }
     out.ways.push([t.highway, t.ref ?? null, t.name ?? null, t.lanes ? Number(t.lanes) || null : null, t.maxspeed ?? null, oneway, structure, t.toll === 'yes' ? 1 : 0, official, coords]);
   }
 }

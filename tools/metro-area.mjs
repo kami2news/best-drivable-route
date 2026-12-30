@@ -1,6 +1,6 @@
-// 首都圏（東京都・神奈川県・千葉県、島しょ部を除く）の範囲と、作る区画（z12 タイル）の一覧を作る（DEC-029）
+// 関東（1 都 6 県、島しょ部を除く）の範囲と、作る区画（z12 タイル）の一覧を作る（DEC-029。茨城・栃木・群馬・埼玉は DEC-034）
 // 使い方: node tools/metro-area.mjs <Overpass の都県境界 JSON> → data/regions/shutoken-blocks.json
-// 境界は OpenStreetMap の都県の関係（ISO3166-2: JP-12・JP-13・JP-14）。島しょ部（北緯 34.88 度より南の島）は除く。
+// 境界は OpenStreetMap の都県の関係（ISO3166-2: JP-08〜JP-14）。島しょ部（北緯 34.88 度より南の島）は除く。
 import fs from 'node:fs';
 
 export const BLOCK_Z = 12;
@@ -51,7 +51,9 @@ const lonOf = (x) => (x / 2 ** BLOCK_Z) * 360 - 180;
 const latOf = (y) => { const n = Math.PI - (2 * Math.PI * y) / 2 ** BLOCK_Z; return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); };
 let bb = [180, 90, -180, -90];
 for (const { ring } of polys) for (const [x, y] of ring) bb = [Math.min(bb[0], x), Math.min(bb[1], y), Math.max(bb[2], x), Math.max(bb[3], y)];
-const blocks = [];
+const blocks = [], added = [], redo = [];
+const NEW = new Set(['JP-08', 'JP-09', 'JP-10', 'JP-11']);
+const PREV = 'data/regions/shutoken-blocks.json', old = new Set(fs.existsSync(PREV) ? JSON.parse(fs.readFileSync(PREV)).blocks.map((b) => b.join('-')) : []);
 for (let x = tx(bb[0]); x <= tx(bb[2]); x++) for (let y = ty(bb[3]); y <= ty(bb[1]); y++) {
   // 区画の中の 9×9 点のどれかが都県の中にあれば作る（境界線の頂点が中にある場合も）
   const w = lonOf(x), e = lonOf(x + 1), n = latOf(y), s = latOf(y + 1);
@@ -62,7 +64,13 @@ for (let x = tx(bb[0]); x <= tx(bb[2]); x++) for (let y = ty(bb[3]); y <= ty(bb[
   }
   if (!hit) hit = polys.some((q) => q.ring.some(([px, py]) => px >= w && px <= e && py >= s && py <= n));
   if (hit) blocks.push([x, y]);
+  if (hit && !old.has(`${x}-${y}`)) added.push([x, y]);
+  // すでにある区画のうち、足した県にかかるもの（規制などが県境までしか入っていないので作り直す）
+  else if (hit && polys.some((q) => NEW.has(q.pref) && (q.ring.some(([px, py]) => px >= w && px <= e && py >= s && py <= n) || inRing(q.ring, [(w + e) / 2, (s + n) / 2])))) redo.push([x, y]);
 }
 const out = { z: BLOCK_Z, bbox: bb.map((v) => Math.round(v * 1e5) / 1e5), blocks, source: 'OpenStreetMap contributors (ODbL)', date: raw.osm3s.timestamp_osm_base.slice(0, 10) };
 fs.writeFileSync('data/regions/shutoken-blocks.json', JSON.stringify(out));
+fs.mkdirSync('/tmp/metro', { recursive: true });
+fs.writeFileSync('/tmp/metro/kanto-new.json', JSON.stringify({ added, redo }));
+console.log(`足す区画 ${added.length}・作り直す区画 ${redo.length}`);
 console.log(`区画 ${blocks.length} 個、範囲 ${out.bbox.join(', ')}、境界の輪 ${polys.length} 個`);

@@ -26,13 +26,17 @@ const SYMBOL_M = [5, 10, 20], SYMBOL_TOL = 0.15, OVER_M = 1;
 
 /** 測った幅を点検する。直すところがなければ同じ配列を返す */
 export function checkWidths(widths, range) {
-  if (!widths?.length || !Number.isFinite(range?.maxM) || range.maxM >= 19.5) return widths;
-  const limit = range.maxM + OVER_M;
+  if (!widths?.length || !range) return widths;
+  const limit = Number.isFinite(range.maxM) && range.maxM < 19.5 ? range.maxM + OVER_M : Infinity;
+  // 5.5 m 以上の区分なのに、その 7 割もない幅: 中央分離帯・橋の縁などの間を測ったもの（新 4 号国道の橋が 2.2 m、DEC-034）。狭い区分では安全側に、測った値を使う
+  const floor = range.minM >= 5.5 ? range.minM * 0.7 : 0;
   let changed = false;
   const out = [];
   for (const w of widths) {
-    if (!/道路縁/.test(w.source ?? '') || !(w.valueM > limit)) { out.push(w); continue; }
+    const thin = w.valueM < floor;
+    if (!/道路縁/.test(w.source ?? '') || !(thin || w.valueM > limit)) { out.push(w); continue; }
     changed = true;
+    if (thin) { out.push({ ...w, valueM: range.minM, rawM: w.valueM, note: '幅員区分の下限まで上げた' }); continue; }
     if (SYMBOL_M.some((s) => Math.abs(w.valueM - s) <= SYMBOL_TOL)) continue;
     out.push({ ...w, valueM: limit, rawM: w.valueM, note: '幅員区分の上限で抑えた' });
   }
@@ -65,6 +69,33 @@ function flowSpeed(link) {
   return Number.isFinite(link.speedLimitKmh) ? Math.min(60, link.speedLimitKmh) : base;
 }
 
+/**
+ * 通行止めの取り違えとみるもの（広い道だけ。住宅地の道の通行止めはそのまま信じる）
+ *  - 一方通行と終日の車両通行止めが重なる: 逆向きの進入禁止を区間全体に付けたもの（新 4 号国道の側道など、DEC-034）
+ *  - OpenStreetMap で車の道と分かっている国道・県道・広い市道の、終日の歩行者用道路・自転車歩行者用道路: 並行する歩道の規制（DEC-034）
+ *  - 国道・県道の途中の 200 m 未満の通行止め（DEC-033）
+ */
+function closureDoubt(l) {
+  const arterial = /^(national|prefectural|major_local)$/.test(l.roadClass);
+  if (!arterial && l.roadClass !== 'municipal') return false;
+  const kinds = (l.regulations || []).map((r) => r.kind);
+  if (l.oneway && kinds.includes('一方通行') && kinds.includes('車両通行止め')) return true;
+  const osmRoad = l.sources?.name === 'OSM' || l.sources?.ref === 'OSM' || l.sources?.lanes === 'OSM';
+  if (osmRoad && !kinds.includes('車両通行止め') && kinds.some((k) => /歩行者用道路/.test(k))) return true;
+  return arterial && l.lengthM < 200 && l.sources?.name === 'OSM';
+}
+
+/** 1 点だけ飛び出して戻る形を直す（切れ端の重なり。そのままだと、まっすぐな道が折り返しに見える）。直せば新しい形、なければ null */
+export function despike(pts) {
+  const out = pts.slice();
+  let hit = false;
+  for (let i = 1; i < out.length - 1; i++) {
+    const [ax, ay] = out[i - 1], [bx, by] = out[i], [cx, cy] = out[i + 1], ux = bx - ax, uy = by - ay, vx = cx - bx, vy = cy - by, L = Math.hypot(ux, uy) * Math.hypot(vx, vy);
+    if (L > 0 && (ux * vx + uy * vy) / L < -0.94) { out.splice(i, 1); hit = true; i = Math.max(0, i - 2); }
+  }
+  return hit ? out : null;
+}
+
 /** 区間を点検したものを返す（直すところがなければ同じもの）。区分別の狭路レベルは、幅を直した区間だけ計算し直させる */
 export function sanitizeLink(link) {
   if (link._ok) return link;
@@ -76,7 +107,7 @@ export function sanitizeLink(link) {
   }
   const speed = Math.round(curveSpeed(l, highway ? l.speedKmh : Math.min(flowSpeed(l), widthSpeedCap(l))) * 10) / 10;
   if (speed !== l.speedKmh) l = l === link ? { ...link, speedKmh: speed } : Object.assign(l, { speedKmh: speed });
-  if (l.restrictions?.noEntry && /^(national|prefectural|major_local)$/.test(l.roadClass) && l.lengthM < 200 && l.sources?.name === 'OSM') {
+  if (l.restrictions?.noEntry && closureDoubt(l)) {
     const { noEntry, ...rest } = l.restrictions;
     l = { ...l, restrictions: rest, closureDoubt: true };
   }
@@ -88,7 +119,15 @@ export function sanitizeLink(link) {
 /** 道路網（節と区間の Map）をまとめて点検する。直した数を返す */
 export function sanitizeNetwork(nodes, links) {
   let changed = 0;
-  for (const [id, l] of links) { const s = sanitizeLink(l); if (s !== l) { links.set(id, s); changed++; } }
+  for (const [id, l] of links) {
+    let s = sanitizeLink(l);
+    const a = nodes.get(l.from), b = nodes.get(l.to);
+    if (a && b && s.shape?.length && !s._spike) {
+      const p = despike([[a.x, a.y], ...s.shape, [b.x, b.y]]);
+      if (p) { let m = 0; for (let i = 1; i < p.length; i++) m += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); s = { ...s, shape: p.slice(1, -1), lengthM: Math.max(1, Math.round(m * 10) / 10), _spike: true }; }
+    }
+    if (s !== l) { links.set(id, s); changed++; }
+  }
   // 35 m 以内でつながる信号どうしは、1 つの交差点とみて待ち時間を分け合う
   const mates = new Map();
   for (const l of links.values()) {

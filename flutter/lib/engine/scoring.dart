@@ -373,9 +373,15 @@ double tollEntryYen(J? prev, J link, RouteOptions o, J params) {
 double routeTollYen(Iterable<J> links, RouteOptions o, J params) {
   var total = 0.0, perKm = 0.0;
   _TollRate? run;
+  final paid = <String>{}; // 額の決まった有料道路は、印の途切れがあっても 1 回だけ取る（DEC-034）
   void close() {
     final r = run;
     if (r == null) return;
+    if (r.flatYen != null && !paid.add(r.group)) {
+      run = null;
+      perKm = 0;
+      return;
+    }
     var y = r.flatYen ?? (r.baseYen + perKm) * _taxRate(params);
     if (r.minYen != null && y < r.minYen!) y = r.minYen!;
     if (r.maxYen != null && y > r.maxYen!) y = r.maxYen!;

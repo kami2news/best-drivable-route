@@ -2,9 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { checkWidths, widthSpeedCap, curveSpeed, crossingDelay, sanitizeLink, sanitizeNetwork } from '../prep/sanity.js';
+import { despike, checkWidths, widthSpeedCap, curveSpeed, crossingDelay, sanitizeLink, sanitizeNetwork } from '../prep/sanity.js';
 import { applyTraffic, expresswayKey, periodAt, trafficKeys } from '../prep/traffic.js';
 import { loadRegionChunks } from '../app/loader.js';
+import { applyClosures, closedOn } from '../prep/closures.js';
 import { planTrip } from '../app/trip.js';
 import { RoadGraph, DEFAULT_VEHICLE } from '../engine/index.js';
 import { linkTimeS } from '../engine/scoring.js';
@@ -21,6 +22,27 @@ test('幅の点検: 道路記号の太さは捨て、区分の上限を大きく
   assert.equal(checkWidths(ok, range), ok); // 区分の中なら 5 m でもそのまま
   const osm = [{ valueM: 10, source: 'OpenStreetMap' }];
   assert.equal(checkWidths(osm, range), osm);
+});
+
+test('幅の点検: 広い区分の道の、狭すぎる幅は下限まで上げる。狭い区分はそのまま（安全側）', () => {
+  assert.equal(checkWidths([{ valueM: 2.24, source: SRC }], { minM: 19.5, maxM: null })[0].valueM, 19.5);
+  assert.equal(checkWidths([{ valueM: 3, source: SRC }], { minM: 5.5, maxM: 13 })[0].rawM, 3);
+  const w = [{ valueM: 2.2, source: SRC }];
+  assert.equal(checkWidths(w, range), w);
+});
+
+test('通行止めの取り違え: 一方通行の逆向き・並行する歩道の規制は外し、住宅地の道と本当の通行止めは残す', () => {
+  const reg = (...k) => k.map((kind) => ({ kind }));
+  const no = (o) => !!sanitizeLink(link({ restrictions: { noEntry: true }, ...o })).restrictions.noEntry;
+  assert.equal(no({ roadClass: 'national', oneway: true, regulations: reg('車両通行止め', '一方通行') }), false);
+  assert.equal(no({ regulations: reg('自転車及び歩行者用道路'), sources: { ref: 'OSM' } }), false);
+  assert.equal(no({ regulations: reg('車両通行止め'), sources: { name: 'OSM' } }), true);
+  assert.equal(no({ roadClass: 'residential', regulations: reg('歩行者用道路'), sources: { name: 'OSM' } }), true);
+});
+
+test('形: 1 点だけ飛び出して戻る所を直し、ふつうの曲がり・ヘアピンは残す', () => {
+  assert.deepEqual(despike([[0, 0], [0, 40], [0, 10], [0, -50]].map(([x, y]) => [x, y])), [[0, 0], [0, -50]]);
+  assert.equal(despike([[0, 0], [10, 30], [20, 32], [30, 0]]), null);
 });
 
 test('速さ: 規制の速さを使い、狭い幅・きついカーブで落とす', () => {
@@ -58,8 +80,8 @@ test('混雑: 路線の見出し・高速の名前の対応・時間帯', () => 
 });
 
 const fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
-async function trip(a, b, traffic) {
-  const P = [a, b].map(([lon, lat]) => ({ lon, lat })), net = await loadRegionChunks(P, { fetchFn, base: new URL('../', import.meta.url).href });
+async function trip(a, b, traffic, opt = {}) {
+  const P = [a, b].map(([lon, lat]) => ({ lon, lat })), net = await loadRegionChunks(P, { fetchFn, base: new URL('../', import.meta.url).href, ...opt });
   net.graph = new RoadGraph(net.area);
   return { net, P, go: (t) => planTrip(net, P[0], P[1], DEFAULT_VEHICLE, {}, { traffic: t }), first: planTrip(net, P[0], P[1], DEFAULT_VEHICLE, {}, { traffic }) };
 }
@@ -79,4 +101,34 @@ test('実データ: 近くの幹線（箱根新道）を使う。混雑は空い
   assert.equal(f2, f);
   assert.ok(best(u.go('peak')).caveats.some((c) => c.includes('ふだんの混雑の見込み')));
   assert.equal(applyTraffic(u.net.area, u.net.origin, null, 'peak'), 0);
+});
+
+test('実データ（関東、DEC-034）: いろは坂を上って下りられる。国道 299 号で飯能から秩父へ遠回りせずに行ける', async () => {
+  const up = await trip([139.6190, 36.7475], [139.4920, 36.7400], 'free'), f = best(up.first);
+  assert.ok(f.arcs.some((a) => /第二いろは坂/.test(a.link.name)) && f.distanceM < 24000, `${f.distanceM}`);
+  const down = await trip([139.4920, 36.7400], [139.6190, 36.7475], 'free');
+  assert.ok(best(down.first).arcs.some((a) => /第一いろは坂/.test(a.link.name)));
+  assert.ok(best(down.first).arcs.every((a) => !/第二いろは坂/.test(a.link.name)));
+  const c = await trip([139.3190, 35.8505], [139.0850, 35.9905], 'free');
+  assert.ok(best(c.first).distanceM < 40000);
+});
+
+test('冬期閉鎖: 日付で閉まる・開く。次の季節は同じ月日で代え、推定と伝える', () => {
+  const it = { name: '峠', from: '2026-12-25T12', to: '2027-04-23T12', source: '県', at: [139, 36], ids: ['x'] };
+  assert.equal(closedOn(it, new Date('2026-12-25T11:59:00+09:00')), null);
+  assert.deepEqual(closedOn(it, new Date('2026-12-25T12:00:00+09:00')), { label: '12/25〜4/23 冬期閉鎖', until: '4/23', estimated: false });
+  assert.equal(closedOn(it, new Date('2027-07-01T00:00:00+09:00')), null);
+  assert.equal(closedOn(it, new Date('2028-02-01T00:00:00+09:00')).estimated, true);
+  const links = new Map([['x~1', { id: 'x~1' }], ['y', { id: 'y' }]]);
+  assert.equal(applyClosures(links, { checkedOn: '2026-12-30', items: [it] }, new Date('2027-01-10T00:00:00+09:00')).length, 1);
+  assert.ok(links.get('x~1').restrictions.noEntry && !links.get('y').restrictions);
+});
+
+test('実データ: 渋峠は、冬は天狗山ゲートの手前まで、夏は峠まで（DEC-034）', async () => {
+  const w = await trip([138.5965, 36.6225], [138.5344, 36.6664], 'free', { date: new Date('2026-12-30T10:00:00+09:00') });
+  assert.match(w.first.closedAt.to.name, /292/);
+  assert.ok(best(w.first).distanceM < 4000, `${best(w.first).distanceM}`);
+  const s = await trip([138.5965, 36.6225], [138.5344, 36.6664], 'free', { date: new Date('2026-07-30T10:00:00+09:00') });
+  assert.equal(s.first.closedAt, null);
+  assert.ok(best(s.first).distanceM > 15000);
 });

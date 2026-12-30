@@ -9,6 +9,7 @@ import zlib from 'node:zlib';
 import { decodeExpressway } from '../prep/expressway.js';
 import { sanitizeNetwork } from '../prep/sanity.js';
 import { trafficKeys, trafficCell, expresswayKey } from '../prep/traffic.js';
+import { readChunk } from './chunk-io.mjs';
 import { PARAMS } from '../engine/index.js';
 
 const dir = process.argv[2], R = new URL('../data/regions/', import.meta.url);
@@ -17,8 +18,8 @@ const MAX_PACE = 720; // 1 km あたり 12 分（時速 5 km）より遅くは�
 
 // ---- 調査の速さ: 市区町村 → 見出し → [延長, 延長/昼間の速さ, 延長/朝夕の速さ]
 const survey = new Map();
-const add = (muni, key, L, d, q) => { const t = survey.get(muni) ?? survey.set(muni, new Map()).get(muni), a = t.get(key) ?? t.set(key, [0, 0, 0]).get(key); a[0] += L; a[1] += L * d; a[2] += L * q; };
-for (const p of ['08', '11', '12', '13', '14', '19', '22']) {
+const add = (code, key, L, d, q) => { const muni = String(code).padStart(5, '0'); const t = survey.get(muni) ?? survey.set(muni, new Map()).get(muni), a = t.get(key) ?? t.set(key, [0, 0, 0]).get(key); a[0] += L; a[1] += L * d; a[2] += L * q; };
+for (const p of ['07', '08', '09', '10', '11', '12', '13', '14', '15', '19', '20', '22']) {
   const rows = new TextDecoder('shift_jis').decode(fs.readFileSync(`${dir}/kasyo${p}.csv`)).split(/\r?\n/).slice(1);
   for (const row of rows) {
     const c = row.split(','), L = Number(c[23]);
@@ -73,7 +74,7 @@ function take(nodes, links) {
     }
   }
 }
-for (const key of index.chunks) { const c = gz(new URL(`shutoken/c/${key}.json.gz`, R)); take(new Map(c.nodes.map((n) => [n.id, n])), new Map(c.links.filter((l) => l.roadClass !== 'expressway').map((l) => [l.id, l]))); }
+for (const key of index.chunks) { const c = readChunk(new URL(`shutoken/c/${key}.json.gz`, R)); take(new Map(c.nodes.map((n) => [n.id, n])), new Map(c.links.filter((l) => l.roadClass !== 'expressway').map((l) => [l.id, l]))); }
 { const hw = decodeExpressway(gz(new URL('shutoken-expressway.json.gz', R))); take(hw.nodes instanceof Map ? new Map(hw.nodes) : new Map(Object.values(hw.nodes).map((n) => [n.id, n])), new Map(hw.links.map((l) => [l.id, l]))); }
 
 // ---- 差を遅れにする

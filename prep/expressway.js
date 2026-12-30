@@ -10,6 +10,10 @@ const M_LAT = 111320;
 const mLonOf = (origin) => M_LAT * Math.cos((origin[1] * Math.PI) / 180);
 const r1 = (v) => Math.round(v * 10) / 10;
 
+/** 路線ごとに額が決まっている地方の有料道路（DEC-034）。額は engine/params.js の tollSystems */
+const TOLL_ROADS = [[/関越トンネル/, 'kanetsuTunnel'], [/日光宇都宮/, 'nikko'], [/皆野寄居/, 'minanoYorii'], [/新見沼大橋/, 'shinMinuma'], [/三郷流山橋/, 'misatoNagareyama'], [/若草大橋/, 'wakakusa'], [/水海道有料/, 'mitsukaido'], [/雁坂トンネル/, 'karisaka'], [/常陸那珂有料/, 'hitachinaka'], [/日立有料/, 'hitachi']];
+export const tollSysByName = (name) => TOLL_ROADS.find(([re]) => re.test(name ?? ''))?.[1] ?? null;
+
 /** 車線数から高速道路の幅の範囲を推定する（車線 3.25〜3.5 m ＋ 路肩）。実測ではないので「区分」として持つ */
 export function laneWidthRange(lanes, ramp) {
   const n = Number.isFinite(lanes) && lanes > 0 ? lanes : ramp ? 1 : 2;
@@ -44,10 +48,12 @@ export function decodeExpressway(json, bbox = null) {
     let lengthM = 0;
     for (let k = 1; k < pts.length; k++) lengthM += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
     const ramp = kind === 1, tollSys = S(sys), refT = S(ref);
+    // 2015 年より後にできた一般道（DEC-034）。2〜4 は一方通行、5〜7 は両方向の国道・県道・市道
+    const surface = kind >= 2 ? [['national', '国道'], ['prefectural', '県道'], ['municipal', '市道']][(kind - 2) % 3] : null;
     links.push({
-      id: `hw${i}`, from: A[0], to: B[0], name: S(name) ?? (ramp ? '高速道路の連絡路' : '高速道路'), ...(refT ? { ref: refT } : {}),
+      id: `hw${i}`, from: A[0], to: B[0], name: S(name) ?? (surface ? refT ?? surface[1] : ramp ? '高速道路の連絡路' : '高速道路'), ...(refT ? { ref: refT } : {}),
       // 無料の自動車専用道路（保土ヶ谷バイパスなど）は「高速道路」とは分ける（「高速道路を使わない」設定でも通れる）
-      ...(tollSys ? { roadClass: 'expressway', expressway: true } : { roadClass: 'motorway' }), residential: false, ramp, oneway: true, lengthM: Math.max(1, r1(lengthM)), speedKmh: speed,
+      ...(surface ? { roadClass: surface[0], newRoad: true } : tollSys ? { roadClass: 'expressway', expressway: true } : { roadClass: 'motorway' }), residential: false, ramp, oneway: kind < 5, lengthM: Math.max(1, r1(lengthM)), speedKmh: speed,
       ...(given ? { speedLimitKmh: speed } : {}), ...(lanes ? { laneCount: lanes } : {}),
       widths: [], widthRange: { ...laneWidthRange(lanes, ramp), date }, confidence: 'medium',
       curveRadiusM: curveRadiusOf(pts), gradePct: null, visibility: null,
@@ -97,7 +103,7 @@ export function applyExpressway(nodes, links, json, bbox = null) {
     links.set(id, { ...rest, name, ...(ref ? { ref } : {}), ...(twoWay ? { oneway: false } : {}) });
   }
   // 残った有料の道（九十九里有料道路など）は料金の体系がないので「地方の有料道路」とみなす
-  for (const l of links.values()) if (l.tollRoad && !l.tollSys && !l.toll) l.tollSys = 'local';
+  for (const l of links.values()) if (l.tollRoad && !l.tollSys && !l.toll) l.tollSys = tollSysByName(l.name) ?? 'local';
   const dec = decodeExpressway(json, bbox);
   for (const [id, n] of dec.nodes) if (!nodes.has(id)) nodes.set(id, n);
   for (const l of dec.links) links.set(l.id, l);

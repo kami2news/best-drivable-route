@@ -44,7 +44,8 @@ test('範囲: 地域の外は切り、タイルを数える', () => {
   const b = boundsFor([{ lon: 139.46, lat: 35.43 }, { lon: 139.47, lat: 35.44 }], 1200);
   assert.ok(b[0] >= REGION.bbox[0] && b[1] >= REGION.bbox[1]);
   assert.ok(tilesFor(b).length > 0);
-  assert.equal(inRegion({ lon: 140.5, lat: 36.5 }), false); // 茨城県の北部（首都圏の範囲の外）
+  assert.equal(inRegion({ lon: 140.47, lat: 37.4 }), false); // 福島県（関東の外）
+  assert.equal(inRegion({ lon: 140.5, lat: 36.5 }), true); // 茨城県の北部（DEC-034 で範囲に入った）
   assert.equal(inRegion({ lon: 139.5455, lat: 35.4745 }), true);
   assert.equal(inRegion({ lon: 139.7, lat: 35.68 }), true); // 新宿（DEC-029 で範囲に入った）
 });
@@ -77,7 +78,7 @@ test('区画: DB から書き出した道路網を地点のまわりだけ読み
   const r = await loadRegionChunks(pts, { fetchFn, base: new URL('../', import.meta.url).href });
   assert.ok(r.stats.chunks > 0 && r.stats.chunks < 20);
   assert.equal(new Set(r.area.links.map((l) => l.id)).size, r.area.links.length); // 境目の重複がない
-  assert.ok(r.area.links.some((l) => l.classLevels)); // 区分別レベルが DB から入っている
+  assert.ok(r.area.links.some((l) => l.widths?.length) && r.area.links.some((l) => l.regulations?.length)); // 幅と規制が DB から入っている
   const a = nearestNode(r.area, r.origin, pts[0]), b = nearestNode(r.area, r.origin, pts[1]);
   assert.ok(a.distM < 80 && b.distM < 80);
   const res = planRoutes(new RoadGraph(r.area), [a.node.id, b.node.id], DEFAULT_VEHICLE);

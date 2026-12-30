@@ -93,3 +93,13 @@ v0.9 §26 にない項目で持つもの：`name`（道路名、案内文用）�
 | `mapillarySignal` | true / なし | 路上写真の信号機の検出（Mapillary） |
 | `visibility` | 上と同じ 4 段階 / null | 交差点の見通し |
 | `complexity` | simple / normal / complex / null | 交差点の複雑さ |
+
+## 区画ファイルの小さい形式（DEC-034）
+
+`data/regions/shutoken/{c,m}/*.json.gz` は `v: 2`。同じ項目を列にまとめ、文字は辞書の番号、座標は差分で持つ（`prep/pack.js` の `packChunk` / `unpackChunk`）。車の大きさごとのレベル（`classLevels`）は区画に入れず、読むときに計算する。
+
+| 項目 | 意味 |
+|---|---|
+| `link.sources.oneway` | 一方通行の出どころ。`JARTIC` のほか、`修正（両方向）`・`修正（向き）`・`修正（続きの区間から）`（`tools/fix-oneway.mjs`） |
+| `link.newRoad` | 2015 年 11 月版の道路中心線になく、OpenStreetMap から足した一般道 |
+| `link.seasonal` | 冬期閉鎖。名前・始まり・終わり（`data/regions/shutoken-closures.json`）。その日に閉まっていれば通さない |

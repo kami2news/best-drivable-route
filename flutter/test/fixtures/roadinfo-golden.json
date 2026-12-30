@@ -1484,12 +1484,17 @@
     "id": "50235-12765-i-1953#1a628dz",
     "from": "8b3d0.2404g",
     "to": "8b3be.2405v",
+    "widths": [],
+    "shape": [
+     [
+      -32184.4,
+      -9966.5
+     ]
+    ],
     "name": "保土ヶ谷バイパス",
     "roadClass": "national",
-    "residential": false,
     "lengthM": 77.3,
     "speedKmh": 40,
-    "widths": [],
     "widthRange": {
      "minM": 19.5,
      "maxM": 19.5,
@@ -1498,74 +1503,10 @@
      "date": "2015-11-16"
     },
     "curveRadiusM": 2171,
+    "gradePct": -2.7,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -32184.4,
-      -9966.5
-     ]
-    ],
-    "gsi": {
-     "rid": "50235-12765-i-1953",
-     "rank": 5,
-     "state": 0,
-     "median": true,
-     "index": 40932
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     }
-    },
+    "speedLimitKmh": 80,
     "sources": {
      "ref": "OSM",
      "name": "OSM",
@@ -1576,8 +1517,13 @@
     },
     "ref": "国道16号",
     "laneCount": 6,
-    "speedLimitKmh": 80,
-    "gradePct": -2.7
+    "residential": false,
+    "gsi": {
+     "rid": "50235-12765-i-1953",
+     "rank": 5,
+     "state": 0,
+     "median": true
+    }
    },
    "dir": null,
    "info": {
@@ -1684,12 +1630,17 @@
     "id": "50235-12765-i-1953#1a628dz",
     "from": "8b3d0.2404g",
     "to": "8b3be.2405v",
+    "widths": [],
+    "shape": [
+     [
+      -32184.4,
+      -9966.5
+     ]
+    ],
     "name": "保土ヶ谷バイパス",
     "roadClass": "national",
-    "residential": false,
     "lengthM": 77.3,
     "speedKmh": 40,
-    "widths": [],
     "widthRange": {
      "minM": 19.5,
      "maxM": 19.5,
@@ -1698,74 +1649,10 @@
      "date": "2015-11-16"
     },
     "curveRadiusM": 2171,
+    "gradePct": -2.7,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -32184.4,
-      -9966.5
-     ]
-    ],
-    "gsi": {
-     "rid": "50235-12765-i-1953",
-     "rank": 5,
-     "state": 0,
-     "median": true,
-     "index": 40932
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     }
-    },
+    "speedLimitKmh": 80,
     "sources": {
      "ref": "OSM",
      "name": "OSM",
@@ -1776,8 +1663,13 @@
     },
     "ref": "国道16号",
     "laneCount": 6,
-    "speedLimitKmh": 80,
-    "gradePct": -2.7
+    "residential": false,
+    "gsi": {
+     "rid": "50235-12765-i-1953",
+     "rank": 5,
+     "state": 0,
+     "median": true
+    }
    },
    "dir": "f",
    "info": {
@@ -1884,12 +1776,17 @@
     "id": "50235-12765-i-1953#1a628dz",
     "from": "8b3d0.2404g",
     "to": "8b3be.2405v",
+    "widths": [],
+    "shape": [
+     [
+      -32184.4,
+      -9966.5
+     ]
+    ],
     "name": "保土ヶ谷バイパス",
     "roadClass": "national",
-    "residential": false,
     "lengthM": 77.3,
     "speedKmh": 40,
-    "widths": [],
     "widthRange": {
      "minM": 19.5,
      "maxM": 19.5,
@@ -1898,74 +1795,10 @@
      "date": "2015-11-16"
     },
     "curveRadiusM": 2171,
+    "gradePct": -2.7,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -32184.4,
-      -9966.5
-     ]
-    ],
-    "gsi": {
-     "rid": "50235-12765-i-1953",
-     "rank": 5,
-     "state": 0,
-     "median": true,
-     "index": 40932
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     }
-    },
+    "speedLimitKmh": 80,
     "sources": {
      "ref": "OSM",
      "name": "OSM",
@@ -1976,8 +1809,13 @@
     },
     "ref": "国道16号",
     "laneCount": 6,
-    "speedLimitKmh": 80,
-    "gradePct": -2.7
+    "residential": false,
+    "gsi": {
+     "rid": "50235-12765-i-1953",
+     "rank": 5,
+     "state": 0,
+     "median": true
+    }
    },
    "dir": "r",
    "info": {
@@ -2084,12 +1922,17 @@
     "id": "50229-12765-i-1657#4lin356",
     "from": "8b28l.240m9",
     "to": "8b28j.240mj",
+    "widths": [],
+    "shape": [
+     [
+      -33472.3,
+      -9278.5
+     ]
+    ],
     "name": "試験場通り",
     "roadClass": "municipal",
-    "residential": false,
     "lengthM": 11.3,
     "speedKmh": 30,
-    "widths": [],
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -2101,19 +1944,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33472.3,
-      -9278.5
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1657",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24690
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -2123,62 +1953,16 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 2,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM"
+    },
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1657",
+     "rank": 3,
+     "state": 0,
+     "median": false
     }
    },
    "dir": null,
@@ -2276,12 +2060,17 @@
     "id": "50229-12765-i-1657#4lin356",
     "from": "8b28l.240m9",
     "to": "8b28j.240mj",
+    "widths": [],
+    "shape": [
+     [
+      -33472.3,
+      -9278.5
+     ]
+    ],
     "name": "試験場通り",
     "roadClass": "municipal",
-    "residential": false,
     "lengthM": 11.3,
     "speedKmh": 30,
-    "widths": [],
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -2293,19 +2082,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33472.3,
-      -9278.5
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1657",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24690
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -2315,62 +2091,16 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 2,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM"
+    },
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1657",
+     "rank": 3,
+     "state": 0,
+     "median": false
     }
    },
    "dir": "f",
@@ -2468,12 +2198,17 @@
     "id": "50229-12765-i-1657#4lin356",
     "from": "8b28l.240m9",
     "to": "8b28j.240mj",
+    "widths": [],
+    "shape": [
+     [
+      -33472.3,
+      -9278.5
+     ]
+    ],
     "name": "試験場通り",
     "roadClass": "municipal",
-    "residential": false,
     "lengthM": 11.3,
     "speedKmh": 30,
-    "widths": [],
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -2485,19 +2220,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33472.3,
-      -9278.5
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1657",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24690
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -2507,62 +2229,16 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 2,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM"
+    },
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1657",
+     "rank": 3,
+     "state": 0,
+     "median": false
     }
    },
    "dir": "r",
@@ -2660,11 +2336,6 @@
     "id": "50229-12765-i-1663#1lbmaxd",
     "from": "8b2eb.240gb",
     "to": "8b2d8.240hv",
-    "name": "試験場通り",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 71.7,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 15.2,
@@ -2674,6 +2345,16 @@
       "coverage": 0.87
      }
     ],
+    "shape": [
+     [
+      -33292,
+      -9510.1
+     ]
+    ],
+    "name": "試験場通り",
+    "roadClass": "municipal",
+    "lengthM": 71.7,
+    "speedKmh": 30,
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -2682,21 +2363,9 @@
      "date": "2015-11-16"
     },
     "curveRadiusM": 494,
+    "gradePct": 2.6,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33292,
-      -9510.1
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1663",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24696
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -2706,66 +2375,19 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": 2.6
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1663",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": null,
    "info": {
@@ -2866,11 +2488,6 @@
     "id": "50229-12765-i-1663#1lbmaxd",
     "from": "8b2eb.240gb",
     "to": "8b2d8.240hv",
-    "name": "試験場通り",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 71.7,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 15.2,
@@ -2880,6 +2497,16 @@
       "coverage": 0.87
      }
     ],
+    "shape": [
+     [
+      -33292,
+      -9510.1
+     ]
+    ],
+    "name": "試験場通り",
+    "roadClass": "municipal",
+    "lengthM": 71.7,
+    "speedKmh": 30,
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -2888,21 +2515,9 @@
      "date": "2015-11-16"
     },
     "curveRadiusM": 494,
+    "gradePct": 2.6,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33292,
-      -9510.1
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1663",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24696
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -2912,66 +2527,19 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": 2.6
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1663",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "f",
    "info": {
@@ -3072,11 +2640,6 @@
     "id": "50229-12765-i-1663#1lbmaxd",
     "from": "8b2eb.240gb",
     "to": "8b2d8.240hv",
-    "name": "試験場通り",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 71.7,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 15.2,
@@ -3086,6 +2649,16 @@
       "coverage": 0.87
      }
     ],
+    "shape": [
+     [
+      -33292,
+      -9510.1
+     ]
+    ],
+    "name": "試験場通り",
+    "roadClass": "municipal",
+    "lengthM": 71.7,
+    "speedKmh": 30,
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -3094,21 +2667,9 @@
      "date": "2015-11-16"
     },
     "curveRadiusM": 494,
+    "gradePct": 2.6,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33292,
-      -9510.1
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1663",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24696
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -3118,66 +2679,19 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": 2.6
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1663",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "r",
    "info": {
@@ -3278,12 +2792,12 @@
     "id": "50229-12765-i-1664#na89nic",
     "from": "8b2ek.240ad",
     "to": "8b2es.240a3",
+    "widths": [],
+    "shape": [],
     "name": "自然公園通り",
     "roadClass": "municipal",
-    "residential": false,
     "lengthM": 13.2,
     "speedKmh": 30,
-    "widths": [],
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -3295,72 +2809,18 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [],
-    "gsi": {
-     "rid": "50229-12765-i-1664",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24697
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 2,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     }
-    },
+    "speedLimitKmh": 30,
     "sources": {
      "name": "OSM",
      "speedLimit": "OSM"
     },
-    "speedLimitKmh": 30
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1664",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": null,
    "info": {
@@ -3457,12 +2917,12 @@
     "id": "50229-12765-i-1664#na89nic",
     "from": "8b2ek.240ad",
     "to": "8b2es.240a3",
+    "widths": [],
+    "shape": [],
     "name": "自然公園通り",
     "roadClass": "municipal",
-    "residential": false,
     "lengthM": 13.2,
     "speedKmh": 30,
-    "widths": [],
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -3474,72 +2934,18 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [],
-    "gsi": {
-     "rid": "50229-12765-i-1664",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24697
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 2,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     }
-    },
+    "speedLimitKmh": 30,
     "sources": {
      "name": "OSM",
      "speedLimit": "OSM"
     },
-    "speedLimitKmh": 30
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1664",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "f",
    "info": {
@@ -3636,12 +3042,12 @@
     "id": "50229-12765-i-1664#na89nic",
     "from": "8b2ek.240ad",
     "to": "8b2es.240a3",
+    "widths": [],
+    "shape": [],
     "name": "自然公園通り",
     "roadClass": "municipal",
-    "residential": false,
     "lengthM": 13.2,
     "speedKmh": 30,
-    "widths": [],
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -3653,72 +3059,18 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [],
-    "gsi": {
-     "rid": "50229-12765-i-1664",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24697
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 2,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     }
-    },
+    "speedLimitKmh": 30,
     "sources": {
      "name": "OSM",
      "speedLimit": "OSM"
     },
-    "speedLimitKmh": 30
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1664",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "r",
    "info": {
@@ -3815,11 +3167,6 @@
     "id": "50229-12765-i-1666#24wqivk",
     "from": "8b2es.240a3",
     "to": "8b2g1.2406v",
-    "name": "自然公園通り",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 136.6,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 14.94,
@@ -3829,16 +3176,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 5.5,
-     "maxM": 13,
-     "label": "5.5m-13m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 104,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33248.6,
@@ -3853,13 +3190,21 @@
       -9847.4
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1666",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24699
+    "name": "自然公園通り",
+    "roadClass": "municipal",
+    "lengthM": 136.6,
+    "speedKmh": 30,
+    "widthRange": {
+     "minM": 5.5,
+     "maxM": 13,
+     "label": "5.5m-13m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
+    "curveRadiusM": 104,
+    "gradePct": 5.2,
+    "visibility": null,
+    "tollRoad": false,
     "regulations": [
      {
       "kind": "最高速度",
@@ -3869,66 +3214,19 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": 5.2
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1666",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": null,
    "info": {
@@ -4035,11 +3333,6 @@
     "id": "50229-12765-i-1666#24wqivk",
     "from": "8b2es.240a3",
     "to": "8b2g1.2406v",
-    "name": "自然公園通り",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 136.6,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 14.94,
@@ -4049,16 +3342,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 5.5,
-     "maxM": 13,
-     "label": "5.5m-13m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 104,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33248.6,
@@ -4073,13 +3356,21 @@
       -9847.4
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1666",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24699
+    "name": "自然公園通り",
+    "roadClass": "municipal",
+    "lengthM": 136.6,
+    "speedKmh": 30,
+    "widthRange": {
+     "minM": 5.5,
+     "maxM": 13,
+     "label": "5.5m-13m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
+    "curveRadiusM": 104,
+    "gradePct": 5.2,
+    "visibility": null,
+    "tollRoad": false,
     "regulations": [
      {
       "kind": "最高速度",
@@ -4089,66 +3380,19 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": 5.2
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1666",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "f",
    "info": {
@@ -4255,11 +3499,6 @@
     "id": "50229-12765-i-1666#24wqivk",
     "from": "8b2es.240a3",
     "to": "8b2g1.2406v",
-    "name": "自然公園通り",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 136.6,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 14.94,
@@ -4269,16 +3508,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 5.5,
-     "maxM": 13,
-     "label": "5.5m-13m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 104,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33248.6,
@@ -4293,13 +3522,21 @@
       -9847.4
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1666",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24699
+    "name": "自然公園通り",
+    "roadClass": "municipal",
+    "lengthM": 136.6,
+    "speedKmh": 30,
+    "widthRange": {
+     "minM": 5.5,
+     "maxM": 13,
+     "label": "5.5m-13m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
+    "curveRadiusM": 104,
+    "gradePct": 5.2,
+    "visibility": null,
+    "tollRoad": false,
     "regulations": [
      {
       "kind": "最高速度",
@@ -4309,66 +3546,19 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": 5.2
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1666",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "r",
    "info": {
@@ -4475,11 +3665,6 @@
     "id": "50229-12765-i-1669#f0kyhdb",
     "from": "8b2c0.240fj",
     "to": "8b2ci.240fp",
-    "name": "旧厚木街道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 17.6,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 7.55,
@@ -4489,6 +3674,16 @@
       "coverage": 1
      }
     ],
+    "shape": [
+     [
+      -33346.4,
+      -9551.3
+     ]
+    ],
+    "name": "旧厚木街道",
+    "roadClass": "residential",
+    "lengthM": 17.6,
+    "speedKmh": 20,
     "widthRange": {
      "minM": 3,
      "maxM": 5.5,
@@ -4500,19 +3695,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33346.4,
-      -9551.3
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1669",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 24704
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -4522,62 +3704,16 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM"
+    },
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1669",
+     "rank": 2,
+     "state": 0,
+     "median": false
     }
    },
    "dir": null,
@@ -4675,11 +3811,6 @@
     "id": "50229-12765-i-1669#f0kyhdb",
     "from": "8b2c0.240fj",
     "to": "8b2ci.240fp",
-    "name": "旧厚木街道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 17.6,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 7.55,
@@ -4689,6 +3820,16 @@
       "coverage": 1
      }
     ],
+    "shape": [
+     [
+      -33346.4,
+      -9551.3
+     ]
+    ],
+    "name": "旧厚木街道",
+    "roadClass": "residential",
+    "lengthM": 17.6,
+    "speedKmh": 20,
     "widthRange": {
      "minM": 3,
      "maxM": 5.5,
@@ -4700,19 +3841,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33346.4,
-      -9551.3
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1669",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 24704
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -4722,62 +3850,16 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM"
+    },
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1669",
+     "rank": 2,
+     "state": 0,
+     "median": false
     }
    },
    "dir": "f",
@@ -4875,11 +3957,6 @@
     "id": "50229-12765-i-1669#f0kyhdb",
     "from": "8b2c0.240fj",
     "to": "8b2ci.240fp",
-    "name": "旧厚木街道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 17.6,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 7.55,
@@ -4889,6 +3966,16 @@
       "coverage": 1
      }
     ],
+    "shape": [
+     [
+      -33346.4,
+      -9551.3
+     ]
+    ],
+    "name": "旧厚木街道",
+    "roadClass": "residential",
+    "lengthM": 17.6,
+    "speedKmh": 20,
     "widthRange": {
      "minM": 3,
      "maxM": 5.5,
@@ -4900,19 +3987,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33346.4,
-      -9551.3
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1669",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 24704
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -4922,62 +3996,16 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM"
+    },
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1669",
+     "rank": 2,
+     "state": 0,
+     "median": false
     }
    },
    "dir": "r",
@@ -5075,12 +4103,12 @@
     "id": "50229-12765-i-1632#1tidq63",
     "from": "8b1yh.2405q",
     "to": "8b1yp.2405v",
+    "widths": [],
+    "shape": [],
     "name": "市道",
     "roadClass": "residential",
-    "residential": true,
     "lengthM": 9.2,
     "speedKmh": 20,
-    "widths": [],
     "widthRange": {
      "minM": 3,
      "maxM": 5.5,
@@ -5092,66 +4120,12 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [],
+    "residential": true,
     "gsi": {
      "rid": "50229-12765-i-1632",
      "rank": 2,
      "state": 0,
-     "median": false,
-     "index": 33966
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 3,
-      "passLevel": 2,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     }
+     "median": false
     }
    },
    "dir": null,
@@ -5243,12 +4217,12 @@
     "id": "50229-12765-i-1632#1tidq63",
     "from": "8b1yh.2405q",
     "to": "8b1yp.2405v",
+    "widths": [],
+    "shape": [],
     "name": "市道",
     "roadClass": "residential",
-    "residential": true,
     "lengthM": 9.2,
     "speedKmh": 20,
-    "widths": [],
     "widthRange": {
      "minM": 3,
      "maxM": 5.5,
@@ -5260,66 +4234,12 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [],
+    "residential": true,
     "gsi": {
      "rid": "50229-12765-i-1632",
      "rank": 2,
      "state": 0,
-     "median": false,
-     "index": 33966
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 3,
-      "passLevel": 2,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     }
+     "median": false
     }
    },
    "dir": "f",
@@ -5411,12 +4331,12 @@
     "id": "50229-12765-i-1632#1tidq63",
     "from": "8b1yh.2405q",
     "to": "8b1yp.2405v",
+    "widths": [],
+    "shape": [],
     "name": "市道",
     "roadClass": "residential",
-    "residential": true,
     "lengthM": 9.2,
     "speedKmh": 20,
-    "widths": [],
     "widthRange": {
      "minM": 3,
      "maxM": 5.5,
@@ -5428,66 +4348,12 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [],
+    "residential": true,
     "gsi": {
      "rid": "50229-12765-i-1632",
      "rank": 2,
      "state": 0,
-     "median": false,
-     "index": 33966
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 3,
-      "passLevel": 2,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     }
+     "median": false
     }
    },
    "dir": "r",
@@ -5579,11 +4445,6 @@
     "id": "50229-12765-i-1645#26ek8nn",
     "from": "8b21z.2405l",
     "to": "8b22d.2405v",
-    "name": "市道",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 16.8,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 7.25,
@@ -5593,6 +4454,16 @@
       "coverage": 1
      }
     ],
+    "shape": [
+     [
+      -33674.3,
+      -9945.3
+     ]
+    ],
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 16.8,
+    "speedKmh": 30,
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -5604,19 +4475,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33674.3,
-      -9945.3
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1645",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 33981
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -5626,61 +4484,15 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC"
+    },
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1645",
+     "rank": 3,
+     "state": 0,
+     "median": false
     }
    },
    "dir": null,
@@ -5778,11 +4590,6 @@
     "id": "50229-12765-i-1645#26ek8nn",
     "from": "8b21z.2405l",
     "to": "8b22d.2405v",
-    "name": "市道",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 16.8,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 7.25,
@@ -5792,6 +4599,16 @@
       "coverage": 1
      }
     ],
+    "shape": [
+     [
+      -33674.3,
+      -9945.3
+     ]
+    ],
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 16.8,
+    "speedKmh": 30,
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -5803,19 +4620,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33674.3,
-      -9945.3
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1645",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 33981
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -5825,61 +4629,15 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC"
+    },
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1645",
+     "rank": 3,
+     "state": 0,
+     "median": false
     }
    },
    "dir": "f",
@@ -5977,11 +4735,6 @@
     "id": "50229-12765-i-1645#26ek8nn",
     "from": "8b21z.2405l",
     "to": "8b22d.2405v",
-    "name": "市道",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 16.8,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 7.25,
@@ -5991,6 +4744,16 @@
       "coverage": 1
      }
     ],
+    "shape": [
+     [
+      -33674.3,
+      -9945.3
+     ]
+    ],
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 16.8,
+    "speedKmh": 30,
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -6002,19 +4765,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33674.3,
-      -9945.3
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1645",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 33981
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -6024,61 +4774,15 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC"
+    },
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1645",
+     "rank": 3,
+     "state": 0,
+     "median": false
     }
    },
    "dir": "r",
@@ -6176,11 +4880,6 @@
     "id": "50229-12765-i-1668#1wi8rp2",
     "from": "8b2ci.2403p",
     "to": "8b2b8.2405v",
-    "name": "市道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 97.2,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 5.97,
@@ -6190,16 +4889,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 3,
-     "maxM": 5.5,
-     "label": "3m-5.5m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 60,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33343.7,
@@ -6210,71 +4899,32 @@
       -9974.3
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1668",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 34006
+    "name": "市道",
+    "roadClass": "residential",
+    "lengthM": 97.2,
+    "speedKmh": 20,
+    "widthRange": {
+     "minM": 3,
+     "maxM": 5.5,
+     "label": "3m-5.5m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     }
-    },
+    "curveRadiusM": 60,
+    "gradePct": -5.7,
+    "visibility": null,
+    "tollRoad": false,
     "sources": {
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": -5.7
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1668",
+     "rank": 2,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": null,
    "info": {
@@ -6377,11 +5027,6 @@
     "id": "50229-12765-i-1668#1wi8rp2",
     "from": "8b2ci.2403p",
     "to": "8b2b8.2405v",
-    "name": "市道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 97.2,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 5.97,
@@ -6391,16 +5036,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 3,
-     "maxM": 5.5,
-     "label": "3m-5.5m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 60,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33343.7,
@@ -6411,71 +5046,32 @@
       -9974.3
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1668",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 34006
+    "name": "市道",
+    "roadClass": "residential",
+    "lengthM": 97.2,
+    "speedKmh": 20,
+    "widthRange": {
+     "minM": 3,
+     "maxM": 5.5,
+     "label": "3m-5.5m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     }
-    },
+    "curveRadiusM": 60,
+    "gradePct": -5.7,
+    "visibility": null,
+    "tollRoad": false,
     "sources": {
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": -5.7
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1668",
+     "rank": 2,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "f",
    "info": {
@@ -6578,11 +5174,6 @@
     "id": "50229-12765-i-1668#1wi8rp2",
     "from": "8b2ci.2403p",
     "to": "8b2b8.2405v",
-    "name": "市道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 97.2,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 5.97,
@@ -6592,16 +5183,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 3,
-     "maxM": 5.5,
-     "label": "3m-5.5m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 60,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33343.7,
@@ -6612,71 +5193,32 @@
       -9974.3
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1668",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 34006
+    "name": "市道",
+    "roadClass": "residential",
+    "lengthM": 97.2,
+    "speedKmh": 20,
+    "widthRange": {
+     "minM": 3,
+     "maxM": 5.5,
+     "label": "3m-5.5m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     }
-    },
+    "curveRadiusM": 60,
+    "gradePct": -5.7,
+    "visibility": null,
+    "tollRoad": false,
     "sources": {
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": -5.7
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1668",
+     "rank": 2,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "r",
    "info": {
@@ -6779,11 +5321,6 @@
     "id": "50229-12765-i-1850#1zmufl8",
     "from": "8b24e.2404v",
     "to": "8b23t.2405v",
-    "name": "市道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 45.4,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 7.01,
@@ -6793,16 +5330,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 3,
-     "maxM": 5.5,
-     "label": "3m-5.5m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 44,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33610,
@@ -6817,13 +5344,21 @@
       -9956.5
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1850",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 34209
+    "name": "市道",
+    "roadClass": "residential",
+    "lengthM": 45.4,
+    "speedKmh": 20,
+    "widthRange": {
+     "minM": 3,
+     "maxM": 5.5,
+     "label": "3m-5.5m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
+    "curveRadiusM": 44,
+    "gradePct": -3.8,
+    "visibility": null,
+    "tollRoad": false,
     "regulations": [
      {
       "kind": "最高速度",
@@ -6833,65 +5368,18 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": -3.8
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1850",
+     "rank": 2,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": null,
    "info": {
@@ -6998,11 +5486,6 @@
     "id": "50229-12765-i-1850#1zmufl8",
     "from": "8b24e.2404v",
     "to": "8b23t.2405v",
-    "name": "市道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 45.4,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 7.01,
@@ -7012,16 +5495,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 3,
-     "maxM": 5.5,
-     "label": "3m-5.5m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 44,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33610,
@@ -7036,13 +5509,21 @@
       -9956.5
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1850",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 34209
+    "name": "市道",
+    "roadClass": "residential",
+    "lengthM": 45.4,
+    "speedKmh": 20,
+    "widthRange": {
+     "minM": 3,
+     "maxM": 5.5,
+     "label": "3m-5.5m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
+    "curveRadiusM": 44,
+    "gradePct": -3.8,
+    "visibility": null,
+    "tollRoad": false,
     "regulations": [
      {
       "kind": "最高速度",
@@ -7052,65 +5533,18 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": -3.8
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1850",
+     "rank": 2,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "f",
    "info": {
@@ -7217,11 +5651,6 @@
     "id": "50229-12765-i-1850#1zmufl8",
     "from": "8b24e.2404v",
     "to": "8b23t.2405v",
-    "name": "市道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 45.4,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 7.01,
@@ -7231,16 +5660,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 3,
-     "maxM": 5.5,
-     "label": "3m-5.5m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 44,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33610,
@@ -7255,13 +5674,21 @@
       -9956.5
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1850",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 34209
+    "name": "市道",
+    "roadClass": "residential",
+    "lengthM": 45.4,
+    "speedKmh": 20,
+    "widthRange": {
+     "minM": 3,
+     "maxM": 5.5,
+     "label": "3m-5.5m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
+    "curveRadiusM": 44,
+    "gradePct": -3.8,
+    "visibility": null,
+    "tollRoad": false,
     "regulations": [
      {
       "kind": "最高速度",
@@ -7271,65 +5698,18 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": -3.8
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1850",
+     "rank": 2,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "r",
    "info": {
@@ -8906,12 +7286,17 @@
     "id": "50235-12765-i-1953#1a628dz",
     "from": "8b3d0.2404g",
     "to": "8b3be.2405v",
+    "widths": [],
+    "shape": [
+     [
+      -32184.4,
+      -9966.5
+     ]
+    ],
     "name": "保土ヶ谷バイパス",
     "roadClass": "national",
-    "residential": false,
     "lengthM": 77.3,
     "speedKmh": 40,
-    "widths": [],
     "widthRange": {
      "minM": 19.5,
      "maxM": 19.5,
@@ -8920,74 +7305,10 @@
      "date": "2015-11-16"
     },
     "curveRadiusM": 2171,
+    "gradePct": -2.7,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -32184.4,
-      -9966.5
-     ]
-    ],
-    "gsi": {
-     "rid": "50235-12765-i-1953",
-     "rank": 5,
-     "state": 0,
-     "median": true,
-     "index": 40932
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     }
-    },
+    "speedLimitKmh": 80,
     "sources": {
      "ref": "OSM",
      "name": "OSM",
@@ -8998,8 +7319,13 @@
     },
     "ref": "国道16号",
     "laneCount": 6,
-    "speedLimitKmh": 80,
-    "gradePct": -2.7
+    "residential": false,
+    "gsi": {
+     "rid": "50235-12765-i-1953",
+     "rank": 5,
+     "state": 0,
+     "median": true
+    }
    },
    "dir": null,
    "info": {
@@ -9106,12 +7432,17 @@
     "id": "50235-12765-i-1953#1a628dz",
     "from": "8b3d0.2404g",
     "to": "8b3be.2405v",
+    "widths": [],
+    "shape": [
+     [
+      -32184.4,
+      -9966.5
+     ]
+    ],
     "name": "保土ヶ谷バイパス",
     "roadClass": "national",
-    "residential": false,
     "lengthM": 77.3,
     "speedKmh": 40,
-    "widths": [],
     "widthRange": {
      "minM": 19.5,
      "maxM": 19.5,
@@ -9120,74 +7451,10 @@
      "date": "2015-11-16"
     },
     "curveRadiusM": 2171,
+    "gradePct": -2.7,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -32184.4,
-      -9966.5
-     ]
-    ],
-    "gsi": {
-     "rid": "50235-12765-i-1953",
-     "rank": 5,
-     "state": 0,
-     "median": true,
-     "index": 40932
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     }
-    },
+    "speedLimitKmh": 80,
     "sources": {
      "ref": "OSM",
      "name": "OSM",
@@ -9198,8 +7465,13 @@
     },
     "ref": "国道16号",
     "laneCount": 6,
-    "speedLimitKmh": 80,
-    "gradePct": -2.7
+    "residential": false,
+    "gsi": {
+     "rid": "50235-12765-i-1953",
+     "rank": 5,
+     "state": 0,
+     "median": true
+    }
    },
    "dir": "f",
    "info": {
@@ -9306,12 +7578,17 @@
     "id": "50235-12765-i-1953#1a628dz",
     "from": "8b3d0.2404g",
     "to": "8b3be.2405v",
+    "widths": [],
+    "shape": [
+     [
+      -32184.4,
+      -9966.5
+     ]
+    ],
     "name": "保土ヶ谷バイパス",
     "roadClass": "national",
-    "residential": false,
     "lengthM": 77.3,
     "speedKmh": 40,
-    "widths": [],
     "widthRange": {
      "minM": 19.5,
      "maxM": 19.5,
@@ -9320,74 +7597,10 @@
      "date": "2015-11-16"
     },
     "curveRadiusM": 2171,
+    "gradePct": -2.7,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -32184.4,
-      -9966.5
-     ]
-    ],
-    "gsi": {
-     "rid": "50235-12765-i-1953",
-     "rank": 5,
-     "state": 0,
-     "median": true,
-     "index": 40932
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 19.5,
-      "maxM": 19.5,
-      "hardBlocked": false,
-      "note": "幅員区分 19.5m以上（安全側に 19.5 m で評価）"
-     }
-    },
+    "speedLimitKmh": 80,
     "sources": {
      "ref": "OSM",
      "name": "OSM",
@@ -9398,8 +7611,13 @@
     },
     "ref": "国道16号",
     "laneCount": 6,
-    "speedLimitKmh": 80,
-    "gradePct": -2.7
+    "residential": false,
+    "gsi": {
+     "rid": "50235-12765-i-1953",
+     "rank": 5,
+     "state": 0,
+     "median": true
+    }
    },
    "dir": "r",
    "info": {
@@ -9506,12 +7724,17 @@
     "id": "50229-12765-i-1657#4lin356",
     "from": "8b28l.240m9",
     "to": "8b28j.240mj",
+    "widths": [],
+    "shape": [
+     [
+      -33472.3,
+      -9278.5
+     ]
+    ],
     "name": "試験場通り",
     "roadClass": "municipal",
-    "residential": false,
     "lengthM": 11.3,
     "speedKmh": 30,
-    "widths": [],
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -9523,19 +7746,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33472.3,
-      -9278.5
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1657",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24690
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -9545,62 +7755,16 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 2,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM"
+    },
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1657",
+     "rank": 3,
+     "state": 0,
+     "median": false
     }
    },
    "dir": null,
@@ -9698,12 +7862,17 @@
     "id": "50229-12765-i-1657#4lin356",
     "from": "8b28l.240m9",
     "to": "8b28j.240mj",
+    "widths": [],
+    "shape": [
+     [
+      -33472.3,
+      -9278.5
+     ]
+    ],
     "name": "試験場通り",
     "roadClass": "municipal",
-    "residential": false,
     "lengthM": 11.3,
     "speedKmh": 30,
-    "widths": [],
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -9715,19 +7884,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33472.3,
-      -9278.5
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1657",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24690
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -9737,62 +7893,16 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 2,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM"
+    },
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1657",
+     "rank": 3,
+     "state": 0,
+     "median": false
     }
    },
    "dir": "f",
@@ -9890,12 +8000,17 @@
     "id": "50229-12765-i-1657#4lin356",
     "from": "8b28l.240m9",
     "to": "8b28j.240mj",
+    "widths": [],
+    "shape": [
+     [
+      -33472.3,
+      -9278.5
+     ]
+    ],
     "name": "試験場通り",
     "roadClass": "municipal",
-    "residential": false,
     "lengthM": 11.3,
     "speedKmh": 30,
-    "widths": [],
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -9907,19 +8022,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33472.3,
-      -9278.5
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1657",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24690
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -9929,62 +8031,16 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 2,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM"
+    },
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1657",
+     "rank": 3,
+     "state": 0,
+     "median": false
     }
    },
    "dir": "r",
@@ -10082,11 +8138,6 @@
     "id": "50229-12765-i-1663#1lbmaxd",
     "from": "8b2eb.240gb",
     "to": "8b2d8.240hv",
-    "name": "試験場通り",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 71.7,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 15.2,
@@ -10096,6 +8147,16 @@
       "coverage": 0.87
      }
     ],
+    "shape": [
+     [
+      -33292,
+      -9510.1
+     ]
+    ],
+    "name": "試験場通り",
+    "roadClass": "municipal",
+    "lengthM": 71.7,
+    "speedKmh": 30,
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -10104,21 +8165,9 @@
      "date": "2015-11-16"
     },
     "curveRadiusM": 494,
+    "gradePct": 2.6,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33292,
-      -9510.1
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1663",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24696
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -10128,66 +8177,19 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": 2.6
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1663",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": null,
    "info": {
@@ -10288,11 +8290,6 @@
     "id": "50229-12765-i-1663#1lbmaxd",
     "from": "8b2eb.240gb",
     "to": "8b2d8.240hv",
-    "name": "試験場通り",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 71.7,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 15.2,
@@ -10302,6 +8299,16 @@
       "coverage": 0.87
      }
     ],
+    "shape": [
+     [
+      -33292,
+      -9510.1
+     ]
+    ],
+    "name": "試験場通り",
+    "roadClass": "municipal",
+    "lengthM": 71.7,
+    "speedKmh": 30,
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -10310,21 +8317,9 @@
      "date": "2015-11-16"
     },
     "curveRadiusM": 494,
+    "gradePct": 2.6,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33292,
-      -9510.1
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1663",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24696
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -10334,66 +8329,19 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": 2.6
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1663",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "f",
    "info": {
@@ -10494,11 +8442,6 @@
     "id": "50229-12765-i-1663#1lbmaxd",
     "from": "8b2eb.240gb",
     "to": "8b2d8.240hv",
-    "name": "試験場通り",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 71.7,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 15.2,
@@ -10508,6 +8451,16 @@
       "coverage": 0.87
      }
     ],
+    "shape": [
+     [
+      -33292,
+      -9510.1
+     ]
+    ],
+    "name": "試験場通り",
+    "roadClass": "municipal",
+    "lengthM": 71.7,
+    "speedKmh": 30,
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -10516,21 +8469,9 @@
      "date": "2015-11-16"
     },
     "curveRadiusM": 494,
+    "gradePct": 2.6,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33292,
-      -9510.1
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1663",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24696
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -10540,66 +8481,19 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 15.2,
-      "maxM": 15.2,
-      "hardBlocked": false,
-      "note": "幅員 15.2 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": 2.6
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1663",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "r",
    "info": {
@@ -10700,12 +8594,12 @@
     "id": "50229-12765-i-1664#na89nic",
     "from": "8b2ek.240ad",
     "to": "8b2es.240a3",
+    "widths": [],
+    "shape": [],
     "name": "自然公園通り",
     "roadClass": "municipal",
-    "residential": false,
     "lengthM": 13.2,
     "speedKmh": 30,
-    "widths": [],
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -10717,72 +8611,18 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [],
-    "gsi": {
-     "rid": "50229-12765-i-1664",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24697
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 2,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     }
-    },
+    "speedLimitKmh": 30,
     "sources": {
      "name": "OSM",
      "speedLimit": "OSM"
     },
-    "speedLimitKmh": 30
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1664",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": null,
    "info": {
@@ -10879,12 +8719,12 @@
     "id": "50229-12765-i-1664#na89nic",
     "from": "8b2ek.240ad",
     "to": "8b2es.240a3",
+    "widths": [],
+    "shape": [],
     "name": "自然公園通り",
     "roadClass": "municipal",
-    "residential": false,
     "lengthM": 13.2,
     "speedKmh": 30,
-    "widths": [],
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -10896,72 +8736,18 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [],
-    "gsi": {
-     "rid": "50229-12765-i-1664",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24697
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 2,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     }
-    },
+    "speedLimitKmh": 30,
     "sources": {
      "name": "OSM",
      "speedLimit": "OSM"
     },
-    "speedLimitKmh": 30
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1664",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "f",
    "info": {
@@ -11058,12 +8844,12 @@
     "id": "50229-12765-i-1664#na89nic",
     "from": "8b2ek.240ad",
     "to": "8b2es.240a3",
+    "widths": [],
+    "shape": [],
     "name": "自然公園通り",
     "roadClass": "municipal",
-    "residential": false,
     "lengthM": 13.2,
     "speedKmh": 30,
-    "widths": [],
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -11075,72 +8861,18 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [],
-    "gsi": {
-     "rid": "50229-12765-i-1664",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24697
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 1,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 2,
-      "passLevel": 0,
-      "widthM": 5.5,
-      "maxM": 13,
-      "hardBlocked": false,
-      "note": "幅員区分 5.5m-13m未満（安全側に 5.5 m で評価）"
-     }
-    },
+    "speedLimitKmh": 30,
     "sources": {
      "name": "OSM",
      "speedLimit": "OSM"
     },
-    "speedLimitKmh": 30
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1664",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "r",
    "info": {
@@ -11237,11 +8969,6 @@
     "id": "50229-12765-i-1666#24wqivk",
     "from": "8b2es.240a3",
     "to": "8b2g1.2406v",
-    "name": "自然公園通り",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 136.6,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 14.94,
@@ -11251,16 +8978,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 5.5,
-     "maxM": 13,
-     "label": "5.5m-13m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 104,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33248.6,
@@ -11275,13 +8992,21 @@
       -9847.4
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1666",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24699
+    "name": "自然公園通り",
+    "roadClass": "municipal",
+    "lengthM": 136.6,
+    "speedKmh": 30,
+    "widthRange": {
+     "minM": 5.5,
+     "maxM": 13,
+     "label": "5.5m-13m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
+    "curveRadiusM": 104,
+    "gradePct": 5.2,
+    "visibility": null,
+    "tollRoad": false,
     "regulations": [
      {
       "kind": "最高速度",
@@ -11291,66 +9016,19 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": 5.2
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1666",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": null,
    "info": {
@@ -11457,11 +9135,6 @@
     "id": "50229-12765-i-1666#24wqivk",
     "from": "8b2es.240a3",
     "to": "8b2g1.2406v",
-    "name": "自然公園通り",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 136.6,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 14.94,
@@ -11471,16 +9144,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 5.5,
-     "maxM": 13,
-     "label": "5.5m-13m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 104,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33248.6,
@@ -11495,13 +9158,21 @@
       -9847.4
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1666",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24699
+    "name": "自然公園通り",
+    "roadClass": "municipal",
+    "lengthM": 136.6,
+    "speedKmh": 30,
+    "widthRange": {
+     "minM": 5.5,
+     "maxM": 13,
+     "label": "5.5m-13m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
+    "curveRadiusM": 104,
+    "gradePct": 5.2,
+    "visibility": null,
+    "tollRoad": false,
     "regulations": [
      {
       "kind": "最高速度",
@@ -11511,66 +9182,19 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": 5.2
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1666",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "f",
    "info": {
@@ -11677,11 +9301,6 @@
     "id": "50229-12765-i-1666#24wqivk",
     "from": "8b2es.240a3",
     "to": "8b2g1.2406v",
-    "name": "自然公園通り",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 136.6,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 14.94,
@@ -11691,16 +9310,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 5.5,
-     "maxM": 13,
-     "label": "5.5m-13m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 104,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33248.6,
@@ -11715,13 +9324,21 @@
       -9847.4
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1666",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 24699
+    "name": "自然公園通り",
+    "roadClass": "municipal",
+    "lengthM": 136.6,
+    "speedKmh": 30,
+    "widthRange": {
+     "minM": 5.5,
+     "maxM": 13,
+     "label": "5.5m-13m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
+    "curveRadiusM": 104,
+    "gradePct": 5.2,
+    "visibility": null,
+    "tollRoad": false,
     "regulations": [
      {
       "kind": "最高速度",
@@ -11731,66 +9348,19 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 14.94,
-      "maxM": 14.94,
-      "hardBlocked": false,
-      "note": "幅員 14.94 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": 5.2
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1666",
+     "rank": 3,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "r",
    "info": {
@@ -11897,11 +9467,6 @@
     "id": "50229-12765-i-1669#f0kyhdb",
     "from": "8b2c0.240fj",
     "to": "8b2ci.240fp",
-    "name": "旧厚木街道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 17.6,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 7.55,
@@ -11911,6 +9476,16 @@
       "coverage": 1
      }
     ],
+    "shape": [
+     [
+      -33346.4,
+      -9551.3
+     ]
+    ],
+    "name": "旧厚木街道",
+    "roadClass": "residential",
+    "lengthM": 17.6,
+    "speedKmh": 20,
     "widthRange": {
      "minM": 3,
      "maxM": 5.5,
@@ -11922,19 +9497,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33346.4,
-      -9551.3
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1669",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 24704
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -11944,62 +9506,16 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM"
+    },
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1669",
+     "rank": 2,
+     "state": 0,
+     "median": false
     }
    },
    "dir": null,
@@ -12097,11 +9613,6 @@
     "id": "50229-12765-i-1669#f0kyhdb",
     "from": "8b2c0.240fj",
     "to": "8b2ci.240fp",
-    "name": "旧厚木街道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 17.6,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 7.55,
@@ -12111,6 +9622,16 @@
       "coverage": 1
      }
     ],
+    "shape": [
+     [
+      -33346.4,
+      -9551.3
+     ]
+    ],
+    "name": "旧厚木街道",
+    "roadClass": "residential",
+    "lengthM": 17.6,
+    "speedKmh": 20,
     "widthRange": {
      "minM": 3,
      "maxM": 5.5,
@@ -12122,19 +9643,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33346.4,
-      -9551.3
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1669",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 24704
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -12144,62 +9652,16 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM"
+    },
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1669",
+     "rank": 2,
+     "state": 0,
+     "median": false
     }
    },
    "dir": "f",
@@ -12297,11 +9759,6 @@
     "id": "50229-12765-i-1669#f0kyhdb",
     "from": "8b2c0.240fj",
     "to": "8b2ci.240fp",
-    "name": "旧厚木街道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 17.6,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 7.55,
@@ -12311,6 +9768,16 @@
       "coverage": 1
      }
     ],
+    "shape": [
+     [
+      -33346.4,
+      -9551.3
+     ]
+    ],
+    "name": "旧厚木街道",
+    "roadClass": "residential",
+    "lengthM": 17.6,
+    "speedKmh": 20,
     "widthRange": {
      "minM": 3,
      "maxM": 5.5,
@@ -12322,19 +9789,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33346.4,
-      -9551.3
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1669",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 24704
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -12344,62 +9798,16 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.55,
-      "maxM": 7.55,
-      "hardBlocked": false,
-      "note": "幅員 7.55 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "name": "OSM"
+    },
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1669",
+     "rank": 2,
+     "state": 0,
+     "median": false
     }
    },
    "dir": "r",
@@ -12497,12 +9905,12 @@
     "id": "50229-12765-i-1632#1tidq63",
     "from": "8b1yh.2405q",
     "to": "8b1yp.2405v",
+    "widths": [],
+    "shape": [],
     "name": "市道",
     "roadClass": "residential",
-    "residential": true,
     "lengthM": 9.2,
     "speedKmh": 20,
-    "widths": [],
     "widthRange": {
      "minM": 3,
      "maxM": 5.5,
@@ -12514,66 +9922,12 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [],
+    "residential": true,
     "gsi": {
      "rid": "50229-12765-i-1632",
      "rank": 2,
      "state": 0,
-     "median": false,
-     "index": 33966
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 3,
-      "passLevel": 2,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     }
+     "median": false
     }
    },
    "dir": null,
@@ -12665,12 +10019,12 @@
     "id": "50229-12765-i-1632#1tidq63",
     "from": "8b1yh.2405q",
     "to": "8b1yp.2405v",
+    "widths": [],
+    "shape": [],
     "name": "市道",
     "roadClass": "residential",
-    "residential": true,
     "lengthM": 9.2,
     "speedKmh": 20,
-    "widths": [],
     "widthRange": {
      "minM": 3,
      "maxM": 5.5,
@@ -12682,66 +10036,12 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [],
+    "residential": true,
     "gsi": {
      "rid": "50229-12765-i-1632",
      "rank": 2,
      "state": 0,
-     "median": false,
-     "index": 33966
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 3,
-      "passLevel": 2,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     }
+     "median": false
     }
    },
    "dir": "f",
@@ -12833,12 +10133,12 @@
     "id": "50229-12765-i-1632#1tidq63",
     "from": "8b1yh.2405q",
     "to": "8b1yp.2405v",
+    "widths": [],
+    "shape": [],
     "name": "市道",
     "roadClass": "residential",
-    "residential": true,
     "lengthM": 9.2,
     "speedKmh": 20,
-    "widths": [],
     "widthRange": {
      "minM": 3,
      "maxM": 5.5,
@@ -12850,66 +10150,12 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [],
+    "residential": true,
     "gsi": {
      "rid": "50229-12765-i-1632",
      "rank": 2,
      "state": 0,
-     "median": false,
-     "index": 33966
-    },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "large": {
-      "cls": "large",
-      "status": "range",
-      "level": 3,
-      "passLevel": 1,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "range",
-      "level": 3,
-      "passLevel": 2,
-      "widthM": 3,
-      "maxM": 5.5,
-      "hardBlocked": false,
-      "note": "幅員区分 3m-5.5m未満（安全側に 3 m で評価）"
-     }
+     "median": false
     }
    },
    "dir": "r",
@@ -13001,11 +10247,6 @@
     "id": "50229-12765-i-1645#26ek8nn",
     "from": "8b21z.2405l",
     "to": "8b22d.2405v",
-    "name": "市道",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 16.8,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 7.25,
@@ -13015,6 +10256,16 @@
       "coverage": 1
      }
     ],
+    "shape": [
+     [
+      -33674.3,
+      -9945.3
+     ]
+    ],
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 16.8,
+    "speedKmh": 30,
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -13026,19 +10277,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33674.3,
-      -9945.3
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1645",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 33981
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -13048,61 +10286,15 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC"
+    },
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1645",
+     "rank": 3,
+     "state": 0,
+     "median": false
     }
    },
    "dir": null,
@@ -13200,11 +10392,6 @@
     "id": "50229-12765-i-1645#26ek8nn",
     "from": "8b21z.2405l",
     "to": "8b22d.2405v",
-    "name": "市道",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 16.8,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 7.25,
@@ -13214,6 +10401,16 @@
       "coverage": 1
      }
     ],
+    "shape": [
+     [
+      -33674.3,
+      -9945.3
+     ]
+    ],
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 16.8,
+    "speedKmh": 30,
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -13225,19 +10422,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33674.3,
-      -9945.3
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1645",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 33981
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -13247,61 +10431,15 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC"
+    },
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1645",
+     "rank": 3,
+     "state": 0,
+     "median": false
     }
    },
    "dir": "f",
@@ -13399,11 +10537,6 @@
     "id": "50229-12765-i-1645#26ek8nn",
     "from": "8b21z.2405l",
     "to": "8b22d.2405v",
-    "name": "市道",
-    "roadClass": "municipal",
-    "residential": false,
-    "lengthM": 16.8,
-    "speedKmh": 30,
     "widths": [
      {
       "valueM": 7.25,
@@ -13413,6 +10546,16 @@
       "coverage": 1
      }
     ],
+    "shape": [
+     [
+      -33674.3,
+      -9945.3
+     ]
+    ],
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 16.8,
+    "speedKmh": 30,
     "widthRange": {
      "minM": 5.5,
      "maxM": 13,
@@ -13424,19 +10567,6 @@
     "gradePct": null,
     "visibility": null,
     "tollRoad": false,
-    "shape": [
-     [
-      -33674.3,
-      -9945.3
-     ]
-    ],
-    "gsi": {
-     "rid": "50229-12765-i-1645",
-     "rank": 3,
-     "state": 0,
-     "median": false,
-     "index": 33981
-    },
     "regulations": [
      {
       "kind": "最高速度",
@@ -13446,61 +10576,15 @@
      }
     ],
     "speedLimitKmh": 40,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.25,
-      "maxM": 7.25,
-      "hardBlocked": false,
-      "note": "幅員 7.25 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC"
+    },
+    "residential": false,
+    "gsi": {
+     "rid": "50229-12765-i-1645",
+     "rank": 3,
+     "state": 0,
+     "median": false
     }
    },
    "dir": "r",
@@ -13598,11 +10682,6 @@
     "id": "50229-12765-i-1668#1wi8rp2",
     "from": "8b2ci.2403p",
     "to": "8b2b8.2405v",
-    "name": "市道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 97.2,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 5.97,
@@ -13612,16 +10691,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 3,
-     "maxM": 5.5,
-     "label": "3m-5.5m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 60,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33343.7,
@@ -13632,71 +10701,32 @@
       -9974.3
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1668",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 34006
+    "name": "市道",
+    "roadClass": "residential",
+    "lengthM": 97.2,
+    "speedKmh": 20,
+    "widthRange": {
+     "minM": 3,
+     "maxM": 5.5,
+     "label": "3m-5.5m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     }
-    },
+    "curveRadiusM": 60,
+    "gradePct": -5.7,
+    "visibility": null,
+    "tollRoad": false,
     "sources": {
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": -5.7
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1668",
+     "rank": 2,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": null,
    "info": {
@@ -13799,11 +10829,6 @@
     "id": "50229-12765-i-1668#1wi8rp2",
     "from": "8b2ci.2403p",
     "to": "8b2b8.2405v",
-    "name": "市道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 97.2,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 5.97,
@@ -13813,16 +10838,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 3,
-     "maxM": 5.5,
-     "label": "3m-5.5m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 60,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33343.7,
@@ -13833,71 +10848,32 @@
       -9974.3
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1668",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 34006
+    "name": "市道",
+    "roadClass": "residential",
+    "lengthM": 97.2,
+    "speedKmh": 20,
+    "widthRange": {
+     "minM": 3,
+     "maxM": 5.5,
+     "label": "3m-5.5m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     }
-    },
+    "curveRadiusM": 60,
+    "gradePct": -5.7,
+    "visibility": null,
+    "tollRoad": false,
     "sources": {
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": -5.7
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1668",
+     "rank": 2,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "f",
    "info": {
@@ -14000,11 +10976,6 @@
     "id": "50229-12765-i-1668#1wi8rp2",
     "from": "8b2ci.2403p",
     "to": "8b2b8.2405v",
-    "name": "市道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 97.2,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 5.97,
@@ -14014,16 +10985,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 3,
-     "maxM": 5.5,
-     "label": "3m-5.5m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 60,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33343.7,
@@ -14034,71 +10995,32 @@
       -9974.3
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1668",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 34006
+    "name": "市道",
+    "roadClass": "residential",
+    "lengthM": 97.2,
+    "speedKmh": 20,
+    "widthRange": {
+     "minM": 3,
+     "maxM": 5.5,
+     "label": "3m-5.5m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 1,
-      "passLevel": 1,
-      "widthM": 5.97,
-      "maxM": 5.97,
-      "hardBlocked": false,
-      "note": "幅員 5.97 m"
-     }
-    },
+    "curveRadiusM": 60,
+    "gradePct": -5.7,
+    "visibility": null,
+    "tollRoad": false,
     "sources": {
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": -5.7
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1668",
+     "rank": 2,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "r",
    "info": {
@@ -14201,11 +11123,6 @@
     "id": "50229-12765-i-1850#1zmufl8",
     "from": "8b24e.2404v",
     "to": "8b23t.2405v",
-    "name": "市道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 45.4,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 7.01,
@@ -14215,16 +11132,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 3,
-     "maxM": 5.5,
-     "label": "3m-5.5m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 44,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33610,
@@ -14239,13 +11146,21 @@
       -9956.5
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1850",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 34209
+    "name": "市道",
+    "roadClass": "residential",
+    "lengthM": 45.4,
+    "speedKmh": 20,
+    "widthRange": {
+     "minM": 3,
+     "maxM": 5.5,
+     "label": "3m-5.5m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
+    "curveRadiusM": 44,
+    "gradePct": -3.8,
+    "visibility": null,
+    "tollRoad": false,
     "regulations": [
      {
       "kind": "最高速度",
@@ -14255,65 +11170,18 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": -3.8
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1850",
+     "rank": 2,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": null,
    "info": {
@@ -14420,11 +11288,6 @@
     "id": "50229-12765-i-1850#1zmufl8",
     "from": "8b24e.2404v",
     "to": "8b23t.2405v",
-    "name": "市道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 45.4,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 7.01,
@@ -14434,16 +11297,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 3,
-     "maxM": 5.5,
-     "label": "3m-5.5m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 44,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33610,
@@ -14458,13 +11311,21 @@
       -9956.5
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1850",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 34209
+    "name": "市道",
+    "roadClass": "residential",
+    "lengthM": 45.4,
+    "speedKmh": 20,
+    "widthRange": {
+     "minM": 3,
+     "maxM": 5.5,
+     "label": "3m-5.5m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
+    "curveRadiusM": 44,
+    "gradePct": -3.8,
+    "visibility": null,
+    "tollRoad": false,
     "regulations": [
      {
       "kind": "最高速度",
@@ -14474,65 +11335,18 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": -3.8
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1850",
+     "rank": 2,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "f",
    "info": {
@@ -14639,11 +11453,6 @@
     "id": "50229-12765-i-1850#1zmufl8",
     "from": "8b24e.2404v",
     "to": "8b23t.2405v",
-    "name": "市道",
-    "roadClass": "residential",
-    "residential": true,
-    "lengthM": 45.4,
-    "speedKmh": 20,
     "widths": [
      {
       "valueM": 7.01,
@@ -14653,16 +11462,6 @@
       "coverage": 1
      }
     ],
-    "widthRange": {
-     "minM": 3,
-     "maxM": 5.5,
-     "label": "3m-5.5m未満",
-     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
-     "date": "2015-11-16"
-    },
-    "curveRadiusM": 44,
-    "visibility": null,
-    "tollRoad": false,
     "shape": [
      [
       -33610,
@@ -14677,13 +11476,21 @@
       -9956.5
      ]
     ],
-    "gsi": {
-     "rid": "50229-12765-i-1850",
-     "rank": 2,
-     "state": 0,
-     "median": false,
-     "index": 34209
+    "name": "市道",
+    "roadClass": "residential",
+    "lengthM": 45.4,
+    "speedKmh": 20,
+    "widthRange": {
+     "minM": 3,
+     "maxM": 5.5,
+     "label": "3m-5.5m未満",
+     "source": "国土地理院 道路中心線（ベクトルタイル提供実験）",
+     "date": "2015-11-16"
     },
+    "curveRadiusM": 44,
+    "gradePct": -3.8,
+    "visibility": null,
+    "tollRoad": false,
     "regulations": [
      {
       "kind": "最高速度",
@@ -14693,65 +11500,18 @@
      }
     ],
     "speedLimitKmh": 30,
-    "classLevels": {
-     "version": "v3",
-     "kei": {
-      "cls": "kei",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "compact": {
-      "cls": "compact",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "mid": {
-      "cls": "mid",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "large": {
-      "cls": "large",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     },
-     "xlarge": {
-      "cls": "xlarge",
-      "status": "measured",
-      "level": 0,
-      "passLevel": 0,
-      "widthM": 7.01,
-      "maxM": 7.01,
-      "hardBlocked": false,
-      "note": "幅員 7.01 m"
-     }
-    },
     "sources": {
      "speedLimit": "JARTIC",
      "curve": "shape",
      "grade": "DEM5A"
     },
-    "gradePct": -3.8
+    "residential": true,
+    "gsi": {
+     "rid": "50229-12765-i-1850",
+     "rank": 2,
+     "state": 0,
+     "median": false
+    }
    },
    "dir": "r",
    "info": {

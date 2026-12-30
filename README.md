@@ -52,7 +52,7 @@ python3 tools/smoke.py dist/navi-prototype.html shots/   # 画面の通し確認
 - **地図の道路を押す**と、その区間の道路名・路線番号・種別・道幅（出典つき）・車線・最高速度・一方通行・規制・坂・カーブ・橋とトンネル・踏切と、車の大きさの 5 区分ごとの通りやすさを出します。案内中も押せます。
 - **通る道路**（経路の候補の下）: 経路を同じ道路ごとの区間に分け、幅・車線・最高速度と、狭い所・規制・急な坂・急なカーブ・踏切をまとめます。押すと地図でその区間を示します。
 - **案内中**: 走っている道路（名前・車線・幅・坂）と次に入る道路を下に出し、一覧に「通る道路」を出します。10 % 以上の坂は「この先の注意」に出ます。
-- データは `tools/gen-metro-osm-roads.mjs`（OpenStreetMap の道路を取る）→ `tools/enrich-roads.mjs`（首都圏の区画に足す。標高タイルも取る）で作ります。画面試作用の鶴ヶ峰の道路網は `tools/enrich-area.mjs`。
+- データは `tools/gen-metro-osm-roads.mjs`（OpenStreetMap の道路を取る）→ `tools/enrich-roads.mjs`（関東の区画に足す。標高タイルも取る）で作ります。画面試作用の鶴ヶ峰の道路網は `tools/enrich-area.mjs`。
 
 ## 高速道路の差し替えと経路の質（DEC-032）
 
@@ -65,7 +65,19 @@ python3 tools/smoke.py dist/navi-prototype.html shots/   # 画面の通し確認
 - 道幅・速さ・信号・踏切の値は、区画を読むときに `prep/sanity.js` が点検して直します（区画ファイルは書き換えません）。
 - 混雑の見込みは、国土交通省「令和 3 年度 全国道路・街路交通情勢調査 一般交通量調査」（https://www.mlit.go.jp/road/census/r3/ ）を加工した表です。`node --max-old-space-size=8000 tools/gen-traffic.mjs <CSV と muni.json の場所>` で作り直します。市区町村の境界は国土数値情報（行政区域）を加工したものです。いまの渋滞ではありません。
 - 出発地・目的地の付け方と経路の計算は `app/trip.js`（画面と道具で共通）です。
-- `node tools/route-scan.mjs`（56 通りで不自然な所を拾う）、`node tools/time-check.mjs`（車載動画の時間と比べる）。どちらも `--traffic free|day|peak` で時間帯を変えられます。
+- `node tools/route-scan.mjs`（102 通りで不自然な所を拾う）、`node tools/time-check.mjs`（車載動画の時間と比べる）。どちらも `--traffic free|day|peak` で時間帯を変えられます。
+
+## 関東全域のデータ（DEC-034）
+
+`data/regions/shutoken/` は名前はそのままで、中身は関東 1 都 6 県です。区画は小さい形式（`prep/pack.js`）で、`tools/chunk-io.mjs` の `readChunk` で開きます。作り直す順番:
+
+1. `tools/metro-area.mjs`（範囲を決める）→ `tools/gen-metro-osm.mjs --add`・`tools/gen-metro-osm-roads.mjs --add`（OpenStreetMap）→ `tools/gen-jartic.py`（規制）
+2. `tools/build-metro.mjs --add --no-db`（区画を作る）→ `tools/enrich-roads.mjs --touched`（道路の情報と標高）
+3. `tools/fix-oneway.mjs`（一方通行の誤りを直す。何度流しても同じ結果）
+4. `tools/find-new-roads.mjs`（2015 年より後の一般道）→ `tools/gen-expressway.mjs` → `tools/gen-traffic.mjs` → `tools/gen-metro-search.mjs`
+5. `tools/gen-closures.mjs`（冬期閉鎖。**毎年 10〜11 月に県の発表を見て、道具の中の表を書き換えて流す**）
+
+`node tools/route-scan.mjs` は 102 通りです。メモリを使うので `--shard 0/6` のように分け、同時に 2 つまでにします。`--date 2027-07-01` で日付を変えられます。
 
 ## 画面の流れ（要件 2・4.3）
 

@@ -25,6 +25,10 @@ fs.mkdirSync('/tmp/metro/search', { recursive: true });
 const [W, S, E, N] = B.bbox;
 const cells = [];
 for (let lon = Math.floor(W / STEP) * STEP; lon < E; lon += STEP) for (let lat = Math.floor(S / STEP) * STEP; lat < N; lat += STEP) cells.push([+lon.toFixed(2), +lat.toFixed(2), +(lon + STEP).toFixed(2), +(lat + STEP).toFixed(2)]);
+// 作る区画にかからない所（県外・海）は取らない
+const lonOf = (x) => (x / 2 ** B.z) * 360 - 180, latOf = (y) => (180 / Math.PI) * Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** B.z)));
+const use = cells.filter(([w, s, e, n]) => B.blocks.some(([x, y]) => lonOf(x) < e && lonOf(x + 1) > w && latOf(y + 1) < n && latOf(y) > s));
+cells.length = 0; cells.push(...use);
 let n = 0;
 for (const c of cells) {
   const f = `/tmp/metro/search/${c[0]}_${c[1]}.json`;

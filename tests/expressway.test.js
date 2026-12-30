@@ -25,11 +25,16 @@ test('差し替えデータ: 向き・長さ・料金の体系がそろってい
   assert.ok(links.length > 10000);
   assert.equal(new Set(links.map((l) => l.id)).size, links.length);
   for (const l of links) {
-    assert.ok(nodes.has(l.from) && nodes.has(l.to) && l.oneway && l.lengthM > 0 && l.lengthM < 20000, l.id);
+    assert.ok(nodes.has(l.from) && nodes.has(l.to) && (l.oneway || l.newRoad) && l.lengthM > 0 && l.lengthM < 20000, l.id);
     assert.equal(l.roadClass === 'expressway', !!l.tollSys); // 無料の自動車専用道路は motorway
+    if (l.newRoad) assert.ok(/^(national|prefectural|municipal)$/.test(l.roadClass) && !l.ramp, l.id);
   }
   // 2015 年より後にできた路線がある
   for (const n of ['首都高速神奈川7号横浜北西線', '首都高速神奈川7号横浜北線', '東京外環自動車道', '保土ヶ谷バイパス']) assert.ok(links.some((l) => l.name === n), n);
+  // 2015 年より後にできた一般道（DEC-034）
+  for (const n of ['環二通り', '上信自動車道', '上曽トンネル', '皆野秩父バイパス']) assert.ok(links.some((l) => l.newRoad && l.name === n), n);
+  // 地方の有料道路は路線ごとの額
+  for (const [n, s] of [['日光宇都宮道路', 'nikko'], ['皆野寄居バイパス', 'minanoYorii'], ['関越トンネル', 'kanetsuTunnel']]) assert.ok(links.filter((l) => l.name === n && l.tollSys).every((l) => l.tollSys === s), n);
   const some = decodeExpressway(json, [139.5, 35.45, 139.6, 35.55]).links.length;
   assert.ok(some > 100 && some < links.length / 10);
 });
@@ -128,4 +133,10 @@ test('画面で読むファイルは、ブラウザにない node: の部品に�
   };
   for (const f of ['live.js', 'loader-worker.js']) walk(new URL(`../app/${f}`, import.meta.url));
   assert.ok(seen.size > 15);
+});
+
+test('料金: 額の決まった有料道路は、印の途切れがあっても 1 回だけ取る（DEC-034）', () => {
+  const l = (tollSys, m = 1000) => ({ lengthM: m, ...(tollSys ? { tollSys } : {}) });
+  assert.equal(routeTollYen([l('minanoYorii'), l(null, 40), l('minanoYorii')], { hasEtc: true }), 430);
+  assert.equal(routeTollYen([l('nikko', 30700)], { hasEtc: true }), 670);
 });

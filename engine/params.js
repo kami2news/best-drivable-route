@@ -108,6 +108,17 @@ export const PARAMS = Object.freeze({
     nexcoUrban: { label: '高速道路（大都市近郊区間）', group: 'nexco', etc: { baseYen: 150, perKmYen: 29.52 } },
     nexco: { label: '高速道路', group: 'nexco', etc: { baseYen: 150, perKmYen: 24.6 } },
     aqualine: { label: '東京湾アクアライン', group: 'aqualine', etc: { flatYen: 800, lengthKm: 15.1 }, cash: { flatYen: 3140, lengthKm: 15.1 } },
+    // 北関東・埼玉の有料道路（DEC-034）。額は国土交通省「一般有料道路」一覧（2026-04-01 現在、普通車・全線）。税込みの額なので flatYen はそのまま使う
+    kanetsuTunnel: { label: '高速道路（関越トンネル）', group: 'nexco', etc: { baseYen: 150, perKmYen: 39.36 } },
+    nikko: { label: '日光宇都宮道路', group: 'nikko', etc: { baseYen: 55, perKmYen: 18 } }, // 宇都宮〜清滝 670 円・〜日光 550 円・〜大沢 260 円に合わせた
+    minanoYorii: { label: '皆野寄居有料道路', group: 'minanoYorii', etc: { flatYen: 430, lengthKm: 4.9 } },
+    shinMinuma: { label: '新見沼大橋有料道路', group: 'shinMinuma', etc: { flatYen: 150, lengthKm: 1.2 } },
+    misatoNagareyama: { label: '三郷流山橋有料道路', group: 'misatoNagareyama', etc: { flatYen: 150, lengthKm: 1 } },
+    wakakusa: { label: '若草大橋有料道路', group: 'wakakusa', etc: { flatYen: 210, lengthKm: 1.7 } },
+    mitsukaido: { label: '水海道有料道路', group: 'mitsukaido', etc: { flatYen: 210, lengthKm: 1.4 } },
+    karisaka: { label: '雁坂トンネル有料道路', group: 'karisaka', etc: { flatYen: 740, lengthKm: 6.8 } },
+    hitachinaka: { label: '常陸那珂有料道路', group: 'hitachinaka', etc: { flatYen: 110, lengthKm: 2.9 } },
+    hitachi: { label: '日立有料道路', group: 'hitachi', etc: { flatYen: 100, lengthKm: 1.3 } },
     local: { label: '地方の有料道路', group: 'local', etc: { baseYen: 0, perKmYen: 29.52 } }, // 路線ごとの料金は未調査。単価は仮
   },
 

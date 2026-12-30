@@ -83,7 +83,7 @@ export function roadInfo(link, vehicle, { dir = null } = {}) {
   if (link.oneway) rows.push({ key: 'oneway', label: '一方通行', value: dir === 'r' ? '逆向き（通れません）' : dir === 'f' ? 'この向きに一方通行' : 'あり', note: srcLabel(link.sources?.oneway ?? 'JARTIC'), tone: dir === 'r' ? 'danger' : 'info' });
   const regs = [];
   for (const r of link.timeRules || []) regs.push(r.label);
-  if (link.restrictions?.noEntry) regs.push('車両通行止め');
+  if (link.restrictions?.noEntry) regs.push(link.seasonal ? link.regulations.at(-1).kind : '車両通行止め');
   for (const r of link.regulations || []) if (r.vehicleSpecific) regs.push(`${r.kind}${r.windows ? `（${r.windows}）` : ''}`);
   if (regs.length) rows.push({ key: 'regs', label: '規制', value: [...new Set(regs)].join('、'), note: srcLabel('JARTIC'), tone: 'warning' });
   const g = gradeText(link.gradePct, dir);

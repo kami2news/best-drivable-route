@@ -10,8 +10,10 @@ const B = JSON.parse(fs.readFileSync('data/regions/shutoken-blocks.json'));
 const lonOf = (x) => (x / 2 ** B.z) * 360 - 180;
 const latOf = (y) => { const n = Math.PI - (2 * Math.PI * y) / 2 ** B.z; return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); };
 const STEP = 0.1;
+// --add: 足した区画（/tmp/metro/kanto-new.json）だけを取り、いまのまとめに合流させる（DEC-034）
+const ADD = process.argv.includes('--add');
 const cells = new Map();
-for (const [x, y] of B.blocks) {
+for (const [x, y] of ADD ? JSON.parse(fs.readFileSync('/tmp/metro/kanto-new.json')).added : B.blocks) {
   const w = lonOf(x), e = lonOf(x + 1), n = latOf(y), s = latOf(y + 1);
   for (let lon = Math.floor(w / STEP) * STEP; lon < e; lon += STEP) for (let lat = Math.floor(s / STEP) * STEP; lat < n; lat += STEP) {
     const k = `${lon.toFixed(1)}_${lat.toFixed(1)}`;
@@ -20,8 +22,9 @@ for (const [x, y] of B.blocks) {
 }
 fs.mkdirSync('/tmp/metro/osm', { recursive: true });
 const keys = [...cells.keys()].sort();
+if (process.argv.includes('--reverse')) keys.reverse();
 let done = 0;
-for (const k of keys) {
+for (const k of process.argv.includes('--pack-only') ? [] : keys) {
   const f = `/tmp/metro/osm/${k}.json`;
   if (fs.existsSync(f)) { done++; continue; }
   // バス路線（関係から道の形まで取る）が重く 504 になりやすいので、首都圏では信号・踏切・施設だけにする（バス路線は幅の下限の手がかりで、なくても動く）
@@ -44,6 +47,14 @@ const X = (lon) => Math.round((lon - L0) * K), Y = (lat) => Math.round((lat - A0
 const seen = new Set(), seenWay = new Set();
 const out = { meta: { source: 'OpenStreetMap contributors (ODbL) via Overpass API', base: [L0, A0], scale: K, bbox: B.bbox, date: null }, sig: [], poi: [], lc: [], bus: [] };
 let missing = 0;
+if (ADD) {
+  const old = JSON.parse(zlib.gunzipSync(fs.readFileSync('data/regions/shutoken-osm.json.gz'))), dx = Math.round((old.meta.base[0] - L0) * K), dy = Math.round((old.meta.base[1] - A0) * K);
+  out.meta.date = old.meta.date;
+  for (const [x, y, ...r] of old.sig) { out.sig.push([x + dx, y + dy, ...r]); seen.add(`s${x + dx},${y + dy}`); }
+  for (const [x, y, ...r] of old.poi) { out.poi.push([x + dx, y + dy, ...r]); seen.add(`p${x + dx},${y + dy},${r[1]}`); }
+  for (const [x, y] of old.lc) { out.lc.push([x + dx, y + dy]); seen.add(`c${x + dx},${y + dy}`); }
+  for (const [t, line] of old.bus) { const [first, ...rest] = line.split(';'), [x, y] = first.split(',').map(Number); out.bus.push([t, [`${x + dx},${y + dy}`, ...rest].join(';')]); }
+}
 for (const k of keys) {
   const f = `/tmp/metro/osm/${k}.json`;
   if (!fs.existsSync(f)) { missing++; continue; }
@@ -51,9 +62,9 @@ for (const k of keys) {
   out.meta.date ??= raw.osm3s?.timestamp_osm_base?.slice(0, 10);
   const { signals, bus, pois, crossings } = splitOverpass(raw);
   const once = (key) => (seen.has(key) ? false : (seen.add(key), true));
-  for (const s of signals) if (once(`s${s.lon},${s.lat}`)) out.sig.push([X(s.lon), Y(s.lat), s.kind, s.name]);
-  for (const p of pois) if (once(`p${p.lon},${p.lat},${p.name}`)) out.poi.push([X(p.lon), Y(p.lat), p.kind, p.name]);
-  for (const c of crossings) if (once(`c${c.lon},${c.lat}`)) out.lc.push([X(c.lon), Y(c.lat)]);
+  for (const s of signals) if (once(`s${X(s.lon)},${Y(s.lat)}`)) out.sig.push([X(s.lon), Y(s.lat), s.kind, s.name]);
+  for (const p of pois) if (once(`p${X(p.lon)},${Y(p.lat)},${p.name}`)) out.poi.push([X(p.lon), Y(p.lat), p.kind, p.name]);
+  for (const c of crossings) if (once(`c${X(c.lon)},${Y(c.lat)}`)) out.lc.push([X(c.lon), Y(c.lat)]);
   for (const b of bus) {
     if (seenWay.has(b.wayId)) continue;
     seenWay.add(b.wayId);

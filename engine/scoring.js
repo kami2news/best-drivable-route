@@ -309,8 +309,10 @@ export function tollEntryYen(prev, link, options, params = PARAMS) {
 /** 経路の料金の合計。体系の料金は、続けて走った分をまとめて下限・上限を当て、10 円単位にする */
 export function routeTollYen(links, options, params = PARAMS) {
   let total = 0, run = null;
+  const paid = new Set(); // 額の決まった有料道路は、印の途切れ（橋の 40 m など）があっても 1 回だけ取る（DEC-034）
   const close = () => {
     if (!run) return;
+    if (run.flat !== null) { if (paid.has(run.group)) { run = null; return; } paid.add(run.group); }
     let y = run.flat ?? (run.base + run.perKm) * params.tollSystems.taxRate;
     if (run.min) y = Math.max(y, run.min);
     if (run.max) y = Math.min(y, run.max);

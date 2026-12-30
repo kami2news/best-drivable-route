@@ -21,26 +21,32 @@ export function laneWidthRange(lanes, ramp) {
 }
 
 /**
- * 圧縮形を区間の形に戻す。bbox（[西, 南, 東, 北]）にかかる区間だけを返す。
+ * 圧縮形を区間の形に戻す。bbox（[西, 南, 東, 北]）にかかる区間だけを返す。tag は区間の ID に入れる都市圏の印、use は使う区間を番号で選ぶ関数（DEC-039）。
+ * 高速道路の節の ID は、都市圏が違っても同じ場所なら同じになるよう、経緯度（1e-5 度）から付け直す
  * 形式: { meta:{base,scale,origin}, strings:[], nodes:[[id, x, y, 1（国土地理院の道路網の交差点のとき）]], links:[[from, to, kind, name, ref, speed, speedGiven, lanes, tollSys, structure, [dx,dy…]]],
  *         drop:[差し替えで消す区間の ID], free:[無料になった区間の ID], keep:[高速の分類だが一般道として残す区間の ID], fix:{高架の下の一般道の ID: [名前, 路線番号, 両方向に戻すとき 1]}, splits:{区間の ID: [[位置（0〜1）, 節の番号]]} }
  */
-export function decodeExpressway(json, bbox = null) {
+export function decodeExpressway(json, bbox = null, tag = '', use = null) {
   const { base: [L0, A0], scale: K, origin, date } = json.meta;
   const mLon = mLonOf(origin), S = (i) => (i < 0 ? null : json.strings[i]);
+  const X0 = Math.round(L0 * K), Y0 = Math.round(A0 * K);
+  const idAt = ([id, x, y, gsi]) => (gsi !== 1 && /^[hs]/.test(id) ? `${id[0]}${(x + X0).toString(36)}.${(y + Y0).toString(36)}` : id);
   const nodeAt = (i) => {
-    const [id, x, y, gsi] = json.nodes[i], lon = L0 + x / K, lat = A0 + y / K;
+    const [, x, y, gsi] = json.nodes[i], id = idAt(json.nodes[i]), lon = L0 + x / K, lat = A0 + y / K;
     return { id, name: null, x: r1((lon - origin[0]) * mLon), y: r1((lat - origin[1]) * M_LAT), signal: null, visibility: null, lon, lat, ...(id.startsWith('h') && gsi !== 1 ? { hw: true } : {}) };
   };
   const nodes = new Map(), links = [];
   json.links.forEach(([a, b, kind, name, ref, speed, given, lanes, sys, structure, d], i) => {
+    if (use && !use(i)) return;
     const A = json.nodes[a], B = json.nodes[b];
     if (bbox) {
       const w = L0 + Math.min(A[1], B[1]) / K, e = L0 + Math.max(A[1], B[1]) / K, s = A0 + Math.min(A[2], B[2]) / K, n = A0 + Math.max(A[2], B[2]) / K;
       if (e < bbox[0] || w > bbox[2] || n < bbox[1] || s > bbox[3]) return;
     }
-    for (const k of [a, b]) if (!nodes.has(json.nodes[k][0])) nodes.set(json.nodes[k][0], nodeAt(k));
-    const na = nodes.get(A[0]), nb = nodes.get(B[0]);
+    const ia = idAt(A), ib = idAt(B);
+    if (!nodes.has(ia)) nodes.set(ia, nodeAt(a));
+    if (!nodes.has(ib)) nodes.set(ib, nodeAt(b));
+    const na = nodes.get(ia), nb = nodes.get(ib);
     let x = A[1], y = A[2];
     const shape = [];
     for (let k = 0; k < d.length; k += 2) { x += d[k]; y += d[k + 1]; shape.push([r1((L0 + x / K - origin[0]) * mLon), r1((A0 + y / K - origin[1]) * M_LAT)]); }
@@ -51,7 +57,7 @@ export function decodeExpressway(json, bbox = null) {
     // 2015 年より後にできた一般道（DEC-034）。2〜4 は一方通行、5〜7 は両方向の国道・県道・市道
     const surface = kind >= 2 ? [['national', '国道'], ['prefectural', '県道'], ['municipal', '市道']][(kind - 2) % 3] : null;
     links.push({
-      id: `hw${i}`, from: A[0], to: B[0], name: S(name) ?? (surface ? refT ?? surface[1] : ramp ? '高速道路の連絡路' : '高速道路'), ...(refT ? { ref: refT } : {}),
+      id: `hw${tag}${i}`, from: ia, to: ib, name: S(name) ?? (surface ? refT ?? surface[1] : ramp ? '高速道路の連絡路' : '高速道路'), ...(refT ? { ref: refT } : {}),
       // 無料の自動車専用道路（保土ヶ谷バイパスなど）は「高速道路」とは分ける（「高速道路を使わない」設定でも通れる）
       ...(surface ? { roadClass: surface[0], newRoad: true } : tollSys ? { roadClass: 'expressway', expressway: true } : { roadClass: 'motorway' }), residential: false, ramp, oneway: kind < 5, lengthM: Math.max(1, r1(lengthM)), speedKmh: speed,
       ...(given ? { speedLimitKmh: speed } : {}), ...(lanes ? { laneCount: lanes } : {}),
@@ -61,7 +67,7 @@ export function decodeExpressway(json, bbox = null) {
       shape, sources: { name: 'OSM', oneway: 'OSM', ...(given ? { speedLimit: 'OSM' } : {}), ...(lanes ? { lanes: 'OSM' } : {}), curve: 'shape' },
     });
   });
-  return { nodes, links };
+  return { nodes, links, idAt };
 }
 
 /** 区間を、始点からの割合 t の位置（小さい順）で分ける。新しい節は at に渡したものを使う */
@@ -87,7 +93,7 @@ export function splitLink(link, a, b, cuts) {
  * 読み込んだ道路網（区画の寄せ集め）の高速道路を差し替える。nodes・links は Map<ID, 値>（その場で書き換える）。
  * @returns {{dropped:number, added:number, split:number}}
  */
-export function applyExpressway(nodes, links, json, bbox = null) {
+export function applyExpressway(nodes, links, json, bbox = null, tag = '') {
   const drop = (json._drop ??= new Set(json.drop));
   let dropped = 0, split = 0;
   const keep = (json._keep ??= new Set(json.keep));
@@ -104,14 +110,14 @@ export function applyExpressway(nodes, links, json, bbox = null) {
   }
   // 残った有料の道（九十九里有料道路など）は料金の体系がないので「地方の有料道路」とみなす
   for (const l of links.values()) if (l.tollRoad && !l.tollSys && !l.toll) l.tollSys = tollSysByName(l.name) ?? 'local';
-  const dec = decodeExpressway(json, bbox);
+  const dec = decodeExpressway(json, bbox, tag);
   for (const [id, n] of dec.nodes) if (!nodes.has(id)) nodes.set(id, n);
   for (const l of dec.links) links.set(l.id, l);
   // 出入口が一般道の区間の途中につながるところ: その区間を分ける
   for (const [id, cuts] of Object.entries(json.splits)) {
     const l = links.get(id);
     if (!l) continue;
-    const at = cuts.map(([t, k]) => ({ t, node: nodes.get(json.nodes[k][0]) })).filter((c) => c.node);
+    const at = cuts.map(([t, k]) => ({ t, node: nodes.get(dec.idAt(json.nodes[k])) })).filter((c) => c.node);
     if (!at.length) continue;
     links.delete(id);
     for (const p of splitLink(l, nodes.get(l.from), nodes.get(l.to), at)) links.set(p.id, p);

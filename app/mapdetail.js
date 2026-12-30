@@ -4,26 +4,32 @@
 //  - 交差点名（青い案内標識の形）
 //  - 最高速度（JARTIC。区間の中ほどに標識の形で）
 import { regionIndex, chunkKeysFor, fetchMapChunk, toLonLat } from './loader.js';
+import { regionsAt } from './regions.js';
 
 export const DETAIL_MINZOOM = 14.5;
 export const REAL_ROAD_MINZOOM = 16;
 
 export function attachMapDetail(nm, { base }) {
   const map = nm.map;
-  let idx = null, timer = null, paused = false, last = [];
+  let timer = null, paused = false, last = [];
   const seen = new Map(); // 区画 → 地物
   const seenRoads = new Map(); // 区画 → 実際の幅の道路
   async function update() {
     if (paused || map.getZoom() < DETAIL_MINZOOM) return;
-    idx ??= await regionIndex({ base }).catch(() => null);
-    if (!idx) return;
-    const b = map.getBounds();
-    const keys = chunkKeysFor(idx.index, [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]).slice(0, 12);
-    const fresh = keys.filter((k) => !seen.has(k));
-    if (!fresh.length) return;
-    await Promise.all(fresh.map(async (k) => {
-      try { const c = await fetchMapChunk(base, idx.dir, k, idx.index.z); seen.set(k, featuresOf(c, idx.index.origin)); seenRoads.set(k, roadsOf(c, idx.index.origin)); } catch { /* 次に動かしたときにまた試す */ }
-    }));
+    const b = map.getBounds(), c = map.getCenter(), box = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+    // 見ている範囲にかかる都市圏（境目では 2 つ）
+    const regions = new Set([c, { lng: box[0], lat: box[1] }, { lng: box[2], lat: box[3] }].flatMap((p) => regionsAt({ lon: p.lng, lat: p.lat })));
+    let fresh = 0;
+    for (const region of regions) {
+      const idx = await regionIndex({ base, region }).catch(() => null);
+      if (!idx) continue;
+      const keys = chunkKeysFor(idx.index, box).slice(0, 12).filter((k) => !seen.has(`${region.id}/${k}`));
+      fresh += keys.length;
+      await Promise.all(keys.map(async (k) => {
+        try { const ch = await fetchMapChunk(base, idx.dir, k, idx.index.z, undefined, region); seen.set(`${region.id}/${k}`, featuresOf(ch, idx.index.origin)); seenRoads.set(`${region.id}/${k}`, roadsOf(ch, idx.index.origin)); } catch { /* 次に動かしたときにまた試す */ }
+      }));
+    }
+    if (!fresh) return;
     const all = new Map();
     for (const fs of seen.values()) for (const f of fs) all.set(f.properties.key, f);
     last = [...all.values()];

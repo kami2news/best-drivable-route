@@ -166,7 +166,7 @@ export function navStyle({ dark = false, anno }) {
       { id: 'label-quarter', type: 'symbol', source: 'o', 'source-layer': 'place', minzoom: 13.5, filter: ['in', ['get', 'class'], ['literal', ['quarter', 'neighbourhood']]],
         layout: { 'text-field': ['coalesce', ['get', 'name:ja'], ['get', 'name']], 'text-font': FONT, 'text-size': ['interpolate', ['linear'], ['zoom'], 13.5, 11.5, 17, 14], 'text-padding': 8, 'text-letter-spacing': 0.05 },
         paint: { 'text-color': P.placeText, 'text-halo-color': P.halo, 'text-halo-width': 1.8 } },
-      { id: 'label-suburb', type: 'symbol', source: 'o', 'source-layer': 'place', minzoom: 9, maxzoom: 14.5, filter: ['in', ['get', 'class'], ['literal', ['suburb', 'city', 'town']]],
+      { id: 'label-suburb', type: 'symbol', source: 'o', 'source-layer': 'place', minzoom: 5, maxzoom: 14.5, filter: ['in', ['get', 'class'], ['literal', ['suburb', 'city', 'town']]],
         layout: { 'text-field': ['coalesce', ['get', 'name:ja'], ['get', 'name']], 'text-font': FONT_B, 'text-size': ['interpolate', ['linear'], ['zoom'], 9, 13, 13, 17], 'text-letter-spacing': 0.15 },
         paint: { 'text-color': P.text, 'text-halo-color': P.halo, 'text-halo-width': 2, 'text-opacity': ['interpolate', ['linear'], ['zoom'], 13.5, 1, 14.5, 0] } },
       { id: 'station', type: 'symbol', source: 'o', 'source-layer': 'poi', minzoom: 12, filter: ['all', ['==', ['get', 'class'], 'railway'], ['==', ['get', 'subclass'], 'station']],

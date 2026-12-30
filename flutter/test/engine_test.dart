@@ -121,7 +121,18 @@ void main() {
     expect(r.message, contains('車両の寸法'));
   });
 
-  test('ETC なし: ETC 専用の出入口を使わず、現金の料金で計算', () {
+test('料金: 長い距離の割引と都市高速（JavaScript 版と同じ額、DEC-039）', () {
+    J hw(double km, String sys) => {'lengthM': km * 1000, 'tollSys': sys};
+    double yen(List<J> l) => routeTollYen(l, o, params);
+    expect(yen([hw(100, 'nexco')]), 2870);
+    expect(yen([hw(200, 'nexco')]), 4900);
+    expect(yen([hw(35, 'nexcoUrban'), hw(290.5, 'nexco')]), 7430);
+    expect(yen([hw(1, 'hanshin')]), 310);
+    expect(yen([hw(80, 'hanshin')]), 1950);
+    expect(yen([hw(3, 'fukuokaExp'), hw(9, 'fukuokaExp')]), 630);
+  });
+
+    test('ETC なし: ETC 専用の出入口を使わず、現金の料金で計算', () {
     final g = RoadGraph(nodes: [
       {'id': 'A', 'x': 0, 'y': 0}, {'id': 's', 'x': 300, 'y': 50}, {'id': 'n', 'x': 300, 'y': -50}, {'id': 'B', 'x': 3000, 'y': 0},
     ], links: [

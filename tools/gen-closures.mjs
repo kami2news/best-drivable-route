@@ -3,6 +3,7 @@
 // 毎年 10〜12 月に県が新しい日付を出すので、SEASON の日付を直して流し直す。日付のない年は前の季節の月日で代える（prep/closures.js）。
 import fs from 'node:fs';
 import { readChunk } from './chunk-io.mjs';
+import { ID, DIR, F } from './region.mjs';
 
 const GUNMA = ['群馬県「令和8年度県管理道路の冬期閉鎖について」', 'https://www.pref.gunma.jp/page/11074.html'];
 const OTAWARA = ['栃木県大田原土木事務所「冬期通行止め区間」', 'https://www.pref.tochigi.lg.jp/h57/system/desaki/desaki/tusukoukisei/zyuutai7.html'];
@@ -30,11 +31,41 @@ export const SEASON = [
   ['県道369号 黒磯田島線（深山）', '県道369号', [139.9160, 37.0680], [139.9050, 37.0830], 1.8, '2026-12-14T11', '2027-03-26T11', OTAWARA],
   ['県道249号 黒部西川線（土呂部〜湯西川）', '県道249号', [139.5770, 36.8880], [139.5600, 36.9420], 10, '2026-12-04T12', '2027-04-16T12', NIKKO],
 ];
+const MIYAGI = ['宮城県大河原土木事務所「道路通行止め及び通行規制のお知らせ」', 'https://www.pref.miyagi.jp/soshiki/ok-doboku/douro-kisei.html'];
+const GIFU = ['岐阜県岐阜土木事務所「冬期通行規制の予定（令和8年度）」', 'https://www.pref.gifu.lg.jp/uploaded/attachment/523250.pdf'];
+const MIE477 = ['三重県「一般国道477号（旧鈴鹿スカイライン）の冬期通行止め」', 'https://www.pref.mie.lg.jp/TOPICS/m0038500161.htm'];
+const MIE306 = ['三重県「一般国道306号（鞍掛峠）の冬期通行止め」', 'https://www.pref.mie.lg.jp/TOPICS/m0038300096.htm'];
+const SHIGA = ['滋賀県「県管理道路の冬期通行止めについて」', 'https://www.pref.shiga.lg.jp/ha08/press-release/35445.html'];
+const SAPPORO = ['札幌市南区「道道小樽定山渓線（朝里峠）の夜間通行規制」', 'https://www.city.sapporo.jp/minami/s280/15974.html'];
+/** 関東の外の都市圏（DEC-039）。「初雪確認時から」のものは、ことしの三重県側の開始日に合わせた。夜だけのものは最後に時刻 [始まり, 終わり] */
+export const SEASONS = {
+  shutoken: SEASON,
+  sendai: [
+    ['県道12号 蔵王エコーライン', '県道12号', [140.5100, 38.1330], [140.4437, 38.1270], 8.9, '2026-11-04T17', '2027-04-23T11', MIYAGI],
+    ['県道255号 青根蔵王線（青根〜峩々）', '県道255号', [140.5351, 38.1452], [140.5097, 38.1391], 5.6, '2026-11-04T17', '2027-04-23T11', MIYAGI],
+  ],
+  nagoya: [
+    ['国道157号（温見峠）', '国道157号', [136.6140, 35.6300], [136.4800, 35.7600], 21.8, '2026-12-04T12', '2027-04-09T12', GIFU],
+    ['国道306号（鞍掛峠）', '国道306号', [136.4640, 35.1740], [136.3620, 35.2140], 12.9, '2026-12-22T14', '2027-03-31T17', MIE306],
+    ['国道477号（鈴鹿スカイライン・武平峠）', '国道477号', [136.4480, 35.0160], [136.3500, 34.9960], 17.2, '2026-12-15T15', '2027-03-31T17', MIE477],
+  ],
+  kansai: [
+    ['国道306号（鞍掛峠）', '国道306号', [136.4640, 35.1740], [136.3620, 35.2140], 12.9, '2026-12-22T14', '2027-03-31T17', MIE306],
+    ['国道477号（鈴鹿スカイライン・武平峠）', '国道477号', [136.4480, 35.0160], [136.3500, 34.9960], 17.2, '2026-12-15T15', '2027-03-31T17', MIE477],
+    ['県道34号 多賀永源寺線（百済寺）', '県道34号', [136.3200, 35.1900], [136.2900, 35.1300], 8.7, '2026-12-22T14', '2027-03-31T17', SHIGA],
+    ['県道139号 上石津多賀線（五僧）', '県道139号', [136.3950, 35.2500], [136.3150, 35.2350], 11.6, '2026-12-22T14', '2027-03-31T17', SHIGA],
+    ['県道557号 奥琵琶湖パークウェイ（塩津側）', '県道557号', [136.1220, 35.4680], [136.1450, 35.5050], 10, '2026-12-22T14', '2027-03-31T17', SHIGA],
+  ],
+  sapporo: [
+    ['道道1号 小樽定山渓線（朝里峠）', '道道1号', [141.0520, 43.1460], [141.1640, 42.9720], 29.6, '2026-11-02T19', '2027-04-20T07', SAPPORO, 'winter', [19, 7]],
+  ],
+  fukuoka: [],
+};
 if (import.meta.filename === process.argv[1]) {
-  const DIR = 'data/regions/shutoken', index = JSON.parse(fs.readFileSync(`${DIR}/index.json`)), n = 2 ** index.z;
+  const index = JSON.parse(fs.readFileSync(`${DIR}/index.json`)), n = 2 ** index.z;
   const tx = (lon) => Math.floor(((lon + 180) / 360) * n), ty = (lat) => { const r = (lat * Math.PI) / 180; return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n); };
   const have = new Set(index.chunks), out = [];
-  for (const [name, ref, A, B, km, from, to, [source, url], kind = 'winter'] of SEASON) {
+  for (const [name, ref, A, B, km, from, to, [source, url], kind = 'winter', hours = null] of SEASONS[ID]) {
     const links = new Map(), nodes = new Map(), pad = 0.03;
     for (let x = tx(Math.min(A[0], B[0]) - pad); x <= tx(Math.max(A[0], B[0]) + pad); x++) for (let y = ty(Math.max(A[1], B[1]) + pad); y <= ty(Math.min(A[1], B[1]) - pad); y++) if (have.has(`${x}-${y}`)) {
       const c = readChunk(`${DIR}/c/${x}-${y}.json.gz`);
@@ -65,8 +96,8 @@ if (import.meta.filename === process.argv[1]) {
     while (ids.length > 1 && got > km * 1.02) { const l = links.get(ids.pop()); got -= l.lengthM / 1000; path.pop(); }
     const mid = nodes.get(path[path.length >> 1] ?? a);
     console.log(got && Math.abs(got - km) / km < 0.15 ? '○' : '△', name, `発表 ${km} km・データ ${got.toFixed(1)} km（番号のない所 ${off.toFixed(1)}）・区間 ${ids.length}・端までの距離 ${Math.round(da)} m / ${Math.round(db)} m`);
-    if (ids.length) out.push({ name, kind, from, to, source, url, at: [Math.round(mid.lon * 1e4) / 1e4, Math.round(mid.lat * 1e4) / 1e4], ids });
+    if (ids.length) out.push({ name, kind, ...(hours ? { hours } : {}), from, to, source, url, at: [Math.round(mid.lon * 1e4) / 1e4, Math.round(mid.lat * 1e4) / 1e4], ids });
   }
-  fs.writeFileSync('data/regions/shutoken-closures.json', JSON.stringify({ checkedOn: '2026-12-30', items: out }));
-  console.log(`${out.length} か所、${(fs.statSync('data/regions/shutoken-closures.json').size / 1024).toFixed(0)} KB`);
+  fs.writeFileSync(F('closures.json'), JSON.stringify({ checkedOn: ID === 'shutoken' ? '2026-12-30' : '2026-12-31', items: out }));
+  console.log(`${out.length} か所、${(fs.statSync(F('closures.json')).size / 1024).toFixed(0)} KB`);
 }

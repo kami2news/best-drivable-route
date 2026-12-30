@@ -119,6 +119,19 @@ export const PARAMS = Object.freeze({
     karisaka: { label: '雁坂トンネル有料道路', group: 'karisaka', etc: { flatYen: 740, lengthKm: 6.8 } },
     hitachinaka: { label: '常陸那珂有料道路', group: 'hitachinaka', etc: { flatYen: 110, lengthKm: 2.9 } },
     hitachi: { label: '日立有料道路', group: 'hitachi', etc: { flatYen: 100, lengthKm: 1.3 } },
+    // 関東の外（DEC-039）。阪神高速: MLIT 2017 の算定式（250 円＋29.52 円/km）と 2024-06 からの下限 300・上限 1,950 円、現金は上限額。
+    // 名古屋高速: 国土交通省「中京圏の新たな高速道路料金」の算定式（250 円＋29.52 円/km）、下限 290・上限 1,320 円。福岡・北九州: 公社の料金表（均一、ETC の割引は入れない）。
+    // 本四高速: ETC の水準（陸上部 24.6 円/km、海峡部 108.1 円/km）。第二神明: 24.6 円/km、下限 110・上限 480 円（基本額なし）
+    hanshin: { label: '阪神高速', group: 'hanshin', etc: { baseYen: 250, perKmYen: 29.52, minYen: 300, maxYen: 1950 }, cash: { flatYen: 1950 } },
+    nagoyaExp: { label: '名古屋高速', group: 'nagoyaExp', etc: { baseYen: 250, perKmYen: 29.52, minYen: 290, maxYen: 1320 }, cash: { flatYen: 1320 } },
+    fukuokaExp: { label: '福岡高速', group: 'fukuokaExp', etc: { flatYen: 630 } },
+    kitakyushuExp: { label: '北九州高速', group: 'kitakyushuExp', etc: { flatYen: 520 } },
+    honshiSea: { label: '高速道路（本四の海峡部）', group: 'nexco', etc: { baseYen: 150, perKmYen: 108.1 } },
+    dainiShinmei: { label: '第二神明道路', group: 'dainiShinmei', etc: { baseYen: 0, perKmYen: 24.6, minYen: 110, maxYen: 480 } },
+    chita: { label: '知多半島の有料道路', group: 'chita', etc: { baseYen: 0, perKmYen: 14 } }, // 大府東海〜南知多の額（約 40 km で 620 円）に合わせた
+    minoh: { label: '箕面有料道路', group: 'minoh', etc: { flatYen: 630, lengthKm: 6.8 } },
+    // 長い距離の割引（長距離逓減）: 続けて走った高速道路の 100 km を超える分は 25 %、200 km を超える分は 30 % 引き（DEC-039）
+    taper: { group: 'nexco', steps: [[100, 1], [200, 0.75], [null, 0.7]] },
     local: { label: '地方の有料道路', group: 'local', etc: { baseYen: 0, perKmYen: 29.52 } }, // 路線ごとの料金は未調査。単価は仮
   },
 

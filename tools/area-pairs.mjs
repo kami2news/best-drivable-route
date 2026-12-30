@@ -8,8 +8,9 @@ import { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS } from '../engine/index.js'
 const arg = (k, d = null) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const [si, sn] = arg('--shard', '0/1').split('/').map(Number), only = arg('--only');
 const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+const region = arg('--region'), areaOf = region ? JSON.parse(fs.readFileSync('data/eval/metro-areas.json')).areas : null; // 関東の外: --in data/eval/metro-pairs.json --region nagoya（DEC-039）
 const rows = [];
-for (const [area, name, a, b, km, min] of JSON.parse(fs.readFileSync('data/eval/area-pairs.json')).pairs.filter((p, i) => (only ? p[0] === only : i % sn === si))) {
+for (const [area, name, a, b, km, min] of JSON.parse(fs.readFileSync(arg('--in', 'data/eval/area-pairs.json'))).pairs.filter((p, i) => (region ? areaOf[p[0]]?.region === region : true) && (only ? p[0] === only : i >= +arg('--skip', 0) && i % sn === si))) {
   const pts = [a, b].map(([lon, lat]) => ({ lon, lat })), net = await loadRegionChunks(pts, { fetchFn, base: root }), g = new RoadGraph(net.area);
   net.graph = g;
   const { res, snap } = planTrip(net, pts[0], pts[1], DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' });

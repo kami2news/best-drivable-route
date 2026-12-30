@@ -18,22 +18,24 @@ import { CLASS_ORDER } from '../engine/vehicle.js';
 import { VEHICLE_SPECS, VEHICLES_CHECKED } from '../data/vehicles.js';
 import { PARAMS } from '../engine/params.js';
 import { readChunk, writeChunk } from './chunk-io.mjs';
+import { politeGet } from './gsi-fetch.mjs';
+import { ID, DIR, F, TMP, REGION } from './region.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const MINUTES = Number(arg('--minutes', 9));
-const DB_PATH = arg('--db', 'data/shutoken.sqlite');
+const DB_PATH = arg('--db', `data/${ID}.sqlite`);
 // --add: 足した区画と、県境で作り直す区画（tools/metro-area.mjs が /tmp/metro/kanto-new.json に書く）だけを作る（DEC-034）
-const ADD = process.argv.includes('--add') ? JSON.parse(fs.readFileSync('/tmp/metro/kanto-new.json')) : null;
+const ADD = process.argv.includes('--add') ? JSON.parse(fs.readFileSync(`${TMP}/kanto-new.json`)) : null;
 // --no-db: 区画ファイルだけを作る（DB は区画ファイルから作り直せる）
 const NO_DB = process.argv.includes('--no-db');
-const TOUCHED = '/tmp/metro/touched.json';
+const TOUCHED = `${TMP}/touched.json`;
 const touched = new Set(fs.existsSync(TOUCHED) ? JSON.parse(fs.readFileSync(TOUCHED)) : []);
 const ONLY = arg('--only', null); // 例: 3637-1613（試しに 1 区画だけ）
-const AREA_ID = 'shutoken';
-const OUT = 'data/regions/shutoken';
-const B = JSON.parse(fs.readFileSync('data/regions/shutoken-blocks.json'));
-// 全域で共通の原点（区画の範囲の中ほど）。距離の誤差は東西方向で首都圏 1 % 未満、北関東の北の端で約 2 %
-export const ORIGIN = [139.9, 35.55];
+const AREA_ID = ID;
+const OUT = DIR;
+const B = JSON.parse(fs.readFileSync(F('blocks.json')));
+// 都市圏ごとに共通の原点（範囲の中ほど）。距離の誤差は東西方向で首都圏 1 % 未満、北関東の北の端で約 2 %
+export const ORIGIN = REGION.origin;
 const MARGIN_M = 700;
 const CHUNK_Z = 14, Z16 = 16;
 const mLon = 111320 * Math.cos((ORIGIN[1] * Math.PI) / 180), mLat = 111320;
@@ -51,10 +53,10 @@ const done = fs.existsSync(donePath) ? JSON.parse(fs.readFileSync(donePath)) : {
 
 // 共通のデータ（OSM の切り出し、今ある JARTIC の切り出し）
 const gunz = (f) => JSON.parse(zlib.gunzipSync(fs.readFileSync(f)));
-const osmAll = fs.existsSync('data/regions/shutoken-osm.json.gz') ? gunz('data/regions/shutoken-osm.json.gz') : null;
+const osmAll = fs.existsSync(F('osm.json.gz')) ? gunz(F('osm.json.gz')) : null;
 // JARTIC は都県ごとの切り出し（tools/gen-jartic.py）を一度だけ読み、記録ごとの範囲で区画に振り分ける
 const jarticRecs = [];
-for (const f of fs.readdirSync('data/regions').filter((f) => /^shutoken-jartic-.*\.json\.gz$/.test(f))) {
+for (const f of fs.readdirSync('data/regions').filter((f) => f.startsWith(`${ID}-jartic-`))) {
   const j = gunz(path.join('data/regions', f));
   for (const r of decodeCompactJartic(j, null)) {
     let b = [180, 90, -180, -90];
@@ -82,12 +84,9 @@ async function get(url) {
   const f = path.join(CACHE, url.replace(/^https:\/\/cyberjapandata\.gsi\.go\.jp\/xyz\//, '').replace(/\//g, '_'));
   if (fs.existsSync(f)) { const b = fs.readFileSync(f); return b.length ? new Response(b) : null; }
   if (fs.existsSync(f + '.404')) return null;
-  for (let t = 0; t < 4; t++) {
-    const r = await fetch(url).catch(() => null);
-    if (r && r.status === 404) { fs.writeFileSync(f + '.404', ''); return null; }
-    if (r?.ok) { const b = Buffer.from(await r.arrayBuffer()); fs.writeFileSync(`${f}.${process.pid}`, b); fs.renameSync(`${f}.${process.pid}`, f); return new Response(b); }
-    await new Promise((res) => setTimeout(res, 2000 * (t + 1)));
-  }
+  const { status, body } = await politeGet(url);
+  if (status === 404) { fs.writeFileSync(f + '.404', ''); return null; }
+  if (body) { fs.writeFileSync(`${f}.${process.pid}`, body); fs.renameSync(`${f}.${process.pid}`, f); return new Response(body); }
   throw new Error(`読めませんでした: ${url}`);
 }
 
@@ -125,7 +124,7 @@ async function buildBlock([bx, by]) {
   if (!segments.length) return { links: 0, tiles: tiles.length };
   segments.sort((a, b) => (a.rid < b.rid ? -1 : a.rid > b.rid ? 1 : 0) || a.lonlat[0][0] - b.lonlat[0][0] || a.lonlat[0][1] - b.lonlat[0][1] || a.lonlat.length - b.lonlat.length);
   const edgeWidths = edgeWidthsFor(segments, edges, toXY);
-  const area = rdclToArea(segments, { name: '首都圏', origin: ORIGIN, date: '2015-11-16', edgeWidths, edgeDate: new Date().toISOString().slice(0, 10), globalIds: true });
+  const area = rdclToArea(segments, { name: REGION.name, origin: ORIGIN, date: '2015-11-16', edgeWidths, edgeDate: new Date().toISOString().slice(0, 10), globalIds: true });
 
   // OSM（信号・施設・踏切・バス路線）
   let osm = { signals: [], pois: [], bus: [], crossings: [] };
@@ -166,7 +165,7 @@ async function buildBlock([bx, by]) {
     }
     l.classLevels = cl;
   }
-  if (db) saveArea(db, AREA_ID, { meta: { name: '関東（1 都 6 県）', origin: ORIGIN }, nodes, links: links.map(({ classLevels, ...l }) => l) }, at);
+  if (db) saveArea(db, AREA_ID, { meta: { name: REGION.name, origin: ORIGIN }, nodes, links: links.map(({ classLevels, ...l }) => l) }, at);
   db?.exec('BEGIN');
   if (db) for (const l of links) for (const c of CLASS_ORDER) {
     const r = l.classLevels[c];
@@ -231,7 +230,7 @@ for (const blk of todo) {
 // 区画の一覧（ブラウザはこれを見て必要な区画を読む）
 const all = Object.values(done.blocks);
 const index = {
-  id: AREA_ID, name: '関東（1 都 6 県）', bbox: B.bbox, origin: ORIGIN, z: CHUNK_Z,
+  id: AREA_ID, name: REGION.name, bbox: B.bbox, origin: ORIGIN, z: CHUNK_Z,
   chunks: fs.readdirSync(path.join(OUT, 'c')).map((f) => f.replace('.json.gz', '')).sort(),
   mainZ: 12, main: fs.readdirSync(path.join(OUT, 'm')).map((f) => f.replace('.json.gz', '')).sort(),
   blocksDone: all.length, blocksTotal: B.blocks.length,

@@ -45,7 +45,8 @@ test('画面の札: 番号の書き方から標識の形を決める', () => {
   assert.deepEqual(['国道16号', '県道40号', '都道301号', 'E1', 'K7'].map((r) => signName(r)), ['sign-nat-16', 'sign-pref-40', 'sign-pref-301', 'sign-exp-E1', 'sign-met-K7']);
   assert.equal(signName('4', 'expressway'), 'sign-met-4');
   assert.equal(signName('国道1号・20号'), 'sign-nat-1+20');
-  assert.equal(signName('16', 'expressway'), null); // 国道か高速か決められないものは、文字の札のまま
+  assert.equal(signName('16', 'expressway'), 'sign-met-16'); // 名古屋高速 16 号一宮線・阪神高速 16 号大阪港線（DEC-039）
+  assert.equal(signName('17', 'expressway'), null); // 国道か高速か決められないものは、文字の札のまま
 });
 
 test('信号は交差点ごとに 1 つ、交差点名は信号の位置に 1 つ', () => {

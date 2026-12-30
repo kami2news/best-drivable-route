@@ -79,6 +79,21 @@ python3 tools/smoke.py dist/navi-prototype.html shots/   # 画面の通し確認
 
 `node tools/route-scan.mjs` は 102 通りです。メモリを使うので `--shard 0/6` のように分け、同時に 2 つまでにします。`--date 2027-07-01` で日付を変えられます。
 
+## 6 つの都市圏と全国の高速道路（DEC-039）
+
+使える範囲は**札幌・仙台・関東・名古屋・関西・福岡**の都市圏と、それをつなぐ全国の高速道路です。一覧は `app/regions.js`、範囲は `data/regions/coverage.js`、データは都市圏ごとに `data/regions/<id>/` と `data/regions/<id>-*` です。
+
+- 都市圏の中は一般道まで、都市圏の外は高速道路（自動車専用道路）だけで経路を出します。となり合う名古屋と関西は一般道でもつながります。北海道と本州の間は道路がないので、理由を出して止めます。
+- 都市圏をまたぐ経路は、出発地・目的地から 25 km の道と、方角の合う高速道路だけを読みます（`app/loader.js` の `loadAcross`）。
+
+データを作る道具は、環境変数 `REGION`（`sapporo`・`sendai`・`shutoken`・`nagoya`・`kansai`・`fukuoka`）で都市圏を選びます。
+
+1. `node tools/region-area.mjs <muni.json> <府の境界>`（範囲を決める。市区町村の一覧は道具の中）
+2. `python3 tools/osm-extract.py <id> <地方の .osm.pbf>`（OpenStreetMap。https://download.openstreetmap.fr/extracts/asia/japan/ ）、`REGION=<id> python3 tools/gen-jartic.py …`（規制）、`REGION=<id> node tools/gsi-prefetch.mjs`（地理院タイルの先読み。間隔をあけて取る）
+3. `tools/build-all.sh <id> <都道府県境> <交通量調査の場所>`（区画づくりから一方通行・抜け・高速・混雑まで。止まっても続きから）
+4. `REGION=<id> node tools/gen-closures.mjs`（冬期閉鎖）、`REGION=<id> node tools/gen-road-signs.mjs`（標識）、`node tools/region-area.mjs …` をもう一度（使える印を付ける）
+5. 全国の高速道路: `python3 tools/osm-extract.py japan …` → `node tools/gen-japan-expressway.mjs …` → `REGION=japan node tools/gen-traffic.mjs …` → `REGION=japan node tools/gen-road-signs.mjs`。探す索引は `node tools/gen-japan-search.mjs`
+
 ## エリアの判断基準（DEC-037）
 
 「このエリアは大丈夫」と言えるかを、車載動画・実際の所要時間・エリア内の経路で判定します。決まりと使い方は [docs/verification.md](docs/verification.md)。道路データを作り直したら `tools/video-check.mjs`・`tools/area-pairs.mjs`・`tools/area-verdict.mjs` を流してください。

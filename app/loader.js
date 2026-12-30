@@ -9,21 +9,15 @@ import { unpackChunk } from '../prep/pack.js';
 import { applyClosures } from '../prep/closures.js';
 import { rdclToArea, largestComponent } from '../prep/gsi-rdcl.js';
 import { attachPois } from '../prep/poi.js';
-import { applyExpressway } from '../prep/expressway.js';
+import { applyExpressway, decodeExpressway } from '../prep/expressway.js';
 import { sanitizeNetwork } from '../prep/sanity.js';
+import { regionById, regionNames, regionsAt, regionsFor } from './regions.js';
 import { decodeCompactJartic, applyJartic, applyWidthEvidence, attachSignalEstimates, nodesNear, linksNear, linkGeom } from '../prep/fusion.js';
 
-/** 対象の地域（この範囲の JARTIC を置いている） */
-export const REGION = Object.freeze({
-  // 関東 1 都 6 県（DEC-029 の首都圏を DEC-034 で広げた）。道路網は data/regions/shutoken/ の区画（tools/build-metro.mjs）。
-  // JARTIC はいま横浜市西部の切り出しだけ（区画の外は規制なし）。自前の地図タイルと店名の検索も横浜市西部だけ
-  id: 'shutoken', name: '関東（1 都 6 県）',
-  bbox: [138.39702, 34.61682, 141.12493, 37.15506], jartic: 'data/regions/yokohama-west-jartic.json.gz', jarticMonth: '2026-10',
-  osm: 'data/regions/shutoken-osm.json.gz',
-  expressway: 'data/regions/shutoken-expressway.json.gz', // 高速道路の差し替え（DEC-032）
-  traffic: 'data/regions/shutoken-traffic.json.gz', // 時間帯ごとの混雑の遅れ（DEC-033）
-  closures: 'data/regions/shutoken-closures.json', // 冬期閉鎖（DEC-034）
-});
+/** 既定の都市圏（関東）。都市圏の一覧は app/regions.js（DEC-039）。jartic・osm は、その場で組み立てるとき（loadNetwork）だけ使う */
+export const REGION = Object.freeze({ ...regionById('shutoken'), jartic: 'data/regions/yokohama-west-jartic.json.gz', jarticMonth: '2026-10', osm: 'data/regions/shutoken-osm.json.gz' });
+/** 全国の高速道路と、その混雑の表（都市圏をまたぐ経路で読む。DEC-039） */
+const JAPAN = { id: 'japan', tag: 'J' };
 
 export const LIVE_ATTRIBUTION = '地図：国土地理院ベクトルタイルを加工／道路：国土地理院／規制：JARTIC 交通規制情報／信号・施設・バス路線：© OpenStreetMap contributors／混雑：国土交通省「令和3年度 全国道路・街路交通情勢調査」を加工';
 
@@ -42,7 +36,8 @@ export function boundsFor(points, marginM = 1200, region = REGION) {
   return [Math.max(w, Math.min(...lons) - dLon), Math.max(s, Math.min(...lats) - dLat), Math.min(e, Math.max(...lons) + dLon), Math.min(n, Math.max(...lats) + dLat)];
 }
 
-export const inRegion = (p, region = REGION) => p.lon >= region.bbox[0] && p.lon <= region.bbox[2] && p.lat >= region.bbox[1] && p.lat <= region.bbox[3];
+/** 道路網のある所か（どの都市圏でもよい） */
+export const inRegion = (p) => regionsAt(p).length > 0;
 
 /** 範囲にかかる z16 のタイル */
 export function tilesFor(bbox) {
@@ -413,14 +408,14 @@ async function gunzipJson(res) {
 }
 
 /** 区画の一覧（index.json）を読む */
-export async function regionIndex({ base, fetchFn = fetch.bind(globalThis) } = {}) {
-  const dir = new URL(`data/regions/${REGION.id}/`, base ?? location.href).href;
+export async function regionIndex({ base, fetchFn = fetch.bind(globalThis), region = REGION } = {}) {
+  const dir = new URL(`data/regions/${region.id}/`, base ?? location.href).href;
   if (!chunkIndexCache.has(dir)) {
     const res = await fetchFn(dir + 'index.json');
     if (!res.ok) throw Object.assign(new Error(`区画の一覧を読めませんでした（${res.status}）`), { noChunks: true });
     chunkIndexCache.set(dir, await res.json());
   }
-  return { dir, index: chunkIndexCache.get(dir) };
+  return { dir, index: chunkIndexCache.get(dir), region };
 }
 
 /** 範囲（[西, 南, 東, 北]）にかかる区画の名前 */
@@ -444,38 +439,29 @@ export function fetchChunk(dir, key, fetchFn = fetch.bind(globalThis), kind = 'c
   return chunkCache.get(url);
 }
 
-let expresswayCache = null;
-/** 高速道路の差し替えデータ（DEC-032）を読む。読めなければ null（区画の高速道路をそのまま使う） */
-export function loadExpressway(base, fetchFn = fetch.bind(globalThis)) {
-  expresswayCache ??= fetchFn(new URL(REGION.expressway, base).href).then((res) => { if (!res.ok) throw new Error(String(res.status)); return gunzipJson(res); })
-    .catch((e) => { console.warn('高速道路の差し替えデータを読めませんでした', e); expresswayCache = null; return null; });
-  return expresswayCache;
+const dataCache = new Map();
+/** 都市圏ごとのデータを読む（同じものは 1 回だけ）。読めなければ null */
+function loadData(base, region, name, what, fetchFn) {
+  const url = new URL(`data/regions/${region.id}-${name}`, base).href;
+  if (!dataCache.has(url)) dataCache.set(url, fetchFn(url).then((res) => { if (!res.ok) throw new Error(String(res.status)); return name.endsWith('.gz') ? gunzipJson(res) : res.json(); })
+    .catch((e) => { console.warn(`${what}を読めませんでした`, e); dataCache.delete(url); return null; }));
+  return dataCache.get(url);
 }
-
-let trafficCache = null;
-/** 混雑の遅れの表（DEC-033）を読む。読めなければ null（空いているときの時間のまま） */
-export function loadTraffic(base, fetchFn = fetch.bind(globalThis)) {
-  trafficCache ??= fetchFn(new URL(REGION.traffic, base).href).then((res) => { if (!res.ok) throw new Error(String(res.status)); return gunzipJson(res); })
-    .catch((e) => { console.warn('混雑の表を読めませんでした', e); trafficCache = null; return null; });
-  return trafficCache;
-}
-
-let closureCache = null;
-/** 冬期閉鎖の表（DEC-034）を読む。読めなければ null（閉鎖は分からないまま） */
-export function loadClosures(base, fetchFn = fetch.bind(globalThis)) {
-  closureCache ??= fetchFn(new URL(REGION.closures, base).href).then((res) => { if (!res.ok) throw new Error(String(res.status)); return res.json(); })
-    .catch((e) => { console.warn('冬期閉鎖の表を読めませんでした', e); closureCache = null; return null; });
-  return closureCache;
-}
+/** 高速道路の差し替えデータ（DEC-032）。読めなければ null（区画の高速道路をそのまま使う） */
+export const loadExpressway = (base, fetchFn = fetch.bind(globalThis), region = REGION) => loadData(base, region, 'expressway.json.gz', '高速道路の差し替えデータ', fetchFn);
+/** 混雑の遅れの表（DEC-033）。読めなければ null（空いているときの時間のまま） */
+export const loadTraffic = (base, fetchFn = fetch.bind(globalThis), region = REGION) => loadData(base, region, 'traffic.json.gz', '混雑の表', fetchFn);
+/** 冬期閉鎖の表（DEC-034）。読めなければ null（閉鎖は分からないまま） */
+export const loadClosures = (base, fetchFn = fetch.bind(globalThis), region = REGION) => loadData(base, region, 'closures.json', '冬期閉鎖の表', fetchFn);
 
 /** 区画を 1 つ読み、高速道路を差し替えたもの（地図の表示・道路を押したとき用。元の区画は書き換えない） */
-export async function fetchMapChunk(base, dir, key, z, fetchFn = fetch.bind(globalThis)) {
-  const [c, hw, closures] = await Promise.all([fetchChunk(dir, key, fetchFn), loadExpressway(base, fetchFn), loadClosures(base, fetchFn)]);
+export async function fetchMapChunk(base, dir, key, z, fetchFn = fetch.bind(globalThis), region = REGION) {
+  const [c, hw, closures] = await Promise.all([fetchChunk(dir, key, fetchFn), loadExpressway(base, fetchFn, region), loadClosures(base, fetchFn, region)]);
   if (!hw) { const nodes = new Map(c.nodes.map((nd) => [nd.id, nd])), links = new Map(c.links.map((l) => [l.id, l])); sanitizeNetwork(nodes, links); applyClosures(links, closures, new Date()); return { ...c, nodes: [...nodes.values()], links: [...links.values()] }; }
   const [x, y] = key.split('-').map(Number), n = 2 ** z;
   const lat = (v) => (180 / Math.PI) * Math.atan(Math.sinh(Math.PI * (1 - (2 * v) / n)));
   const nodes = new Map(c.nodes.map((nd) => [nd.id, nd])), links = new Map(c.links.map((l) => [l.id, l]));
-  applyExpressway(nodes, links, hw, [(x / n) * 360 - 180, lat(y + 1), ((x + 1) / n) * 360 - 180, lat(y)]);
+  applyExpressway(nodes, links, hw, [(x / n) * 360 - 180, lat(y + 1), ((x + 1) / n) * 360 - 180, lat(y)], region.tag);
   sanitizeNetwork(nodes, links);
   applyClosures(links, closures, new Date());
   return { ...c, nodes: [...nodes.values()], links: [...links.values()] };
@@ -513,7 +499,7 @@ export function markCore(area, passable = null) {
  */
 export function corridorKeys(index, points, wide = false) {
   const n = 2 ** index.mainZ, D = Math.PI / 180;
-  const dist = (a, b) => Math.hypot((a.lon - b.lon) * 111320 * Math.cos(35.6 * D), (a.lat - b.lat) * 111320);
+  const kx = 111320 * Math.cos((index.origin?.[1] ?? 35.6) * D), dist = (a, b) => Math.hypot((a.lon - b.lon) * kx, (a.lat - b.lat) * 111320);
   return index.main.filter((k) => {
     const [x, y] = k.split('-').map(Number);
     const c = { lon: ((x + 0.5) / n) * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / n))) / D };
@@ -521,41 +507,56 @@ export function corridorKeys(index, points, wide = false) {
   });
 }
 
+/** 計算を続けられない理由を画面に出して止める */
+const stop = (msg) => { throw Object.assign(new Error(msg), { fatal: true }); };
+const stopOutside = () => stop(`使えるのは${regionNames()}と、それをつなぐ高速道路です。範囲（地図の点線）の中の場所を選んでください。`);
+
 /**
  * 前もって作った道路網（data/regions/<id>/）から、地点を囲む区画だけを読んでつなぐ。
  * 区画の境目のリンクは両方の区画に入っているので、ID で重複を除く。
+ * 地点が 2 つ以上の都市圏にまたがるときは、それぞれの都市圏の近くの道と全国の高速道路を合わせる（DEC-039）
  * @returns {Promise<{area, bbox, origin, stats}>}
  */
 export async function loadRegionChunks(points, opt = {}) {
-  const fetchFn = opt.fetchFn ?? fetch.bind(globalThis);
-  const base = opt.base ?? (typeof location !== 'undefined' ? location.href : 'http://localhost/');
-  const say = opt.onProgress ?? (() => {});
-  const dir = new URL(`data/regions/${REGION.id}/`, base).href;
-  let index = chunkIndexCache.get(dir);
-  if (!index) {
-    const res = await fetchFn(dir + 'index.json');
-    if (!res.ok) throw Object.assign(new Error(`区画の一覧を読めませんでした（${res.status}）`), { noChunks: true });
-    index = await res.json();
-    chunkIndexCache.set(dir, index);
-  }
-  const bbox = boundsFor(points, opt.marginM ?? 1500);
+  const { regions, outside } = regionsFor(points);
+  if (!regions.length) stopOutside();
+  if (regions.length > 1 && regions.some((r) => r.id === 'sapporo')) stop('北海道と本州は道路でつながっていません。フェリーに乗る港までと、降りた港からの 2 回に分けて探してください。');
+  const ctx = { fetchFn: opt.fetchFn ?? fetch.bind(globalThis), base: opt.base ?? (typeof location !== 'undefined' ? location.href : 'http://localhost/'), say: opt.onProgress ?? (() => {}), opt };
+  if (regions.length > 1 || outside.length) return loadAcross(regions, points, ctx);
+  const p = await loadPart(regions[0], points, ctx);
+  return finishNet({ ...p, name: p.index.name, note: p.index.note, region: regions[0].id, stats: { chunks: p.keys, mainChunks: p.mainKeys, expressway: p.hwStats, builtOn: p.index.builtOn, paramsVersion: p.index.paramsVersion } });
+}
+
+function finishNet({ nodes, links, pois, name, note, bbox, origin, traffic, closures, region, regions, stats }) {
+  const area = largestComponent({ meta: { name, note, builtOn: stats.builtOn }, nodes: [...nodes.values()], links: [...links.values()] });
+  const keep = new Set(area.nodes.map((nd) => nd.id));
+  area.pois = [...pois.values()].filter((p) => !p.nodeId || keep.has(p.nodeId));
+  markCore(area);
+  return { area, bbox, origin, traffic, closures, ...(region ? { region } : {}), ...(regions ? { regions } : {}), stats: { ...stats, nodes: area.nodes.length, links: area.links.length } };
+}
+
+/** 1 つの都市圏の、地点のまわりの道路網。far: 都市圏をまたぐときの { keepMain: 読む幹線の区画を選ぶ関数 } */
+async function loadPart(region, points, { fetchFn, base, say, opt }, far = null) {
+  const { dir, index } = await regionIndex({ base, fetchFn, region });
+  const bbox = boundsFor(points, opt.marginM ?? 1500, region);
   const keysIn = (z, b, have) => {
     const [x0, y1] = tileKey(z, b[0], b[1]), [x1, y0] = tileKey(z, b[2], b[3]), out = [];
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (have.has(`${x}-${y}`)) out.push(`${x}-${y}`);
     return out;
   };
-  const have = new Set(index.chunks);
-  let keys = keysIn(index.z, bbox, have), mainKeys = [];
+  const have = new Set(index.chunks), near = () => [...new Set(points.flatMap((p) => keysIn(index.z, boundsFor([p], 3000, region), have)))];
+  let keys = far ? near() : keysIn(index.z, bbox, have), mainKeys = [];
   // 遠くへの経路（DEC-029・032）: 細かい区画が多すぎるときは、出発地・目的地の近く（3 km）だけ細かい区画を読み、間は幹線だけの区画を読む。
   // 幹線の区画は、回り込む経路も入るよう広めに読む。細かい区画で足りる距離でも、2 km を超えたら幹線を足す
   // （箱根湯本→芦ノ湖の箱根新道のように、直線では近くても外側を回る幹線があるため。DEC-033）
   const MAX_DETAIL = opt.maxDetailChunks ?? 48;
-  const spanM = Math.hypot((bbox[2] - bbox[0]) * 90600, (bbox[3] - bbox[1]) * 111320) - 4200;
-  if (index.main?.length && points.length > 1 && (keys.length > MAX_DETAIL || spanM > 2000)) {
-    if (keys.length > MAX_DETAIL) keys = [...new Set(points.flatMap((p) => keysIn(index.z, boundsFor([p], 3000), have)))];
+  const spanM = Math.hypot((bbox[2] - bbox[0]) * 111320 * Math.cos((region.origin[1] * Math.PI) / 180), (bbox[3] - bbox[1]) * 111320) - 4200;
+  if (far) mainKeys = index.main.filter((k) => far.keepMain(k, index.mainZ));
+  else if (index.main?.length && points.length > 1 && (keys.length > MAX_DETAIL || spanM > 2000)) {
+    if (keys.length > MAX_DETAIL) keys = near();
     mainKeys = corridorKeys(index, points, opt.wide);
   }
-  const hwJob = loadExpressway(base, fetchFn), trafficJob = loadTraffic(base, fetchFn), closureJob = opt.date ? loadClosures(base, fetchFn) : null;
+  const hwJob = loadExpressway(base, fetchFn, region), trafficJob = loadTraffic(base, fetchFn, region), closureJob = opt.date ? loadClosures(base, fetchFn, region) : null;
   const nodes = new Map(), links = new Map(), pois = new Map();
   const jobs = [...keys.map((k) => ['c', k]), ...mainKeys.map((k) => ['m', k])];
   await pool(jobs, 6, async ([kind, k]) => {
@@ -563,21 +564,82 @@ export async function loadRegionChunks(points, opt = {}) {
     for (const nd of c.nodes) if (!nodes.has(nd.id) || nd.signal) nodes.set(nd.id, nd);
     for (const l of c.links) links.set(l.id, l);
     for (const p of c.pois || []) pois.set(p.id, p);
-  }, (d, n) => say(`道路データを読み込み中（${d}/${n}）`, 0.1 + (0.8 * d) / n));
-  // 高速道路を差し替える（読んだ範囲のぶんだけ）
+  }, (d, n) => (far ? far.progress(d, n) : say(`道路データを読み込み中（${d}/${n}）`, 0.1 + (0.8 * d) / n)));
+  // 高速道路を差し替える（読んだ範囲のぶんだけ。都市圏をまたぐときは、その都市圏の全部）
   const hw = await hwJob;
-  const wide = mainKeys.length ? mainKeys.reduce((b, k) => {
+  const wide = far ? null : mainKeys.length ? mainKeys.reduce((b, k) => {
     const [x, y] = k.split('-').map(Number), n = 2 ** index.mainZ, lat = (v) => (180 / Math.PI) * Math.atan(Math.sinh(Math.PI * (1 - (2 * v) / n)));
     return [Math.min(b[0], (x / n) * 360 - 180), Math.min(b[1], lat(y + 1)), Math.max(b[2], ((x + 1) / n) * 360 - 180), Math.max(b[3], lat(y))];
   }, [...bbox]) : bbox;
-  const hwStats = hw ? applyExpressway(nodes, links, hw, wide) : null;
+  const hwStats = hw ? applyExpressway(nodes, links, hw, wide, region.tag) : null;
   sanitizeNetwork(nodes, links); // 幅・速さ・信号の点検（DEC-033）
   const closures = applyClosures(links, await closureJob, opt.date); // その日に閉まっている道（DEC-034）。date を渡したときだけ
-  const area = largestComponent({ meta: { name: index.name, note: index.note, builtOn: index.builtOn }, nodes: [...nodes.values()], links: [...links.values()] });
-  const keep = new Set(area.nodes.map((nd) => nd.id));
-  area.pois = [...pois.values()].filter((p) => !p.nodeId || keep.has(p.nodeId));
-  markCore(area);
-  return { area, bbox, origin: index.origin, traffic: await trafficJob, closures, stats: { chunks: keys.length, mainChunks: mainKeys.length, expressway: hwStats, builtOn: index.builtOn, paramsVersion: index.paramsVersion, nodes: area.nodes.length, links: area.links.length } };
+  return { index, bbox, origin: index.origin, nodes, links, pois, traffic: await trafficJob, closures, hwStats, keys: keys.length, mainKeys: mainKeys.length };
+}
+
+/** 都市圏の中で、一般道も含めて道を選ぶ範囲。これより遠くは高速道路だけを使う */
+const NEAR_M = 25000;
+/** 直線でこの距離までの都市圏どうし（名古屋圏と関西圏など）は、間の幹線も読んで一般道でも行けるようにする */
+const LINKED_M = 130000;
+
+/**
+ * 都市圏をまたぐ道路網（DEC-039）。都市圏ごとに原点が違うので、経路ごとに真ん中の緯度の原点へ座標を取り直す。
+ * 区間の長さ（lengthM）は元の都市圏で測った値のまま使うので、時間・距離は変わらない
+ */
+async function loadAcross(regions, points, ctx) {
+  const D = Math.PI / 180, own = regions.map((r) => points.filter((p) => regionsAt(p).some((q) => q.id === r.id)));
+  const lat0 = regions.reduce((s, r) => s + r.origin[1], 0) / regions.length, lon0 = regions.reduce((s, r) => s + r.origin[0], 0) / regions.length;
+  const origin = [Math.round(lon0 * 100) / 100, Math.round(lat0 * 100) / 100], kx = 111320 * Math.cos(origin[1] * D);
+  const dist = (a, b) => Math.hypot((a.lon - b.lon) * kx, (a.lat - b.lat) * 111320);
+  const total = regions.map(() => [0, 1]);
+  const progress = (i) => (d, n) => { total[i] = [d, n]; const [a, b] = total.reduce((s, t) => [s[0] + t[0], s[1] + t[1]], [0, 0]); ctx.say(`道路データを読み込み中（${a}/${b}）`, 0.1 + (0.75 * a) / b); };
+  const japanJob = loadExpressway(ctx.base, ctx.fetchFn, JAPAN), japanTraffic = loadTraffic(ctx.base, ctx.fetchFn, JAPAN);
+  const parts = await Promise.all(regions.map((r, i) => loadPart(r, own[i], ctx, {
+    progress: progress(i),
+    keepMain: (k, z) => {
+      const [x, y] = k.split('-').map(Number), n = 2 ** z, c = { lon: ((x + 0.5) / n) * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / n))) / D };
+      return own[i].some((p) => dist(p, c) <= (ctx.opt.wide ? NEAR_M * 3 : NEAR_M)) || points.some((p, j) => j > 0 && dist(points[j - 1], p) <= LINKED_M && dist(points[j - 1], c) + dist(c, p) <= dist(points[j - 1], p) * 1.25 + 8000);
+    },
+  })));
+  const nodes = new Map(), links = new Map(), pois = new Map(), closures = [], traffic = { z: 14, groups: [], cells: {} };
+  // 後から足すものを優先しない: 同じ交差点・区間（都市圏の境目）は先に入れたほうを使う
+  const put = (part) => {
+    const o = part.origin, fx = kx / (111320 * Math.cos(o[1] * D)), dx = (o[0] - origin[0]) * kx, dy = (o[1] - origin[1]) * 111320;
+    const X = (x) => Math.round((x * fx + dx) * 10) / 10, Y = (y) => Math.round((y + dy) * 10) / 10;
+    for (const [id, n] of part.nodes) { const had = nodes.get(id); if (!had) nodes.set(id, { ...n, x: X(n.x), y: Y(n.y) }); else if (n.signal && !had.signal) nodes.set(id, { ...had, signal: n.signal, ...(n.signalShare ? { signalShare: n.signalShare } : {}) }); }
+    // 片方の都市圏だけで分けてある区間（ID~番号）と、分けていない元の区間が両方あるときは、分けてあるほうを使う
+    for (const [id, l] of part.links) if (!links.has(id)) links.set(id, l.shape?.length ? { ...l, shape: l.shape.map(([x, y]) => [X(x), Y(y)]) } : l);
+    for (const [id, p] of part.pois ?? []) if (!pois.has(id)) pois.set(id, { ...p, x: X(p.x), y: Y(p.y) });
+  };
+  for (const p of parts) { put(p); closures.push(...p.closures); }
+  for (const id of [...links.keys()]) { const i = id.indexOf('~'); if (i > 0) links.delete(id.slice(0, i)); }
+  const japan = await japanJob;
+  if (!japan) throw new Error('全国の高速道路のデータを読めませんでした');
+  const inUse = regions.reduce((m, r) => { const i = japan.meta.regions.indexOf(r.id); return i < 0 ? m : m | (1 << i); }, 0);
+  // 行き先と反対側の高速道路は使わない（回り込みは直線の 1.3 倍＋40 km まで。静岡〜長野や、日本海側を回る道は入る）
+  const { base: [L0, A0], scale: K } = japan.meta, at = (i) => ({ lon: L0 + japan.nodes[i][1] / K, lat: A0 + japan.nodes[i][2] / K });
+  const onWay = (c) => points.some((p, j) => j > 0 && dist(points[j - 1], c) + dist(c, p) <= dist(points[j - 1], p) * (ctx.opt.wide ? 2 : 1.3) + 40000);
+  const d = decodeExpressway(japan, null, JAPAN.tag, (i) => !((japan.cover[i] ?? 0) & inUse) && onWay(at(japan.links[i][0])));
+  // どの都市圏にも入らない地点は、高速道路（SA・PA・IC）のそばだけ
+  // （IC の間が長い所もあるので、節ではなく線までの近さで見る）
+  const [oLon, oLat] = japan.meta.origin, mx = 111320 * Math.cos(oLat * D);
+  for (const p of points) {
+    if (regionsAt(p).length) continue;
+    const x = (p.lon - oLon) * mx, y = (p.lat - oLat) * 111320, R = (3000 * Math.cos(oLat * D)) / Math.cos(p.lat * D); // 原点の緯度の縮尺での 3 km
+    const close = d.links.some((l) => { const A = d.nodes.get(l.from), B = d.nodes.get(l.to), q = [[A.x, A.y], ...(l.shape ?? []), [B.x, B.y]]; for (let i = 1; i < q.length; i++) { const [ax, ay] = q[i - 1], vx = q[i][0] - ax, vy = q[i][1] - ay, t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy || 1))); if (Math.hypot(ax + vx * t - x, ay + vy * t - y) < R) return true; } return false; });
+    if (!close) stopOutside();
+  }
+  put({ origin: japan.meta.origin, nodes: d.nodes, links: new Map(d.links.map((l) => [l.id, l])) });
+  // 混雑の表を 1 つに（先に全国の高速、その上に都市圏ごとの表）
+  for (const t of [await japanTraffic, ...parts.map((p) => p.traffic)]) {
+    if (!t) continue;
+    const at = traffic.groups.length;
+    traffic.groups.push(...t.groups);
+    for (const [cell, m] of Object.entries(t.cells)) { const c = (traffic.cells[cell] ??= {}); for (const k in m) c[k] = m[k] + at; }
+  }
+  const bbox = boundsFor(points, ctx.opt.marginM ?? 1500, { bbox: [-180, -85, 180, 85] });
+  return finishNet({ nodes, links, pois, name: regions.map((r) => r.name).join('・'), note: parts[0].index.note, bbox, origin, traffic, closures, regions: regions.map((r) => r.id),
+    stats: { chunks: parts.reduce((s, p) => s + p.keys, 0), mainChunks: parts.reduce((s, p) => s + p.mainKeys, 0), builtOn: parts.map((p) => p.index.builtOn).sort()[0], paramsVersion: parts[0].index.paramsVersion, across: true } });
 }
 
 /** 道路網の座標（m）を緯度経度に戻す */
@@ -613,4 +675,4 @@ export async function searchPlaces(q, fetchFn = fetch.bind(globalThis)) {
 }
 
 /** 道路番号の標識の置き場所（DEC-038。tools/gen-road-signs.mjs が作る） */
-export const loadRoadSigns = (base, fetchFn = fetch.bind(globalThis)) => fetchFn(new URL('data/regions/shutoken-signs.json.gz', base).href).then((res) => { if (!res.ok) throw new Error(String(res.status)); return gunzipJson(res); });
+export const loadRoadSigns = (base, id = 'shutoken', fetchFn = fetch.bind(globalThis)) => fetchFn(new URL(`data/regions/${id}-signs.json.gz`, base).href).then((res) => { if (!res.ok) throw new Error(String(res.status)); return gunzipJson(res); });

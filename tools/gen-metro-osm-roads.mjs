@@ -7,18 +7,19 @@
 // 一度に頼むと断られるので 0.1 度四方に分ける（tools/gen-metro-osm.mjs と同じ）。途中で止まっても続きから取る。
 import fs from 'node:fs';
 import zlib from 'node:zlib';
+import { F, TMP } from './region.mjs';
 
 const url = process.argv.slice(2).find((a) => a.startsWith('http')) || 'https://maps.mail.ru/osm/tools/overpass/api/interpreter';
 const CACHE = '/tmp/metro/osmroads';
-const OUT = process.argv.includes('--pack-only') && !process.argv.includes('--add') ? '/tmp/metro/osmroads-partial.json.gz' : 'data/regions/shutoken-osmroads.json.gz';
-const B = JSON.parse(fs.readFileSync('data/regions/shutoken-blocks.json'));
+const OUT = process.argv.includes('--pack-only') && !process.argv.includes('--add') ? '/tmp/metro/osmroads-partial.json.gz' : F('osmroads.json.gz');
+const B = JSON.parse(fs.readFileSync(F('blocks.json')));
 const lonOf = (x) => (x / 2 ** B.z) * 360 - 180;
 const latOf = (y) => { const n = Math.PI - (2 * Math.PI * y) / 2 ** B.z; return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); };
 const STEP = 0.1;
 // --add: 足した区画（/tmp/metro/kanto-new.json）だけを取り、いまのまとめに合流させる（DEC-034）
 const ADD = process.argv.includes('--add');
 const cells = new Map();
-for (const [x, y] of ADD ? JSON.parse(fs.readFileSync('/tmp/metro/kanto-new.json')).added : B.blocks) {
+for (const [x, y] of ADD ? JSON.parse(fs.readFileSync(`${TMP}/kanto-new.json`)).added : B.blocks) {
   const w = lonOf(x), e = lonOf(x + 1), n = latOf(y), s = latOf(y + 1);
   for (let lon = Math.floor(w / STEP) * STEP; lon < e; lon += STEP) for (let lat = Math.floor(s / STEP) * STEP; lat < n; lat += STEP) {
     cells.set(`${lon.toFixed(1)}_${lat.toFixed(1)}`, [+lon.toFixed(1), +lat.toFixed(1), +(lon + STEP).toFixed(1), +(lat + STEP).toFixed(1)]);
@@ -69,7 +70,7 @@ const seen = new Set();
 let missing = 0;
 if (ADD) {
   // いまのまとめには道の ID がないので、形（最初と最後の点・点の数・種別）で二重を見分ける
-  const old = JSON.parse(zlib.gunzipSync(fs.readFileSync('data/regions/shutoken-osmroads.json.gz'))), dx = Math.round((old.meta.base[0] - L0) * K), dy = Math.round((old.meta.base[1] - A0) * K);
+  const old = JSON.parse(zlib.gunzipSync(fs.readFileSync(F('osmroads.json.gz')))), dx = Math.round((old.meta.base[0] - L0) * K), dy = Math.round((old.meta.base[1] - A0) * K);
   out.meta.date = old.meta.date;
   for (const w of old.ways) { const c = [...w.at(-1)]; c[0] += dx; c[1] += dy; out.ways.push([...w.slice(0, -1), c]); seen.add(`${w[0]}:${c.join(',')}`); }
 }

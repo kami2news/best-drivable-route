@@ -73,7 +73,7 @@ export function signName(ref, roadClass = '') {
   if (/^[都道府県]道\d/.test(t)) return `sign-pref-${nums.join('+')}`;
   const one = t.split('・')[0].toUpperCase();
   if (/^(E\d{1,2}A?|C[34]|CA)$/.test(one)) return `sign-exp-${one}`;
-  if (/^(K\d|S\d|C[12]|B|Y)$/.test(one) || (/^([1-9]|1[01])$/.test(one) && roadClass === 'expressway')) return `sign-met-${one}`;
+  if (/^(K\d|S\d|C[12]|B|Y)$/.test(one) || (/^([1-9]|1[0-6]|3[12])$/.test(one) && roadClass === 'expressway')) return `sign-met-${one}`;
   return null;
 }
 const urls = new Map();

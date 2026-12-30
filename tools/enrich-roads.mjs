@@ -9,21 +9,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { enrichChunk, OsmRoadIndex, prefOfTokyo } from '../prep/enrich.js';
+import { enrichChunk, OsmRoadIndex } from '../prep/enrich.js';
 import { decodePngRgb, demTileHeights, makeElevation } from '../prep/dem.js';
 import { toLonLat } from '../app/loader.js';
 import { readChunk, writeChunk } from './chunk-io.mjs';
+import { politeGet } from './gsi-fetch.mjs';
+import { ID, DIR, F, TMP, prefOf } from './region.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const MINUTES = Number(arg('--minutes', 50));
 const ONLY = arg('--only', null);
 const DB_PATH = arg('--db', null);
 const NO_DEM = process.argv.includes('--no-dem');
-const DIR = 'data/regions/shutoken';
 // --touched: build-metro.mjs --add が書いた区画だけ。--shard 0/2: 分けて同時に流す（DEC-034）
-const TOUCHED = process.argv.includes('--touched') ? new Set(JSON.parse(fs.readFileSync('/tmp/metro/touched.json'))) : null;
+const TOUCHED = process.argv.includes('--touched') ? new Set(JSON.parse(fs.readFileSync(`${TMP}/touched.json`))) : null;
 const SHARD = arg('--shard', null)?.split('/').map(Number) ?? null;
-const DONE = `/tmp/metro/enrich-done${SHARD ? SHARD[0] : ''}.json`;
+const DONE = `${TMP}/enrich-done${SHARD ? SHARD[0] : ''}.json`;
 const DEM_DIR = '/tmp/metro/dem';
 const index = JSON.parse(fs.readFileSync(path.join(DIR, 'index.json')));
 const origin = index.origin;
@@ -36,9 +37,8 @@ const done = !process.argv.includes('--redo') && fs.existsSync(DONE) ? JSON.pars
 const DEM_ONLY = process.argv.includes('--dem-only');
 let osm = { meta: {} }, roads = null;
 if (!DEM_ONLY) {
-  osm = JSON.parse(zlib.gunzipSync(fs.readFileSync('data/regions/shutoken-osmroads.json.gz')));
-  const tokyo = JSON.parse(fs.readFileSync('data/regions/tokyo-mainland.json'));
-  roads = new OsmRoadIndex(osm, origin, { prefOf: prefOfTokyo(tokyo.ring) });
+  osm = JSON.parse(zlib.gunzipSync(fs.readFileSync(F('osmroads.json.gz'))));
+  roads = new OsmRoadIndex(osm, origin, { prefOf });
   console.log(`OSM の道 ${roads.count.toLocaleString()} 本（${osm.meta.date}）`);
 }
 
@@ -48,12 +48,10 @@ const tilePath = (kind, z, x, y) => path.join(DEM_DIR, `${kind}_${z}_${x}_${y}.p
 async function fetchTile(kind, z, x, y) {
   const f = tilePath(kind, z, x, y);
   if (fs.existsSync(f) || fs.existsSync(f + '.404')) return;
-  for (let t = 0; t < 5; t++) {
-    const r = await fetch(`https://cyberjapandata.gsi.go.jp/xyz/${kind}_png/${z}/${x}/${y}.png`).catch(() => null);
-    if (r?.status === 404) { fs.writeFileSync(f + '.404', ''); return; }
-    if (r?.ok) { fs.writeFileSync(f, Buffer.from(await r.arrayBuffer())); return; }
-    await new Promise((res) => setTimeout(res, 1000 * (t + 1)));
-  }
+  const { status, body } = await politeGet(`https://cyberjapandata.gsi.go.jp/xyz/${kind}_png/${z}/${x}/${y}.png`);
+  if (status === 404) fs.writeFileSync(f + '.404', '');
+  else if (body) fs.writeFileSync(f, body);
+  else throw new Error(`標高タイルを取れませんでした: ${f}`);
 }
 function getTile(kind, z, x, y) {
   const k = `${kind}/${z}/${x}/${y}`;
@@ -113,8 +111,8 @@ for (const [kind, key] of files) {
   const st = enrichChunk(chunk, { origin, roads, elevation: NO_DEM ? null : elevation, date: today, osmDate: osm.meta.date });
   writeChunk(file, chunk);
   if (db && kind === 'c') {
-    saveArea(db, 'shutoken', { meta: { name: index.name, origin }, nodes: [], links: chunk.links.map(({ classLevels, ...l }) => l) });
-    for (const [linkId, obs] of st.observations) addAttrObservations(db, 'shutoken', linkId, obs);
+    saveArea(db, ID, { meta: { name: index.name, origin }, nodes: [], links: chunk.links.map(({ classLevels, ...l }) => l) });
+    for (const [linkId, obs] of st.observations) addAttrObservations(db, ID, linkId, obs);
   }
   delete st.observations;
   for (const [k, v] of Object.entries(st)) total[k] = (total[k] ?? 0) + v;

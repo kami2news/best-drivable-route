@@ -3,7 +3,7 @@
 
 使い方:
   python3 tools/gen-jartic.py <typeD_xxx.zip> <都県の名前（kanagawa など）> <月（2026-10 など）>
-  → data/regions/shutoken-jartic-<名前>.json.gz
+  → data/regions/shutoken-jartic-<名前>.json.gz（環境変数 REGION で都市圏を選ぶ。DEC-039）
 
 ZIP は https://www.jartic.or.jp/service/opendata/ の「交通規制情報」（各都道府県情報）。
 形式は prep/fusion.js の decodeCompactJartic と同じ:
@@ -11,7 +11,7 @@ ZIP は https://www.jartic.or.jp/service/opendata/ の「交通規制情報」�
 使う規制: 歩行者用道路(1)・自転車及び歩行者用道路(3)・車両通行止め(5)・一方通行(11)・指定方向外進行禁止(12)・
 一時停止(63)・横断歩道(85)・最高速度(112)。列の番号は 1 始まり（c12 = 共通規制種別コード）。
 """
-import csv, gzip, io, json, sys, zipfile
+import csv, gzip, io, json, os, sys, zipfile
 
 KEEP = {1, 3, 5, 11, 12, 63, 85, 112}
 BASE = (138.9, 34.6)
@@ -74,7 +74,7 @@ def main():
             counts[code] = counts.get(code, 0) + 1
     out = {'meta': {'source': f'JARTIC 交通規制情報（{name} {month} 分、拡張版標準フォーマット k_2.1）', 'month': month,
                     'base': list(BASE), 'scale': K}, 'recs': recs}
-    path = f'data/regions/shutoken-jartic-{name}.json.gz'
+    path = f"data/regions/{os.environ.get('REGION', 'shutoken')}-jartic-{name}.json.gz"
     with gzip.open(path, 'wt', encoding='utf-8', compresslevel=9) as f:
         json.dump(out, f, ensure_ascii=False, separators=(',', ':'))
     print(name, len(recs), '件', dict(sorted(counts.items())), '→', path)

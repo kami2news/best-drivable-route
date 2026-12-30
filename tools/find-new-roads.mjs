@@ -5,9 +5,10 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { readChunk } from './chunk-io.mjs';
+import { DIR, F } from './region.mjs';
 
 const MIN_M = 100, STEP = 20, CELL = 20;
-const osm = JSON.parse(zlib.gunzipSync(fs.readFileSync('data/regions/shutoken-osmroads.json.gz'))), index = JSON.parse(fs.readFileSync('data/regions/shutoken/index.json'));
+const osm = JSON.parse(zlib.gunzipSync(fs.readFileSync(F('osmroads.json.gz')))), index = JSON.parse(fs.readFileSync(`${DIR}/index.json`));
 const [L0, A0] = osm.meta.base, K = osm.meta.scale, [ox, oy] = index.origin, mx = 111320 * Math.cos((oy * Math.PI) / 180), my = 111320;
 const tile = (x, y) => { const lon = ox + x / mx, lat = oy + y / my, n = 2 ** index.z, r = (lat * Math.PI) / 180; return `${Math.floor(((lon + 180) / 360) * n)}-${Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n)}`; };
 
@@ -40,7 +41,7 @@ osm.ways.forEach((w, i) => {
 const have = new Set(index.chunks);
 for (const [t, list] of byTile) {
   if (!have.has(t)) continue; // 区画がない所は判断しない
-  const c = readChunk(`data/regions/shutoken/c/${t}.json.gz`), nd = new Map(c.nodes.map((n) => [n.id, n])), cells = new Set();
+  const c = readChunk(`${DIR}/c/${t}.json.gz`), nd = new Map(c.nodes.map((n) => [n.id, n])), cells = new Set();
   for (const l of c.links) {
     const a = nd.get(l.from), b = nd.get(l.to), p = [[a.x, a.y], ...l.shape, [b.x, b.y]];
     for (let k = 1; k < p.length; k++) { const m = Math.max(1, Math.ceil(Math.hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1]) / 10)); for (let j = 0; j <= m; j++) cells.add(`${Math.floor((p[k - 1][0] + ((p[k][0] - p[k - 1][0]) * j) / m) / CELL)},${Math.floor((p[k - 1][1] + ((p[k][1] - p[k - 1][1]) * j) / m) / CELL)}`); }
@@ -75,7 +76,7 @@ const at = new Map();
 for (const o of ways) o.p.forEach((q, k) => { const e = key(q); (at.get(e) ?? at.set(e, []).get(e)).push([o, k]); });
 for (const r of taken) for (let k = r.a + 1; k <= r.b; k++) mark(r.o, k);
 // 先のない・入口のない一方通行（tools/fix-joins.mjs の一覧、DEC-037）: 番号の同じ OpenStreetMap の道を、そこから道の端まで（1.2 km まで）足す
-const ENDS = 'data/regions/shutoken-ends.json';
+const ENDS = F('ends.json');
 let joined = 0;
 if (fs.existsSync(ENDS)) for (const [kind, ref, lat, lon] of JSON.parse(fs.readFileSync(ENDS))) {
   const num = `${ref}`.match(/(\d+)号/g)?.map((x) => parseInt(x)), x = (lon - ox) * mx, y = (lat - oy) * my;
@@ -112,5 +113,5 @@ for (const [o, s] of bad) { const ks = [...s].sort((a, b) => a - b); for (let i 
 const out = new Map();
 let km = 0;
 for (const r of taken) { (out.get(r.o.i) ?? out.set(r.o.i, []).get(r.o.i)).push([r.a, r.b]); km += r.L / 1000; }
-fs.writeFileSync('data/regions/shutoken-newroads.json', JSON.stringify({ source: osm.meta.source, date: osm.meta.date, count: osm.ways.length, ways: [...out] }));
+fs.writeFileSync(F('newroads.json'), JSON.stringify({ source: osm.meta.source, date: osm.meta.date, count: osm.ways.length, ways: [...out] }));
 console.log(`新しい道 ${taken.size} 本・${km.toFixed(0)} km`);

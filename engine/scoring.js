@@ -306,6 +306,15 @@ export function tollEntryYen(prev, link, options, params = PARAMS) {
   return r.baseYen * params.tollSystems.taxRate;
 }
 
+/** 長い距離の割引（DEC-039）: km を続けて走ったときの、距離に比例する料金にかける割合 */
+const taperOf = (group, km, params) => {
+  const t = params.tollSystems.taper;
+  if (!t || t.group !== group || !(km > 0)) return 1;
+  let sum = 0, from = 0;
+  for (const [to, rate] of t.steps) { const end = Math.min(km, to ?? Infinity); if (end > from) sum += (end - from) * rate; from = to ?? Infinity; }
+  return sum / km;
+};
+
 /** 経路の料金の合計。体系の料金は、続けて走った分をまとめて下限・上限を当て、10 円単位にする */
 export function routeTollYen(links, options, params = PARAMS) {
   let total = 0, run = null;
@@ -313,7 +322,7 @@ export function routeTollYen(links, options, params = PARAMS) {
   const close = () => {
     if (!run) return;
     if (run.flat !== null) { if (paid.has(run.group)) { run = null; return; } paid.add(run.group); }
-    let y = run.flat ?? (run.base + run.perKm) * params.tollSystems.taxRate;
+    let y = run.flat ?? (run.base + run.perKm * taperOf(run.group, run.km, params)) * params.tollSystems.taxRate;
     if (run.min) y = Math.max(y, run.min);
     if (run.max) y = Math.min(y, run.max);
     total += Math.round(y / 10) * 10;
@@ -323,8 +332,9 @@ export function routeTollYen(links, options, params = PARAMS) {
     const r = tollRate(link, options, params);
     if (run?.group !== r?.group) close();
     if (!r) { total += tollYen(link, options); continue; }
-    run ??= { group: r.group, base: r.baseYen ?? 0, perKm: 0, flat: r.flatYen ?? null, min: r.minYen, max: r.maxYen };
+    run ??= { group: r.group, base: r.baseYen ?? 0, perKm: 0, km: 0, flat: r.flatYen ?? null, min: r.minYen, max: r.maxYen };
     run.perKm += ((r.perKmYen ?? 0) * link.lengthM) / 1000;
+    run.km += link.lengthM / 1000;
   }
   close();
   return total;

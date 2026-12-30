@@ -369,9 +369,22 @@ double tollEntryYen(J? prev, J link, RouteOptions o, J params) {
   return r.baseYen * _taxRate(params);
 }
 
+/// 長い距離の割引（DEC-039）: km を続けて走ったときの、距離に比例する料金にかける割合
+double _taperOf(String group, double km, J params) {
+  final t = jOf((params['tollSystems'] as J)['taper']);
+  if (t == null || t['group'] != group || km <= 0) return 1;
+  var sum = 0.0, from = 0.0;
+  for (final s in (t['steps'] as List).cast<List>()) {
+    final to = s[0] == null ? double.infinity : d(s[0]), end = km < to ? km : to;
+    if (end > from) sum += (end - from) * d(s[1]);
+    from = to;
+  }
+  return sum / km;
+}
+
 /// 経路の料金の合計。体系の料金は、続けて走った分をまとめて下限・上限を当て、10 円単位にする
 double routeTollYen(Iterable<J> links, RouteOptions o, J params) {
-  var total = 0.0, perKm = 0.0;
+  var total = 0.0, perKm = 0.0, km = 0.0;
   _TollRate? run;
   final paid = <String>{}; // 額の決まった有料道路は、印の途切れがあっても 1 回だけ取る（DEC-034）
   void close() {
@@ -379,15 +392,15 @@ double routeTollYen(Iterable<J> links, RouteOptions o, J params) {
     if (r == null) return;
     if (r.flatYen != null && !paid.add(r.group)) {
       run = null;
-      perKm = 0;
+      perKm = km = 0;
       return;
     }
-    var y = r.flatYen ?? (r.baseYen + perKm) * _taxRate(params);
+    var y = r.flatYen ?? (r.baseYen + perKm * _taperOf(r.group, km, params)) * _taxRate(params);
     if (r.minYen != null && y < r.minYen!) y = r.minYen!;
     if (r.maxYen != null && y > r.maxYen!) y = r.maxYen!;
     total += (y / 10 + 0.5).floor() * 10;
     run = null;
-    perKm = 0;
+    perKm = km = 0;
   }
 
   for (final link in links) {
@@ -399,6 +412,7 @@ double routeTollYen(Iterable<J> links, RouteOptions o, J params) {
     }
     run ??= r;
     perKm += (r.perKmYen * d(link['lengthM'])) / 1000;
+    km += d(link['lengthM']) / 1000;
   }
   close();
   return total;

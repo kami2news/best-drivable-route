@@ -13,7 +13,17 @@ const EXPRESSWAYS = [
   /中央環状線/, /川口線/, /狩場線/, /大黒線/, /晴海線/, /神奈川6号川崎線/, /北西線/, /横浜北線/, /目黒線/, /渋谷線/, /新宿線/, /池袋線/, /湾岸線/, /三郷線/, /向島線/, /小松川線/, /深川線/,
   /横浜新道/, /新湘南/, /箱根新道/, /西湘/, /東金道路/, /銚子連絡/, /真鶴道路/, /京葉道路/, /保土ヶ谷/, /横浜横須賀/, /小田原厚木/, /アクアライン連絡|アクア連絡/, /アクアライン/, /第三京浜/, /圏央道|首都圏中央連絡|468号/, /三浦縦貫/,
 ];
-export const expresswayKey = (name) => { const s = (name ?? '').normalize('NFKC'), i = EXPRESSWAYS.findIndex((re) => re.test(s)); return i < 0 ? null : `e${i}`; };
+/** 関東の外の高速道路（DEC-039）。調査は「九州縦貫自動車道鹿児島線」「高速大阪池田線」のような正式名、OpenStreetMap は通称。上から順に見て、関東の一覧より先に当てる */
+const EXPRESSWAYS_JP = [
+  ['ngo', /名古屋(市道|都市)?高速|愛知県道高速/], ['fkk', /福岡(都市)?高速/], ['ktq', /北九州(都市)?高速/],
+  ['hs-kitakobe', /北神戸線/], ['hs-yamate', /神戸山手線/], ['hs-kobe', /阪神高速3号|高速(大阪|神戸)西宮線/], ['hs-ikeda', /池田線/], ['hs-moriguchi', /守口線/], ['hs-higashiosaka', /東大阪線/], ['hs-matsubara', /松原線/], ['hs-sakai', /堺線/], ['hs-nishiosaka', /西大阪線/], ['hs-osakako', /大阪港線/], ['hs-yodogawa', /淀川左岸線/], ['hs-yamatogawa', /大和川線/], ['hs-loop', /阪神高速1号環状線|高速大阪環状線/],
+  ['shinmeishin', /新名神/], ['meishin', /名神高速/], ['kyoto2', /第二京阪/], ['keiji', /京滋/], ['kinkido', /近畿自動車道(?!伊勢|敦賀|紀勢|名古屋)/], ['hanwa', /阪和/], ['nishimeihan', /^西名阪/], ['higashimeihan', /^東名阪/], ['meini', /名古屋第二環状/], ['isewangan', /伊勢湾岸/], ['tokaikanjo', /東海環状/], ['tokaihokuriku', /東海北陸/], ['ise', /伊勢自動車道/], ['chugoku', /中国自動車道/], ['sanyo', /山陽自動車道/], ['dai2shinmei', /第二神明/], ['dai2hanna', /第二阪奈/], ['minamihanna', /南阪奈/], ['keinawa', /京奈和|京奈道路/], ['kyototanba', /京都丹波|京都縦貫/], ['honshi', /神戸淡路鳴門|国道28号\(本四|国道28号（本四/], ['maizuru', /舞鶴若狭/], ['sakaisenboku', /堺泉北/], ['kanku', /関西空港/],
+  ['higashikyushu', /東九州/], ['kyushu', /九州縦貫|九州自動車道|宮崎自動車道/], ['kyushuodan', /九州横断|長崎自動車道|大分自動車道/], ['kanmon', /関門/],
+  ['doo', /道央自動車道/], ['doto', /道東自動車道/], ['sasson', /札樽/], ['shiribeshi', /後志/], ['hidaka', /日高自動車道|日高道/],
+  ['sendaitobu', /仙台東部/], ['sendainanbu', /仙台南部/], ['sendaihokubu', /仙台北部/], ['sanriku', /三陸/], ['yamagata', /^山形自動車道/],
+  ['hokuriku', /北陸自動車道/], ['banetsu', /磐越/], ['joshinetsu', /上信越/], ['nagano', /長野自動車道/], ['kitakanto', /北関東/], ['hachinohe', /八戸/], ['akita', /秋田自動車道/], ['nagoyaseto', /名古屋瀬戸/], ['chita', /知多半島道路|半田南知多公園線|名古屋半田線/],
+];
+export const expresswayKey = (name) => { const s = (name ?? '').normalize('NFKC'), x = EXPRESSWAYS_JP.find(([, re]) => re.test(s)); if (x) return `x:${x[0]}`; const i = EXPRESSWAYS.findIndex((re) => re.test(s)); return i < 0 ? null : `e${i}`; };
 
 const CLASS_KEY = { national: '*n', prefectural: '*p', major_local: '*p', municipal: '*p', residential: '*p' };
 /** 住宅地の道に足す割合（仮の値）。抜け道も、幹線へ出る所・横切る所で待つ */

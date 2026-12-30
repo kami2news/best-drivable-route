@@ -4,16 +4,17 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { overpassQuery, splitOverpass } from '../app/loader.js';
+import { F, TMP } from './region.mjs';
 
 const url = process.argv.slice(2).find((a) => a.startsWith('http')) || 'https://maps.mail.ru/osm/tools/overpass/api/interpreter';
-const B = JSON.parse(fs.readFileSync('data/regions/shutoken-blocks.json'));
+const B = JSON.parse(fs.readFileSync(F('blocks.json')));
 const lonOf = (x) => (x / 2 ** B.z) * 360 - 180;
 const latOf = (y) => { const n = Math.PI - (2 * Math.PI * y) / 2 ** B.z; return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); };
 const STEP = 0.1;
 // --add: 足した区画（/tmp/metro/kanto-new.json）だけを取り、いまのまとめに合流させる（DEC-034）
 const ADD = process.argv.includes('--add');
 const cells = new Map();
-for (const [x, y] of ADD ? JSON.parse(fs.readFileSync('/tmp/metro/kanto-new.json')).added : B.blocks) {
+for (const [x, y] of ADD ? JSON.parse(fs.readFileSync(`${TMP}/kanto-new.json`)).added : B.blocks) {
   const w = lonOf(x), e = lonOf(x + 1), n = latOf(y), s = latOf(y + 1);
   for (let lon = Math.floor(w / STEP) * STEP; lon < e; lon += STEP) for (let lat = Math.floor(s / STEP) * STEP; lat < n; lat += STEP) {
     const k = `${lon.toFixed(1)}_${lat.toFixed(1)}`;
@@ -48,7 +49,7 @@ const seen = new Set(), seenWay = new Set();
 const out = { meta: { source: 'OpenStreetMap contributors (ODbL) via Overpass API', base: [L0, A0], scale: K, bbox: B.bbox, date: null }, sig: [], poi: [], lc: [], bus: [] };
 let missing = 0;
 if (ADD) {
-  const old = JSON.parse(zlib.gunzipSync(fs.readFileSync('data/regions/shutoken-osm.json.gz'))), dx = Math.round((old.meta.base[0] - L0) * K), dy = Math.round((old.meta.base[1] - A0) * K);
+  const old = JSON.parse(zlib.gunzipSync(fs.readFileSync(F('osm.json.gz')))), dx = Math.round((old.meta.base[0] - L0) * K), dy = Math.round((old.meta.base[1] - A0) * K);
   out.meta.date = old.meta.date;
   for (const [x, y, ...r] of old.sig) { out.sig.push([x + dx, y + dy, ...r]); seen.add(`s${x + dx},${y + dy}`); }
   for (const [x, y, ...r] of old.poi) { out.poi.push([x + dx, y + dy, ...r]); seen.add(`p${x + dx},${y + dy},${r[1]}`); }
@@ -73,5 +74,5 @@ for (const k of keys) {
   }
 }
 const gz = zlib.gzipSync(JSON.stringify(out), { level: 9 });
-fs.writeFileSync('data/regions/shutoken-osm.json.gz', gz);
+fs.writeFileSync(F('osm.json.gz'), gz);
 console.log(`信号 ${out.sig.length}・施設 ${out.poi.length}・踏切 ${out.lc.length}・バス路線の道 ${out.bus.length}、${(gz.length / 1048576).toFixed(1)} MB（取れなかった区画 ${missing}）`);

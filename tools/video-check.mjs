@@ -11,15 +11,16 @@ import { applyTraffic } from '../prep/traffic.js';
 import { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS, PARAMS } from '../engine/index.js';
 import { prepare, search, summarize } from '../engine/router.js';
 import { linkTimeS } from '../engine/scoring.js';
+import { DIR, F, EVAL } from './region.mjs';
 
 const arg = (k, d = null) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const [si, sn] = arg('--shard', '0/1').split('/').map(Number), only = arg('--only');
-const DIR = 'data/regions/shutoken/', index = JSON.parse(fs.readFileSync(DIR + 'index.json')), gz = (f) => JSON.parse(zlib.gunzipSync(fs.readFileSync(f)));
-const hw = gz('data/regions/shutoken-expressway.json.gz'), traffic = gz('data/regions/shutoken-traffic.json.gz');
+const index = JSON.parse(fs.readFileSync(`${DIR}/index.json`)), gz = (f) => JSON.parse(zlib.gunzipSync(fs.readFileSync(f)));
+const hw = gz(F('expressway.json.gz')), traffic = gz(F('traffic.json.gz'));
 const n2 = 2 ** index.mainZ, tile = (lon, lat) => { const r = (lat * Math.PI) / 180; return [Math.floor(((lon + 180) / 360) * n2), Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n2)]; };
 const KX = 111320 * Math.cos((index.origin[1] * Math.PI) / 180), xy = ([lon, lat]) => [(lon - index.origin[0]) * KX, (lat - index.origin[1]) * 111320];
 const have = new Set(index.main), LAM = { lambdaLoad: 0, lambdaYen: 0 };
-const testOf = (road) => { if (road[0] === 'h' || road[0] === '@') { const re = new RegExp(road.slice(1)); return (l) => re.test((l.name ?? '').normalize('NFKC')); } const re = new RegExp(`${road[0] === 'n' ? '国道' : '[都県]道'}${road.slice(1)}号`); return (l) => re.test(l.ref ?? ''); };
+const testOf = (road) => { if (road[0] === 'h' || road[0] === '@') { const re = new RegExp(road.slice(1)); return (l) => re.test((l.name ?? '').normalize('NFKC')); } const re = new RegExp(`${road[0] === 'n' ? '国道' : '[都道府県]道'}${road.slice(1)}号`); return (l) => re.test(l.ref ?? ''); };
 
 /** 動画の点を囲む幹線の区画を読む（点と点の間は 1 区画ふくらませる） */
 function load(pts) {
@@ -28,7 +29,7 @@ function load(pts) {
   const nodes = new Map(), links = new Map();
   let bb = [999, 999, -999, -999];
   for (const k of keys) {
-    const c = readChunk(`${DIR}m/${k}.json.gz`), [x, y] = k.split('-').map(Number), lat = (v) => (180 / Math.PI) * Math.atan(Math.sinh(Math.PI * (1 - (2 * v) / n2)));
+    const c = readChunk(`${DIR}/m/${k}.json.gz`), [x, y] = k.split('-').map(Number), lat = (v) => (180 / Math.PI) * Math.atan(Math.sinh(Math.PI * (1 - (2 * v) / n2)));
     bb = [Math.min(bb[0], (x / n2) * 360 - 180), Math.min(bb[1], lat(y + 1)), Math.max(bb[2], ((x + 1) / n2) * 360 - 180), Math.max(bb[3], lat(y))];
     for (const nd of c.nodes) if (!nodes.has(nd.id) || nd.signal) nodes.set(nd.id, nd);
     for (const l of c.links) links.set(l.id, l);
@@ -47,7 +48,7 @@ function along(area, test) {
 const near = (nodes, at, r, k) => { const [x, y] = xy(at); return nodes.map((n) => [Math.hypot(n.x - x, n.y - y), n]).filter((d) => d[0] <= r).sort((a, b) => a[0] - b[0]).slice(0, k).map((d) => d[1]); };
 
 const rows = [];
-const { videos } = JSON.parse(fs.readFileSync('data/eval/video-points.json'));
+const { videos } = JSON.parse(fs.readFileSync(EVAL.points));
 for (const v of videos.filter((v, i) => (only ? v.id === only : i % sn === si))) {
   if (v.pts.length < 2) continue;
   const isHw = v.road[0] === 'h', test = testOf(v.road), base = load(v.pts.flatMap((p) => p.at.slice(0, isHw ? 1 : 9)));
@@ -61,6 +62,11 @@ for (const v of videos.filter((v, i) => (only ? v.id === only : i % sn === si)))
     const a = P[i - 1], b = P[i];
     let best = null;
     for (const s of a.nodes) for (const e of b.nodes) { if (s.id === e.id) continue; const arcs = search(ctx, s.id, e.id, LAM); if (!arcs) continue; const r = summarize(ctx, arcs); (best ??= []).push({ r, s, e, m: r.distanceM }); if (!isHw) break; }
+    // 上下別の線が離れている所では、近い 3 点がどれも反対向きの線のことがある。250 m 以内の点を広く試す
+    if (!best && !isHw) {
+      const wide = (p) => [...new Set(p.at.flatMap((q) => near(cand, q, 250, 14)))];
+      for (const s of wide(a)) for (const e of wide(b)) { if (s.id === e.id || (best && best.length >= 6)) continue; const arcs = search(ctx, s.id, e.id, LAM); if (!arcs) continue; const r = summarize(ctx, arcs); (best ??= []).push({ r, s, e, m: r.distanceM }); break; }
+    }
     // 番号が別の国道と重なる区間は、その道の番号だけではつながらないことがある。アプリの経路が直線の 1.35 倍までなら、それで代える
     let loose = false;
     if (!best && CTX) { const s = a.nodes[0], e = b.nodes[0], arcs = s.id !== e.id && search(CTX, s.id, e.id, LAM), r = arcs && summarize(CTX, arcs); if (r && r.distanceM < 1.35 * Math.hypot(s.x - e.x, s.y - e.y) + 300) { best = [{ r, s, e, m: r.distanceM }]; loose = true; } }

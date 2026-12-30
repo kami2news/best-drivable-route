@@ -1,7 +1,7 @@
 // 一方通行の取り違えを、道のつながりから直す（DEC-034）。使い方: node --max-old-space-size=9000 tools/fix-oneway.mjs [--dry]
 // ほかの道と交わらない点（つながる区間が 2 本だけ）で、一方通行が始まる・終わる、向きがぶつかる、は実際にはありえない。
 // 規制（JARTIC）や OpenStreetMap を区間に当てはめるときの誤りなので、次のように直す:
-//   - 向きがぶつかる所 → 短いほう（150 m まで）の向きを逆にする（例: 第二いろは坂のヘアピン 63 m。日光から上れなかった）
+//   - 向きがぶつかる所 → 短いほう（150 m まで、または長いほうの半分まで）の向きを逆にする（例: 第二いろは坂のヘアピン 63 m。日光から上れなかった）
 //   - 一方通行と両方向が混じるひと続き（交差点から次の交差点まで） → 長いほうにそろえる
 //       まず OpenStreetMap の向きで決める（ひと続きの半分以上が OSM の道に重なるとき）。なければ長さで決める:
 //       一方通行が短い: 両方向に戻す（例: 国道 299 号の橋 62 m。飯能→秩父が 2 倍の遠回りになっていた）
@@ -11,8 +11,9 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { readChunk, writeChunk } from './chunk-io.mjs';
 import { OsmRoadIndex, matchLink } from '../prep/enrich.js';
+import { DIR, F } from './region.mjs';
 
-const DIR = 'data/regions/shutoken', DRY = process.argv.includes('--dry'), MAX_M = 150;
+const DRY = process.argv.includes('--dry'), MAX_M = 150;
 const index = JSON.parse(fs.readFileSync(`${DIR}/index.json`)), have = new Set(index.chunks);
 const tileOf = (n) => { const z = 2 ** index.z, r = (n.lat * Math.PI) / 180; return `${Math.floor(((n.lon + 180) / 360) * z)}-${Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * z)}`; };
 
@@ -55,7 +56,7 @@ for (let i = 0; i < L.length; i++) {
   if ((f > 0) + (r > 0) + (two > 0) > 1) mixed.push({ ch, f, r, two });
 }
 // OpenStreetMap の向き: 1 = from→to だけ、-1 = to→from だけ、0 = 両方向。上下別の線が重なる所・道がない所は判断しない
-const osm = JSON.parse(zlib.gunzipSync(fs.readFileSync('data/regions/shutoken-osmroads.json.gz'))), roads = new OsmRoadIndex(osm, index.origin), want = new Set(mixed.flatMap((m) => m.ch.map(([j]) => L[j][0]))), osmDir = new Map();
+const osm = JSON.parse(zlib.gunzipSync(fs.readFileSync(F('osmroads.json.gz')))), roads = new OsmRoadIndex(osm, index.origin), want = new Set(mixed.flatMap((m) => m.ch.map(([j]) => L[j][0]))), osmDir = new Map();
 for (const k of index.chunks) {
   const c = readChunk(`${DIR}/c/${k}.json.gz`), hit = c.links.filter((l) => want.has(l.id) && !osmDir.has(l.id));
   if (!hit.length) continue;
@@ -75,7 +76,7 @@ for (const { ch, f, r, two } of mixed) {
   let dir; // null = 両方向、true/false = 続きの向き・逆
   if (sure) { dir = top === o2 ? null : top === of; byOsm++; }
   else if (Math.max(f, r) + Math.min(f, r) <= two) dir = null; // 一方通行のほうが短い
-  else if (Math.min(f, r) > MAX_M) continue; // どちらの向きも長い: 決められないので触らない
+  else if (Math.min(f, r) > MAX_M && Math.min(f, r) > Math.max(f, r) / 2) continue; // どちらの向きも同じくらい長い: 決められないので触らない（片方が半分以下なら短いほうを逆にする。例: 国道 322 号 金辺トンネルの南 259 m 対 822 m）
   else dir = f >= r;
   if (dir === null) { for (const [j] of ch) if (L[j][5]) off.add(L[j][0]); continue; }
   for (const [j, d] of ch) if (!L[j][5]) { if (!closed) on.set(L[j][0], d === dir); } else if (d !== dir) flip.add(L[j][0]);

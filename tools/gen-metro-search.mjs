@@ -8,9 +8,10 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { kindLabel } from '../app/search.js';
 import { decodeCompactOsm } from '../app/loader.js';
+import { F } from './region.mjs';
 
 const url = process.argv.slice(2).find((a) => a.startsWith('http')) || 'https://maps.mail.ru/osm/tools/overpass/api/interpreter';
-const B = JSON.parse(fs.readFileSync('data/regions/shutoken-blocks.json'));
+const B = JSON.parse(fs.readFileSync(F('blocks.json')));
 const STEP = 0.25;
 const q = (b) => `[out:json][timeout:120][bbox:${b[1]},${b[0]},${b[3]},${b[2]}];(
   nwr[name][railway~"^(station|halt)$"];
@@ -63,7 +64,7 @@ for (const c of cells) {
   }
 }
 // 道路網づくりで取った施設（コンビニ・スーパー・ガソリンスタンドなど）
-const osm = decodeCompactOsm(JSON.parse(zlib.gunzipSync(fs.readFileSync('data/regions/shutoken-osm.json.gz'))));
+const osm = decodeCompactOsm(JSON.parse(zlib.gunzipSync(fs.readFileSync(F('osm.json.gz')))));
 const KIND_OF = { コンビニ: 'コンビニ', スーパー: 'スーパー', ガソリンスタンド: 'ガソリンスタンド', 駅: '駅', 商業施設: '商業施設', ホームセンター: '店', ドラッグストア: '薬局・ドラッグストア', 薬局: '薬局・ドラッグストア', 病院: '病院・医院', 銀行: '銀行', 郵便局: '公共施設', 警察: '公共施設', 消防署: '公共施設', 役所: '公共施設', ファストフード: '飲食店', 飲食店: '飲食店', 車の販売店: '店', 学校: '学校' };
 for (const p of osm.pois) add(p.lon, p.lat, p.name, KIND_OF[p.kind] ?? '店');
 
@@ -80,7 +81,7 @@ for (const it of items) {
 }
 const out = { meta: { base: [W, S], scale: K, source: 'OpenStreetMap contributors (ODbL)', builtOn: new Date().toISOString().slice(0, 10) }, items: items.map((it) => (it[5] ? it : it.slice(0, 5))) };
 const gz = zlib.gzipSync(JSON.stringify(out), { level: 9 });
-fs.writeFileSync('data/regions/shutoken-search.json.gz', gz);
+fs.writeFileSync(F('search.json.gz'), gz);
 const byKind = {};
 for (const it of items) byKind[it[3]] = (byKind[it[3]] || 0) + 1;
 console.log(`索引 ${items.length} 件（地名 ${places.length}）、${(gz.length / 1048576).toFixed(1)} MB`, byKind);

@@ -20,6 +20,8 @@ export function signOf({ highway = '', ref, name, officialName }) {
   const nums = [...new Set(String(ref ?? '').split(/[;,]/).map((s) => s.trim().toUpperCase()).filter(Boolean))];
   const digits = nums.filter((n) => /^\d{1,3}$/.test(n)), text = `${name ?? ''} ${officialName ?? ''}`;
   if (highway === 'motorway') {
+    // 関東の外の都市高速（阪神・名古屋・福岡・北九州・広島）も同じ形の標識（DEC-039）
+    if (/阪神高速|名古屋高速|(福岡|北九州)(都市)?高速|広島高速/.test(text)) { const m = nums.map((n) => n.replace(/^[A-Z]{1,3}(?=\d)/, '')).filter((n) => /^(\d{1,2}|[RC])$/.test(n)); return m.length ? { kind: 'met', nums: [...new Set(m)].slice(0, 2) } : null; }
     if (/首都高|首都高速/.test(text)) { const m = nums.filter((n) => /^(\d{1,2}|C[12]|K\d|S\d|B|Y)$/.test(n)); return m.length ? { kind: 'met', nums: m.slice(0, 2) } : null; }
     const e = nums.filter((n) => /^(E\d{1,2}A?|C[34]|CA)$/.test(n));
     if (e.length) return { kind: 'exp', nums: e.slice(0, 1) };

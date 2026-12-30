@@ -58,7 +58,7 @@ if (import.meta.filename === process.argv[1]) {
     for (const v of videos) for (const l of v.legs) if (l.fail && !refs[key(l)]) { try { refs[key(l)] = Math.round(JSON.parse(execFileSync('curl', ['-sS', '-m', '30', '--retry', '3', '--retry-all-errors', `https://router.project-osrm.org/route/v1/driving/${key(l)}?overview=false&exclude=motorway`.replace('&exclude=motorway', '')])).routes[0].distance); } catch { /* 次に流したときに取り直す */ } await new Promise((r) => setTimeout(r, 700)); }
     fs.writeFileSync(REF, JSON.stringify(refs, null, 1) + '\n');
   }
-  const out = verdict(videos, read(arg('--pairs')), Object.keys(JSON.parse(fs.readFileSync('data/eval/areas.json')).areas));
+  const out = verdict(videos, read(arg('--pairs')), Object.keys(JSON.parse(fs.readFileSync(arg('--areas', 'data/eval/areas.json'))).areas).filter((a, i, all) => !arg('--region') || JSON.parse(fs.readFileSync(arg('--areas'))).areas[a].region === arg('--region')));
   if (!process.argv.includes('--quiet')) for (const a of out) console.log(`${a.verdict}\t${a.area}\t組 ${a.pairs - a.badPairs.length}/${a.pairs}\t動画 ${a.legsOk}/${a.legs} 区間・${a.km} km・投稿者 ${a.authors || '—'}${a.gaps.length ? `\n   つながり: ${a.gaps.join('／')}` : ''}${!a.route ? `\n   経路: ${a.badPairs.join('／')}` : ''}${!a.time ? `\n   時間: ${a.badLegs.join('／')}` : ''}`);
   const n = (v) => out.filter((a) => a.verdict === v).length;
   console.log(`大丈夫 ${n('大丈夫')}・動画が足りない ${n('動画が足りない')}・要確認 ${n('要確認')}`);

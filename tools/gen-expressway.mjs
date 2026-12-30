@@ -9,12 +9,13 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { readChunk } from './chunk-io.mjs';
-import { tollSysByName } from '../prep/expressway.js';
-import { OsmRoadIndex, matchLink, refText, prefOfTokyo } from '../prep/enrich.js';
+import { tollSysOf, spreadTollSys } from './toll-sys.mjs';
+import { OsmRoadIndex, matchLink, refText } from '../prep/enrich.js';
+import { DIR, F, prefOf } from './region.mjs';
 
-const DIR = 'data/regions/shutoken', OUT = 'data/regions/shutoken-expressway.json.gz';
+const OUT = F('expressway.json.gz');
 const gunz = (f) => JSON.parse(zlib.gunzipSync(fs.readFileSync(f)));
-const osm = gunz('data/regions/shutoken-osmroads.json.gz');
+const osm = gunz(F('osmroads.json.gz'));
 const index = JSON.parse(fs.readFileSync(`${DIR}/index.json`));
 const origin = index.origin, [L0, A0] = osm.meta.base, K = osm.meta.scale;
 const mLon = 111320 * Math.cos((origin[1] * Math.PI) / 180), mLat = 111320;
@@ -50,11 +51,11 @@ const inM = new Set(ways.filter((w) => /^motorway/.test(w.highway) || (/^trunk/.
   }
 }
 // ---- 1b. 新しい一般道: 抜けている部分だけを切り出して足す
-const NEW = 'data/regions/shutoken-newroads.json';
+const NEW = F('newroads.json');
 const newRuns = new Map();
 if (fs.existsSync(NEW)) {
   const nr = JSON.parse(fs.readFileSync(NEW));
-  if (nr.count !== osm.ways.length) throw new Error('shutoken-newroads.json が OSM のまとめと合いません。tools/find-new-roads.mjs を流し直してください。');
+  if (nr.count !== osm.ways.length) throw new Error('newroads.json が OSM のまとめと合いません。tools/find-new-roads.mjs を流し直してください。');
   for (const [i, runs] of nr.ways) {
     if (inM.has(i)) continue;
     newRuns.set(i, runs);
@@ -115,7 +116,7 @@ console.log(`線の端のすき間をつないだ所 ${alias.size}`);
 
 // ---- 出入口の先が、手元のデータにない道（名前などのない一般道）につながる点: OpenStreetMap に種別を聞いて取っておく
 // 一般道（tertiary・unclassified・residential など）につながれば出入口、service だけならサービスエリアの構内などとみて、つながない
-const ENDS = 'data/regions/shutoken-expressway-ends.json';
+const ENDS = F('expressway-ends.json');
 const ends = fs.existsSync(ENDS) ? JSON.parse(fs.readFileSync(ENDS)) : { source: osm.meta.source, points: {} };
 {
   const aliased = new Set([...alias.keys(), ...alias.values()]);
@@ -157,46 +158,9 @@ const ends = fs.existsSync(ENDS) ? JSON.parse(fs.readFileSync(ENDS)) : { source:
 }
 
 // ---- 有料の別と料金の体系
-const HIGH = (w) => {
-  if (w.surface) return null;
-  if (!w.toll) return /_link$/.test(w.highway) ? undefined : null; // 有料の印がない連絡路は、となりから決める
-  const n = w.name ?? '';
-  const lon = L0 + w.p[0][0] / K, lat = A0 + w.p[0][1] / K;
-  const own = tollSysByName(n);
-  if (own) return own;
-  if (/首都高速/.test(n)) return 'shutoko';
-  if (/アクアライン(?!連絡道)/.test(n)) return 'aqualine';
-  if (/^(B|S\d|K\d|C1|C2|\d{1,2})$/.test(w.ref ?? '') && !n && /^motorway/.test(w.highway)) return 'shutoko';
-  if (/新湘南|白糸ハイランド|箱根|芦ノ湖|伊豆|三浦縦貫|本町山中|真鶴|銚子連絡|東富士|大橋有料|西湘/.test(n)) return 'local';
-  // 大都市近郊区間（割高の単価）と普通区間の境: 東名は厚木、中央道は八王子、東関東道は成田
-  if (/東名高速/.test(n) && !/新東名/.test(n)) return lon > 139.36 ? 'nexcoUrban' : 'nexco';
-  if (/中央自動車道/.test(n)) return lon > 139.31 ? 'nexcoUrban' : 'nexco';
-  if (/東関東/.test(n)) return lon < 140.34 ? 'nexcoUrban' : 'nexco';
-  // 関越は東松山、東北道は加須、常磐道は谷田部まで（DEC-034）
-  if (/関越/.test(n)) return lat < 36.03 ? 'nexcoUrban' : 'nexco';
-  if (/東北自動車道/.test(n)) return lat < 36.115 ? 'nexcoUrban' : 'nexco';
-  if (/常磐/.test(n)) return lat < 36.03 ? 'nexcoUrban' : 'nexco';
-  if (/外環|首都圏中央連絡|京葉道路|第三京浜|横浜新道|横浜横須賀|新空港/.test(n)) return 'nexcoUrban';
-  if (n) return /^motorway/.test(w.highway) || /小田原厚木/.test(n) ? 'nexco' : 'local';
-  return undefined; // 名前のない連絡路: となりから決める
-};
+const HIGH = (w) => (w.surface ? null : tollSysOf({ ...w, lon: L0 + w.p[w.p.length >> 1][0] / K, lat: A0 + w.p[w.p.length >> 1][1] / K }));
 for (const w of M) w.sys = HIGH(w);
-{
-  const at = new Map();
-  for (const w of M) if (!w.surface) for (const q of w.p) if (isNode(q)) { const k = key(q); if (!at.has(k)) at.set(k, []); at.get(k).push(w); }
-  for (let n = 1; n;) {
-    n = 0;
-    const set = [];
-    for (const w of M) if (w.sys === undefined) {
-      const around = [w.p[0], w.p.at(-1)].flatMap((q) => at.get(key(q)) || []).map((o) => o.sys);
-      if (!w.toll && around.includes(null)) { set.push([w, null]); continue; } // 無料の道につながる連絡路は無料
-      const near = around.filter(Boolean);
-      if (near.length) set.push([w, near.find((s) => s !== 'shutoko' && s !== 'aqualine') ?? near[0]]);
-    }
-    for (const [w, s] of set) { w.sys = s; n++; }
-  }
-  for (const w of M) if (w.sys === undefined) w.sys = w.toll ? 'nexco' : null;
-}
+spreadTollSys(M.filter((w) => !w.surface), (w) => w.p.filter(isNode).map(key));
 
 // ---- 3. 一般道とつなぐ
 const contacts = [...use].filter(([, e]) => e.other.length && e.m).map(([k, e]) => ({ k, near: e.surface === e.m, x: unkey(k)[0], y: unkey(k)[1], other: e.other.map(([i, at]) => ({ w: ways[i], at })) }));
@@ -215,7 +179,6 @@ const idxSurface = new OsmRoadIndex({ meta: osm.meta, ways: osm.ways.filter((_, 
 const mSet = new Set([...inM].map((i) => idxAll.ways[i]));
 const idxM = new OsmRoadIndex({ meta: osm.meta, ways: osm.ways.filter((_, i) => inM.has(i)) }, origin);
 const drop = new Set(), free = new Set(), keep = new Set(), fix = {};
-const prefOf = prefOfTokyo(JSON.parse(fs.readFileSync('data/regions/tokyo-mainland.json')).ring);
 const GENERIC = { national: '国道', prefectural: '県道', major_local: '県道', municipal: '市道' };
 let dropKm = 0;
 for (const f of index.main) {
@@ -339,6 +302,8 @@ function simplify(p) {
   }
   return p.filter((_, i) => keep[i]);
 }
+/** 都市高速（最高速度の印がないとき 60 km/h、番号だけの路線番号もそのまま使う） */
+const CITY = new Set(['shutoko', 'hanshin', 'nagoyaExp', 'fukuokaExp', 'kitakyushuExp']);
 const num = (v) => { const m = /^(\d{2,3})$/.exec(String(v ?? '').trim()); const n = m ? Number(m[1]) : NaN; return n >= 20 && n <= 120 ? n : null; };
 const nodeOf = (q0) => {
   const k = alias.get(key(q0)) ?? key(q0), q = unkey(k);
@@ -351,9 +316,9 @@ for (const { w, p } of segs) {
   if (a === b) continue;
   const ramp = /_link$/.test(w.highway), sp = num(w.maxspeed);
   const cls = /^trunk/.test(w.highway) ? 0 : /^(primary|secondary)/.test(w.highway) ? 1 : 2; // 国道・県道・市道
-  const speed = sp ?? (w.surface ? [50, 40, 30][cls] : ramp ? 40 : w.sys === 'shutoko' ? 60 : /^motorway/.test(w.highway) ? 80 : 60);
+  const speed = sp ?? (w.surface ? [50, 40, 30][cls] : ramp ? 40 : CITY.has(w.sys) ? 60 : /^motorway/.test(w.highway) ? 80 : 60);
   const name = w.name ? w.name.split(';')[0].replace(/\s*[（(][^）)]*[A-Za-z][^）)]*[）)]\s*$/, '').replace(/^アネスト岩田\s*/, '').trim() : null;
-  const ref = w.ref ? w.ref.split(/[;,]/).map((s) => s.trim()).filter((s) => /^[A-Z]+\d*[A-Z]?$/.test(s) || w.sys === 'shutoko')[0] ?? w.ref.split(/[;,]/).map((s) => (/^\d+$/.test(s.trim()) ? `国道${s.trim()}号` : s.trim()))[0] : null;
+  const ref = w.ref ? w.ref.split(/[;,]/).map((s) => s.trim()).filter((s) => /^[A-Z]+\d*[A-Z]?$/.test(s) || CITY.has(w.sys))[0] ?? w.ref.split(/[;,]/).map((s) => (/^\d+$/.test(s.trim()) ? `国道${s.trim()}号` : s.trim()))[0] : null;
   const refS = w.surface ? refText(idxAll.ways[w.src], { roadClass: ['national', 'prefectural', 'municipal'][cls] }, prefOf) : ref;
   const kind = w.surface ? 2 + cls + (w.oneway ? 0 : 3) : ramp ? 1 : 0; // 2〜4: 新しい国道・県道・市道（一方通行）、5〜7: 同じく両方向
   const s = simplify(p), d = [];

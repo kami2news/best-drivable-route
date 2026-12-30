@@ -8,7 +8,9 @@ const md = (s) => { const m = /^\d+-(\d+)-(\d+)/.exec(s); return `${+m[1]}/${+m[
 /** その日に閉まっているか。閉まっていれば { label, estimated }、いなければ null */
 export function closedOn(item, date) {
   const t = date.getTime();
-  for (let y = 0; y <= 10; y++) if (t >= at(item.from, y) && t < at(item.to, y)) return { label: `${md(item.from)}〜${md(item.to)} 冬期閉鎖`, until: md(item.to), estimated: y > 0 };
+  // 夜だけ閉まる道（hours: [19, 7] など、日本時間。DEC-039）
+  if (item.hours) { const h = new Date(t + 9 * 3600e3).getUTCHours(), [a, b] = item.hours; if (!(a > b ? h >= a || h < b : h >= a && h < b)) return null; }
+  for (let y = 0; y <= 10; y++) if (t >= at(item.from, y) && t < at(item.to, y)) return { label: `${md(item.from)}〜${md(item.to)}${item.hours ? `の夜（${item.hours[0]} 時〜${item.hours[1]} 時） 冬期閉鎖` : ' 冬期閉鎖'}`, until: md(item.to), estimated: y > 0 };
   return null;
 }
 

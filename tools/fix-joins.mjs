@@ -15,8 +15,9 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { readChunk, writeChunk } from './chunk-io.mjs';
 import { OsmRoadIndex, matchLink } from '../prep/enrich.js';
+import { DIR, F } from './region.mjs';
 
-const DIR = 'data/regions/shutoken', DRY = process.argv.includes('--dry'), index = JSON.parse(fs.readFileSync(`${DIR}/index.json`));
+const DRY = process.argv.includes('--dry'), index = JSON.parse(fs.readFileSync(`${DIR}/index.json`));
 const MAJOR = /^(national|prefectural|major_local)$/, my = 111320, mx = my * Math.cos((index.origin[1] * Math.PI) / 180);
 const turned = new Map(), twin = new Map(), nodes = new Map(), links = new Set(); // 交差点 → { x, y, lat, lon, 境の種類ごとの側, 国道・県道の区間 }
 const lineOf = (lat, lon) => { const out = [], a = lat * 120, b = lon * 80; if (Math.abs(a - Math.round(a)) / 120 * my < 4) out.push(['y', Math.round(a)]); if (Math.abs(b - Math.round(b)) / 80 * mx < 4) out.push(['x', Math.round(b)]); return out; };
@@ -54,22 +55,30 @@ for (const [b, a] of into) nodes.get(a).arcs.push(...nodes.get(b).arcs);
 console.log(`1 m 違いの同じ交差点 ${tw} 組`);
 console.log(`図郭の境でつなぐ交差点 ${into.size} 組（うち国道・県道どうし ${maj}）`);
 // ---- 1c. 逆にした向きの食い違い
-const undo = new Set(), root = (id) => into.get(id) ?? id, queue = [...new Set([...turned.values()].flat().map(root))];
-while (queue.length) {
-  const e = nodes.get(queue.pop());
-  if (!e) continue;
-  const M = e.arcs.filter((a) => a[3]);
-  if (M.length < 2 || !M.every((a) => a[2]) || !(M.every((a) => a[1]) || M.every((a) => !a[1]))) continue;
-  const F = M.filter((a) => turned.has(a[0]) && !undo.has(a[0]));
-  if (!F.length || F.length === M.length) continue;
-  for (const f of F) { undo.add(f[0]); for (const n of turned.get(f[0]).map(root)) { for (const a of nodes.get(n)?.arcs ?? []) if (a[0] === f[0]) a[1] = !a[1]; queue.push(n); } }
+// 戻すと隣とも食い違うときは順に戻していく。最後まで食い違いが消えないなら、その並びは戻さない（国道 322 号 金辺トンネルの南で、戻しかけて向きがぶつかったままになっていた）
+const undo = new Set(), root = (id) => into.get(id) ?? id;
+const clash = (e) => { const M = e?.arcs.filter((a) => a[3]) ?? []; return M.length >= 2 && M.every((a) => a[2]) && (M.every((a) => a[1]) || M.every((a) => !a[1])) ? M : null; };
+const flipArc = (id) => { for (const n of turned.get(id).map(root)) for (const a of nodes.get(n)?.arcs ?? []) if (a[0] === id) a[1] = !a[1]; };
+let kept = 0;
+for (const start of new Set([...turned.values()].flat().map(root))) {
+  const mine = [], queue = [start];
+  let stuck = false;
+  while (queue.length && !stuck) {
+    const M = clash(nodes.get(queue.pop()));
+    if (!M) continue;
+    const F = M.filter((a) => turned.has(a[0]) && !undo.has(a[0]));
+    if (!F.length || F.length === M.length) { stuck = mine.length > 0; continue; }
+    for (const f of F) { undo.add(f[0]); mine.push(f[0]); flipArc(f[0]); queue.push(...turned.get(f[0]).map(root)); }
+  }
+  if (stuck) { for (const id of mine) { undo.delete(id); flipArc(id); } kept++; }
 }
+if (kept) console.log(`戻しても食い違いが消えないので、逆にしたままの並び ${kept}`);
 console.log(`逆にした向きを元に戻す ${undo.size} 区間（逆にした区間 ${turned.size}）`);
 // ---- 2. 出る道だけ・入る道だけの交差点
 const suspect = new Map(); // 区間 → その交差点
 let conflict = 0;
 for (const [id, e] of nodes) { if (into.has(id)) continue; const M = e.arcs.filter((a) => a[3]); if (M.length < 2 || !M.every((a) => a[2])) continue; if (M.every((a) => a[1]) || M.every((a) => !a[1])) { conflict++; for (const a of M) suspect.set(a[0], id); } }
-const osm = JSON.parse(zlib.gunzipSync(fs.readFileSync('data/regions/shutoken-osmroads.json.gz'))), roads = new OsmRoadIndex(osm, index.origin), both = new Set(), seen = new Set();
+const osm = JSON.parse(zlib.gunzipSync(fs.readFileSync(F('osmroads.json.gz')))), roads = new OsmRoadIndex(osm, index.origin), both = new Set(), seen = new Set();
 let m0 = 0;
 for (const k of index.chunks) {
   const c = readChunk(`${DIR}/c/${k}.json.gz`), hit = c.links.filter((l) => suspect.has(l.id) && !seen.has(l.id));
@@ -126,7 +135,7 @@ if (!DRY && wrong.size) for (const kind of ['c', 'm']) for (const f of fs.readdi
 cache.clear();
 const E = new Map(), done4 = new Set(), minor = new Map(); // 交差点 → [出る, 入る, 国道・県道の本数, x, y, lat, lon, 一方通行の道の名前]
 const hwEnds = new Set();
-{ const { decodeExpressway } = await import('../prep/expressway.js'); for (const l of decodeExpressway(JSON.parse(zlib.gunzipSync(fs.readFileSync('data/regions/shutoken-expressway.json.gz')))).links) if (!l.newRoad) { hwEnds.add(l.from); hwEnds.add(l.to); } }
+{ const { decodeExpressway } = await import('../prep/expressway.js'); for (const l of decodeExpressway(JSON.parse(zlib.gunzipSync(fs.readFileSync(F('expressway.json.gz'))))).links) if (!l.newRoad) { hwEnds.add(l.from); hwEnds.add(l.to); } }
 for (const k of index.chunks) {
   const c = readChunk(`${DIR}/c/${k}.json.gz`), nd = new Map(c.nodes.map((n) => [n.id, n]));
   for (const l of c.links) {
@@ -156,5 +165,5 @@ if (!DRY) for (const k of index.main) { const file = `${DIR}/m/${k}.json.gz`, c 
 console.log(`幹線だけの区画に足す短い市道 ${conn.size}（足した ${put}）`);
 const ends = [];
 for (const [id, e] of E) if (e[7] && !hwEnds.has(id) && (e[0] === 0 || e[1] === 0)) ends.push([e[0] === 0 ? 'out' : 'in', e[7], +e[5].toFixed(5), +e[6].toFixed(5)]);
-if (!DRY) fs.writeFileSync('data/regions/shutoken-ends.json', JSON.stringify(ends) + '\n');
+if (!DRY) fs.writeFileSync(F('ends.json'), JSON.stringify(ends) + '\n');
 console.log(`先のない・入口のない国道・県道の一方通行 ${ends.length}（番号のある道 ${ends.filter((e) => /号/.test(e[1])).length}）`);

@@ -1,9 +1,10 @@
-// 実地図版（DEC-016）: 関東の 1 都 6 県（DEC-029・034）で、実際の道路データから経路を出す。
+// 実地図版（DEC-016）: 関東（DEC-029・034）と、札幌・仙台・名古屋・関西・福岡の都市圏（DEC-039）で、実際の道路データから経路を出す。
 // 流れ: 出発地（現在地・住所検索・地図をタップ）と目的地を決める → 車両を選ぶ → 経路を探す
 //       → 候補を比べる（自動では案内を始めない。要件 2-1）→ 案内開始（GPS で現在地を追う）
 import { RoadGraph, DEFAULT_OPTIONS, resolveWidth, describeVehicle, PARAMS_STATUS } from '../engine/index.js';
 import { VEHICLE_SPECS, specName, specToVehicle } from '../data/vehicles.js';
-import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, toLonLat, searchPlaces, regionIndex, chunkKeysFor, fetchMapChunk, loadRoadSigns } from './loader.js';
+import { LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, toLonLat, searchPlaces, regionIndex, chunkKeysFor, fetchMapChunk, loadRoadSigns } from './loader.js';
+import { REGIONS, nearestRegion, outlineOf, regionById, regionNames, regionsAt, regionsFor } from './regions.js';
 import { signName, signUrl } from './signs.js';
 import { unpackSigns } from '../prep/roadsigns.js';
 import { planTripAsync, closuresBetween, needsWider } from './trip.js';
@@ -39,12 +40,23 @@ const vehicle = () => { const s = VEHICLE_SPECS.find((x) => x.id === state.vehic
 // ---------------------------------------------------------------- 地図（ナビ用に描き直した地理院ベクトル地図）
 let follow = true;
 const nm = await createNavMap('map', {
-  center: [139.535, 35.475], zoom: 12.5, region: REGION.bbox,
+  center: [139.535, 35.475], zoom: 12.5, region: REGIONS.filter((r) => r.ready).flatMap(outlineOf),
   onClick: (at) => onMapClick(at),
   onUserMove: () => { if (state.nav && follow) { follow = false; render(); } },
 });
 nm.onAltClick = (id) => select(id);
-loadRoadSigns(BASE).then((d) => nm.setSigns(unpackSigns(d))).catch((e) => console.warn('道路番号を読めませんでした', e));
+// 道路番号の標識: 全国の高速道路と、地図に出ている都市圏のぶん（DEC-039）
+const signSets = new Map();
+const showSigns = () => {
+  const b = nm.map.getBounds(), c = nm.map.getCenter(), ids = new Set(['japan', nearestRegion({ lon: c.lng, lat: c.lat }).id]);
+  for (const r of REGIONS) if (r.ready && r.bbox[0] < b.getEast() && r.bbox[2] > b.getWest() && r.bbox[1] < b.getNorth() && r.bbox[3] > b.getSouth()) ids.add(r.id);
+  for (const id of ids) if (!signSets.has(id)) {
+    signSets.set(id, []);
+    loadRoadSigns(BASE, id).then((d) => { signSets.set(id, unpackSigns(d).features); nm.setSigns({ type: 'FeatureCollection', features: [...signSets.values()].flat() }); }).catch((e) => console.warn('道路番号を読めませんでした', id, e));
+  }
+};
+nm.map.on('moveend', showSigns);
+showSigns();
 globalThis.navMap = nm.map; // 確認用（開発者ツールから地図を動かす）
 const detailCtl = attachMapDetail(nm, { base: BASE });
 const inset = nm.createInset(document.getElementById('inset'));
@@ -52,6 +64,13 @@ const inset = nm.createInset(document.getElementById('inset'));
 const mapOpts = store.get('navi-live.mapopts', { poiKinds: ['fuel', 'grocery'], north: false, b3d: false });
 nm.setOptions(mapOpts);
 const LL = (p) => [p.lon, p.lat];
+// 見出しの「地域」: 地図のある都市圏を出し、選ぶとそこへ動く（DEC-039）
+const areaSel = document.getElementById('area');
+areaSel.innerHTML = REGIONS.filter((r) => r.ready).map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join('');
+const showArea = () => { const c = nm.map.getCenter(); areaSel.value = nearestRegion({ lon: c.lng, lat: c.lat }).id; };
+areaSel.addEventListener('change', () => { nm.map.jumpTo({ center: regionById(areaSel.value).center, zoom: 11.5 }); });
+nm.map.on('moveend', showArea);
+showArea();
 const drawPins = () => nm.setPins(state.from && LL(state.from), state.to && LL(state.to), state.vias.map(LL));
 
 // ---------------------------------------------------------------- 道路を押して詳しい情報を見る（DEC-031）
@@ -66,10 +85,12 @@ async function findRoadAt([lon, lat]) {
     const hit = linkNear(net.area.links, (id) => { const n = net.graph.node(id); return n && [n.x, n.y]; }, p, tolM);
     if (hit) return { link: hit.link, origin: net.origin, coords: linkCoords(net, hit.link), nodeLL: (id) => { const n = net.graph.node(id); return [n.lon, n.lat]; } };
   }
-  const { dir, index } = await regionIndex({ base: BASE });
+  const region = regionsAt({ lon, lat })[0];
+  if (!region) return null;
+  const { dir, index } = await regionIndex({ base: BASE, region });
   const d = tolM / 111320;
   const keys = chunkKeysFor(index, [lon - d * 1.3, lat - d, lon + d * 1.3, lat + d]).slice(0, 4);
-  const chunks = await Promise.all(keys.map((k) => fetchMapChunk(BASE, dir, k, index.z)));
+  const chunks = await Promise.all(keys.map((k) => fetchMapChunk(BASE, dir, k, index.z, undefined, region)));
   const nodes = new Map(), links = [];
   for (const c of chunks) { for (const n of c.nodes) nodes.set(n.id, n); links.push(...c.links); }
   const o = index.origin;
@@ -114,7 +135,7 @@ async function onMapClick([lon, lat]) {
   div.className = 'map-pop';
   const pickHtml = state.nav ? '' : inRegion(p)
     ? `<div class="row map-pop__go"><button type="button" class="km1-btn km1-btn--primary" data-k="to">ここを目的地にする</button>${state.to && state.vias.length < MAX_VIAS ? '<button type="button" class="km1-btn" data-k="via">ここに寄る</button>' : ''}<button type="button" class="km1-btn" data-k="from">ここを出発地にする</button></div>`
-    : '<span>対象の地域（点線の枠）の外です。</span>';
+    : '<span>使える範囲（点線の枠）の外です。</span>';
   div.innerHTML = `<div class="road-slot"><p class="note">道路を調べています…</p></div>${pickHtml}`;
   div.addEventListener('click', (e2) => {
     const k = e2.target.closest('button')?.dataset.k;
@@ -176,7 +197,7 @@ function useHere() {
   navigator.geolocation.getCurrentPosition((pos) => {
     state.loading = null;
     const pt = { lon: pos.coords.longitude, lat: pos.coords.latitude, label: '現在地' };
-    if (!inRegion(pt)) { edit = 'from'; state.error = `現在地が${REGION.name}の外です。出発地を探して選んでください。`; render(); return; }
+    if (!inRegion(pt)) { edit = 'from'; state.error = `現在地が使える範囲（${regionNames()}）の外です。出発地を探して選んでください。`; render(); return; }
     state.error = null;
     setPoint('from', pt);
   }, (err) => { state.loading = null; edit = 'from'; state.error = `現在地を取得できませんでした（${err.message}）。出発地を探して選んでください。`; render(); }, { enableHighAccuracy: true, timeout: 15000 });
@@ -187,13 +208,17 @@ function useHere() {
 const covers = (outer, inner) => outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3];
 
 async function ensureNetwork(points, wide = false) {
-  const need = boundsFor(points, 500);
-  if (!wide && state.net && covers(state.net.bbox, need)) return state.net;
+  const { regions, outside } = regionsFor(points), across = regions.length !== 1 || outside.length > 0;
+  // 都市圏の中は、読んだ範囲に入っていれば使い回す。都市圏をまたぐときは、読んだ地点と都市圏が同じときだけ
+  const near = (p) => state.net.points.some((q) => Math.hypot((p.lon - q.lon) * 91000, (p.lat - q.lat) * 111000) < 500);
+  if (!wide && state.net && (across ? !!state.net.regions && regions.every((r) => state.net.regions.includes(r.id)) && points.every(near)
+    : state.net.region === regions[0].id && covers(state.net.bbox, boundsFor(points, 500, regions[0])))) return state.net;
   state.loading = { msg: '準備中', ratio: 0.05 };
   render();
   const onProgress = (msg, ratio) => { state.loading = { msg, ratio }; renderProgress(); };
   let net;
   try { net = await loadRegionChunks(points, { base: BASE, onProgress, date: new Date(), wide }); net.wide = wide; } catch (e) {
+    if (e.fatal || across || regions[0].id !== 'shutoken') throw e;
     console.warn('前もって作った道路網を読めないため、その場で組み立てます', e);
     net = null;
   }
@@ -203,6 +228,7 @@ async function ensureNetwork(points, wide = false) {
   }
   console.info('道路網', net.stats);
   net.graph = new RoadGraph(net.area);
+  net.points = points;
   state.net = net;
   drawRegulations();
   return net;
@@ -302,6 +328,7 @@ async function findRoutes() {
     state.trafficUsed = net.traffic ? traffic : null;
     state.snap = { ...snap, facility };
     state.trip = trip;
+    if (!res.ok && net.regions) res.message = `${res.message}都市圏をまたぐ経路は、高速道路を使う設定で探してください。`;
     state.result = res;
     state.selected = res.ok ? res.candidates[0].id : null;
     say(res.ok ? `候補が ${res.candidates.filter((c) => !c.sameAs).length} 件見つかりました。` : res.message);
@@ -589,15 +616,19 @@ function hitsHtml(k) {
   if (!hits.length) return '<p class="note">見つかりませんでした。地図をタップして選ぶこともできます。</p>';
   return `<ul role="list" class="km1-list km1-list--dividers" aria-label="候補の場所">${hits.map((h, i) => `<li class="km1-li"><button type="button" class="km1-li__primary" data-hit="${k}:${i}">
     <span class="km1-li__lead">${ki('location')}</span><span class="km1-li__text"><span class="km1-li__title">${esc(h.name)}</span>
-    <span class="km1-li__desc">${esc([h.sub, h.in ? '' : '対象の地域の外'].filter(Boolean).join('　'))}</span></span>
+    <span class="km1-li__desc">${esc([h.sub, h.in ? '' : '使える範囲の外'].filter(Boolean).join('　'))}</span></span>
     ${h.distM != null ? `<span class="km1-li__meta">${num(fmtDist(h.distM).replace(' ', '&nbsp;'))}</span>` : ''}</button></li>`).join('')}</ul>`;
 }
 const renderHits = (k) => { const el = document.getElementById(`hits-${k}`); if (el) el.innerHTML = hitsHtml(k); };
 /** 探す: 地域の索引（施設・駅・バス停）を先に、国土地理院の住所・地名検索を後に。近い順 */
-const SEARCH_URLS = ['data/regions/shutoken-search.json.gz', 'data/regions/yokohama-west-search.json.gz'].map((u) => new URL(u, BASE).href);
+// 索引は都市圏ごと（地図の中心・選んだ地点のある所）と、全国の駅・空港・観光地（どこからでも探せるように。DEC-039）
+const searchUrls = () => {
+  const ids = new Set([nearPoint(), state.from, state.to].filter(Boolean).map((p) => nearestRegion(p).id));
+  return [...[...ids].map((id) => `${id}-search`), ...(ids.has('shutoken') ? ['yokohama-west-search'] : []), 'japan-search'].map((f) => new URL(`data/regions/${f}.json.gz`, BASE).href);
+};
 function nearPoint() { const c = nm.map.getCenter(); return state.from && state.from.label !== '現在地' ? { lon: c.lng, lat: c.lat } : state.from ?? { lon: c.lng, lat: c.lat }; }
 async function localHits(q) {
-  const lists = await Promise.all(SEARCH_URLS.map((u) => loadSearchIndex(u).catch(() => [])));
+  const lists = await Promise.all(searchUrls().map((u) => loadSearchIndex(u).catch(() => [])));
   const hits = searchIndex(lists.flat(), q, nearPoint(), 30);
   const seen = new Set();
   return hits.filter((h) => { const key = `${h.name}|${Math.round(h.lon * 500)}|${Math.round(h.lat * 500)}`; return seen.has(key) ? false : seen.add(key); }).slice(0, 12);
@@ -842,7 +873,7 @@ function screenPlan() {
           <li><i style="--legend:var(--red-600)"></i>通行止め</li><li><i class="dash" style="--legend:var(--orange-700)"></i>時間帯規制</li><li><i style="--legend:var(--brand)"></i>経路</li><li><i style="--legend:var(--magenta-700, var(--danger))"></i>この車には狭い道（拡大時）</li>
         </ul>
       </div></div></div>
-    <p class="note">${esc(REGION.name)}で使えます。判定に使った車両：${esc(describeVehicle(vehicle()))}。運転負荷の係数は${PARAMS_STATUS}です。規制は JARTIC のデータで、すべてではありません。実際の運転では現地の標識に従ってください。</p>
+    <p class="note">${esc(regionNames())}と、それをつなぐ高速道路で使えます。判定に使った車両：${esc(describeVehicle(vehicle()))}。運転負荷の係数は${PARAMS_STATUS}です。規制は JARTIC のデータで、すべてではありません。実際の運転では現地の標識に従ってください。</p>
     <p class="note">${esc(LIVE_ATTRIBUTION)}</p>
     <p class="note">designed by KM1</p>
   </div>`;
@@ -954,7 +985,7 @@ function render() {
 // ---------------------------------------------------------------- 操作
 
 const panel = document.getElementById('panel');
-/** 探す: 関東の索引（駅・町名・施設）と横浜市西部の詳しい索引を先に、国土地理院の住所・地名検索を後に。近い順 */
+/** 探す: その都市圏の索引（駅・町名・施設）を先に、国土地理院の住所・地名検索を後に。近い順 */
 let searchSeq = 0;
 async function runSearch(k, q, { gsi = true } = {}) {
   const seq = ++searchSeq;

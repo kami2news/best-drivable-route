@@ -24,7 +24,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
   let dark = isNight();
   const data = { real: EMPTY, region: EMPTY, detail: EMPTY, regs: EMPTY, narrow: EMPTY, alts: EMPTY, route: EMPTY, pick: EMPTY, pins: EMPTY, signs: EMPTY };
   const map = new ml.Map({
-    container, style: navStyle({ dark, anno }), center, zoom, minZoom: 9, maxZoom: 19.5, maxPitch: 60,
+    container, style: navStyle({ dark, anno }), center, zoom, minZoom: 5, maxZoom: 19.5, maxPitch: 60,
     attributionControl: false, dragRotate: true, pitchWithRotate: true, hash: false,
   });
   attachSigns(map);
@@ -32,8 +32,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
   map.addControl(new ml.AttributionControl({ compact: false, customAttribution: '規制：JARTIC' }), 'bottom-right');
   map.addControl(new ml.ScaleControl({ unit: 'metric' }), 'bottom-left');
 
-  const [w, s, e, n] = region;
-  data.region = { type: 'FeatureCollection', features: [line([[w, s], [e, s], [e, n], [w, n], [w, s]])] };
+  data.region = { type: 'FeatureCollection', features: region.map((l) => line(l)) }; // 使える都市圏の輪郭（DEC-039）
 
   function addOverlays() {
     const C = dark ? COLORS.night : COLORS.day;
@@ -41,7 +40,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     for (const [id, d] of Object.entries(data)) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: d });
     const add = (l, before) => { if (!map.getLayer(l.id)) map.addLayer(l, before && map.getLayer(before) ? before : undefined); };
     // ---- 実際の幅の道路（16 以上。DEC-025）: 地図の道路より上、建物の立体・文字より下に入れる
-    // MapLibre の 512 px タイルでは、緯度 35.47° の 1 px は 63,745 / 2^z m。幅 (m) をその値で割って px にする
+    // MapLibre の 512 px タイルでは、緯度 35.47° の 1 px は 63,745 / 2^z m。幅 (m) をその値で割って px にする（札幌では 1 割ほど細く出る）
     const mpp = (z) => 63745 / 2 ** z;
     const wpx = (extra) => ['interpolate', ['exponential', 2], ['zoom'], 16, ['+', ['/', ['get', 'w'], mpp(16)], extra], 21, ['+', ['/', ['get', 'w'], mpp(21)], extra * 2]];
     const RC = (k) => (dark ? REAL_NIGHT : REAL_DAY)[k];

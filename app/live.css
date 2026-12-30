@@ -2,8 +2,8 @@
 html, body { margin: 0; height: 100%; background: var(--surface); color: var(--ink); }
 .live { display: grid; grid-template-rows: auto 1fr; height: 100dvh; }
 .live__head { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-sm) var(--space-lg); border-bottom: 1px solid var(--stroke-subtle); background: var(--surface); }
-.live__title { margin: 0; font: 600 16px/24px var(--font-sans); }
-.live__area { font: 400 14px/20px var(--font-sans); color: var(--ink-secondary); }
+.live__title { margin: 0; white-space: nowrap; font: 600 16px/24px var(--font-sans); }
+.live__area.km1-select { width: auto; min-width: 8rem; }
 .live__body { position: relative; display: grid; grid-template-rows: minmax(240px, 46dvh) minmax(0, 1fr); min-height: 0; }
 @media (min-width: 1024px) { .live__body { grid-template-columns: 1fr 480px; grid-template-rows: 1fr; } }
 .live__map { min-height: 0; background: var(--canvas); }
@@ -97,7 +97,7 @@ html, body { margin: 0; height: 100%; background: var(--surface); color: var(--i
 .app { padding: 0; max-width: none; }
 .pt__now { margin: 0 0 var(--space-xs); }
 .km1-field + .km1-field { margin-top: var(--space-lg); }
-@media (max-width: 359px) { .live__area { display: none; } }
+@media (max-width: 359px) { .live__head .km1-badge { display: none; } }
 /* 行き先（DEC-030）: 目的地の検索を主役に。出発地はふだん現在地で、1 行にたたむ */
 .where { display: flex; flex-direction: column; gap: var(--space-md); }
 .where__from, .where__to { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; margin: 0; font: 400 14px/20px var(--font-sans); }

@@ -1,0 +1,26 @@
+#!/bin/bash
+# 1 つの都市圏の道路データを、元データの取り置きから最後まで作る（DEC-039）。途中で止まっても、もう一度流すと続きから。
+# 使い方: tools/build-all.sh <都市圏の id> <都道府県境の Overpass JSON> <交通量調査の CSV と muni.json の場所>
+# 前もって: tools/region-area.mjs（範囲）、tools/osm-extract.py（OSM）、tools/gen-jartic.py（規制）
+set -e
+export REGION=$1; PREF=$2; CENSUS=$3; D=data/regions/$1; T=/tmp/metro/$1; mkdir -p "$T"
+step() { local mark="$T/step-$1"; shift; if [ -e "$mark" ]; then return; fi; echo "[$(date +%T)] $REGION: $*"; "$@" 2>&1 | grep -v "SQLite\|trace-warnings" | tail -n 4 | cut -c1-600; [ "${PIPESTATUS[0]}" = 0 ] && touch "$mark"; }
+N="node --max-old-space-size=9000"
+step osm1 node tools/gen-metro-osm-roads.mjs
+step osm2 node tools/gen-metro-osm.mjs --pack-only
+step osm3 node tools/gen-metro-search.mjs
+step build $N tools/build-metro.mjs --no-db --minutes 600
+step enrich $N tools/enrich-roads.mjs --minutes 600
+step gaps $N tools/fix-gaps.mjs
+step oneway $N tools/fix-oneway.mjs
+step exp1 $N tools/gen-expressway.mjs
+step joins $N tools/fix-joins.mjs
+# 図郭の境をつなぐと、一方通行のひと続きが延びて向きの食い違いが見つかるので、もう 1 回ずつ
+step oneway2 $N tools/fix-oneway.mjs
+step joins2 $N tools/fix-joins.mjs
+step gaps2 $N tools/fix-gaps.mjs
+step new $N tools/find-new-roads.mjs "$PREF"
+step exp2 $N tools/gen-expressway.mjs
+step traffic $N tools/gen-traffic.mjs "$CENSUS"
+[ -e "$D-closures.json" ] || echo '{"checkedOn":"2026-12-31","items":[]}' > "$D-closures.json"
+touch "$T/step-all"; echo "[$(date +%T)] $REGION: できました $(du -sh "$D" | cut -f1)"

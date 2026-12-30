@@ -145,6 +145,7 @@ function setPoint(k, p) {
   state.hits[k] = null; state.query[k] = '';
   if (k === 'to') pushRecent(p);
   edit = null;
+  toTop = true;
   tourChanged();
 }
 
@@ -256,6 +257,7 @@ function planStart() {
 /** 計算の途中で画面に戻り、進み具合と残り時間を描く。新しい計算が始まっていたら、古いほうは止める */
 class Stale extends Error {}
 let routeSeq = 0;
+let toTop = false; // 行き先を決めたときは、結果（着く時刻と損得）から見せる。並べ替えでは今の位置のまま
 function stepper(isStale, onDraw) {
   let n = 0;
   const t0 = performance.now();
@@ -299,7 +301,7 @@ async function findRoutes() {
     stale = e instanceof Stale;
     if (!stale) state.error = String(e.message || e);
   } finally {
-    if (!stale) { state.loading = null; drawRoutes(); render(); }
+    if (!stale) { state.loading = null; drawRoutes(); render(); if (toTop) { toTop = false; document.getElementById('panel').scrollTop = 0; } }
   }
 }
 
@@ -1033,7 +1035,7 @@ document.addEventListener('click', (ev) => {
   const btn = ev.target.closest('[data-action]');
   if (!btn || btn.getAttribute('aria-disabled') === 'true') return;
   const a = btn.dataset.action;
-  if (a === 'find') findRoutes();
+  if (a === 'find') { toTop = true; findRoutes(); }
   else if (a === 'start') startNav();
   else if (a === 'end') endNav();
   else if (a === 'sim') startNav(undefined, { sim: true });

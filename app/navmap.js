@@ -10,12 +10,12 @@ const point = (c, props = {}) => ({ type: 'Feature', properties: props, geometry
 // 実際の幅の道路の色（navstyle の道路の色と合わせる）
 const REAL_DAY = { highway: '#2f9a4e', highwayCase: '#1d6b34', national: '#e4572e', nationalCase: '#a8381a', pref: '#f6c945', prefCase: '#b98c12',
   wide: '#ffffff', wideCase: '#8a8478', normal: '#ffffff', normalCase: '#9c958a', narrow: '#ffffff', narrowCase: '#aaa398' };
-const REAL_NIGHT = { highway: '#36a35b', highwayCase: '#14472a', national: '#e0653f', nationalCase: '#6e2a14', pref: '#d6b03e', prefCase: '#5f4a0f',
-  wide: '#6f7f9c', wideCase: '#26324a', normal: '#56657f', normalCase: '#202b40', narrow: '#46536b', narrowCase: '#1c2638' };
+const REAL_NIGHT = { highway: '#48745b', highwayCase: '#101b2e', national: '#94573f', nationalCase: '#101b2e', pref: '#806d3c', prefCase: '#101b2e',
+  wide: '#6c6c68', wideCase: '#101b2e', normal: '#696965', normalCase: '#101b2e', narrow: '#4b4b48', narrowCase: '#101b2e' };
 
 const COLORS = {
   day: { route: '#10218b', routeCase: '#ffffff', alt: '#8a8886', altCase: '#ffffff', closed: '#c50f1f', timed: '#bc4b09', oneway: '#10218b', narrow: '#e3008c', region: '#10218b', from: '#107c10', to: '#c50f1f', pick: '#008575', pickCase: '#ffffff' },
-  night: { route: '#7b8cff', routeCase: '#0f1115', alt: '#8a8886', altCase: '#0f1115', closed: '#ff6b6b', timed: '#f0a060', oneway: '#7b8cff', narrow: '#ff5cc8', region: '#7b8cff', from: '#54b054', to: '#ff6b6b', pick: '#3bd4c0', pickCase: '#0f1115' },
+  night: { route: '#f2c381', routeCase: '#0f1115', alt: '#8a8886', altCase: '#0f1115', closed: '#ff6b6b', timed: '#f0a060', oneway: '#7b8cff', narrow: '#ff5cc8', region: '#7b8cff', from: '#54b054', to: '#ff6b6b', pick: '#3bd4c0', pickCase: '#0f1115' },
 };
 
 export async function createNavMap(container, { center, zoom, region, onClick, onUserMove }) {
@@ -27,7 +27,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     attributionControl: false, dragRotate: true, pitchWithRotate: true, hash: false,
   });
   map.addControl(new ml.NavigationControl({ visualizePitch: true }), 'top-right');
-  map.addControl(new ml.AttributionControl({ compact: true, customAttribution: '規制：JARTIC／信号・施設：© OpenStreetMap contributors' }), 'bottom-right');
+  map.addControl(new ml.AttributionControl({ compact: false, customAttribution: '規制：JARTIC' }), 'bottom-right');
   map.addControl(new ml.ScaleControl({ unit: 'metric' }), 'bottom-left');
 
   const [w, s, e, n] = region;
@@ -249,12 +249,12 @@ function createInset(el, styleOf) {
       m.setLayerZoomRange('bldg', 14, 24);
       for (const l of m.getStyle().layers) if (l.id.startsWith('label') || l.id.startsWith('poi') || l.id === 'road-name' || l.id === 'station' || l.id === 'road-shield') m.setLayoutProperty(l.id, 'visibility', 'none');
       m.addSource('r', { type: 'geojson', data: EMPTY });
-      m.addLayer({ id: 'r-case', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 16 } });
-      m.addLayer({ id: 'r', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? '#7b8cff' : '#10218b', 'line-width': 10 } });
+      m.addLayer({ id: 'r-case', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? '#0f1115' : '#ffffff', 'line-width': 16 } });
+      m.addLayer({ id: 'r', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? '#f2c381' : '#10218b', 'line-width': 10 } });
       // 行き先の矢じり（三角形の面で描く）
       m.addSource('h', { type: 'geojson', data: EMPTY });
-      m.addLayer({ id: 'h-case', type: 'line', source: 'h', paint: { 'line-color': '#ffffff', 'line-width': 3 } });
-      m.addLayer({ id: 'h', type: 'fill', source: 'h', paint: { 'fill-color': dark ? '#7b8cff' : '#10218b' } });
+      m.addLayer({ id: 'h-case', type: 'line', source: 'h', paint: { 'line-color': dark ? '#0f1115' : '#ffffff', 'line-width': 3 } });
+      m.addLayer({ id: 'h', type: 'fill', source: 'h', paint: { 'fill-color': dark ? '#f2c381' : '#10218b' } });
       r();
     }));
     return ready;

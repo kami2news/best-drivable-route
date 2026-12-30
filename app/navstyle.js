@@ -21,6 +21,10 @@ export const FONT = ['Noto Sans Regular'], FONT_B = ['Noto Sans Bold'];
 export const OFM_ATTRIBUTION = '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
 export const GSI_ATTRIBUTION = '<a href="https://maps.gsi.go.jp/vector/" target="_blank" rel="noopener">国土地理院ベクトルタイル</a>を加工';
 
+// 駅名: 元の名前が「駅」で終わっていれば足さない（「宇都宮駅駅」になっていた。DEC-035）
+const STATION_RAW = ['coalesce', ['get', 'name:ja'], ['get', 'name'], ''];
+const STATION_NAME = ['case', ['==', STATION_RAW, ''], '', ['==', ['slice', STATION_RAW, ['-', ['length', STATION_RAW], 1]], '駅'], STATION_RAW, ['concat', STATION_RAW, '駅']];
+
 const PALETTE = {
   // 昼: 純正・市販カーナビ風（高速＝緑、国道＝赤、県道＝黄、一般道＝白に縁取り、建物は輪郭つき）
   day: {
@@ -31,11 +35,11 @@ const PALETTE = {
     wood: '#cfe5bf', grass: '#d9ecc8', park: '#bfe1a8', school: '#f6e3c8', hospital: '#f7d9dc', retail: '#f4dccb', industrial: '#e3dfe8', cemetery: '#d6e2cc', pitch: '#c9e6b5', farm: '#e6ecd0', parking: '#ebe7df',
     bldg3d: '#ebe5d8', bldg3dTall: '#e2dbcc', roadName: '#3a3936', poiText: '#4a4845', placeText: '#5e5a54', stationText: '#16397a',
   },
-  // 夜: 紺の地に明るい道路
+  // 夜: 紺の地に、沈めた色の道路。経路線（明るい黄土色）との明暗差を 3:1 以上にする（DEC-035。前は 1.07〜1.44 で経路が道に埋もれていた）
   night: {
     bg: '#101b2e', water: '#1b3a5e', waterLine: '#25507d', bldg: '#1c2a42', bldgLine: '#2a3b58', rail: '#8b95a8', railBg: '#101b2e',
-    highway: '#36a35b', highwayCase: '#14472a', national: '#e0653f', nationalCase: '#6e2a14', pref: '#d6b03e', prefCase: '#5f4a0f',
-    wide: '#6f7f9c', wideCase: '#26324a', normal: '#56657f', normalCase: '#202b40', narrow: '#46536b', narrowCase: '#1c2638',
+    highway: '#48745b', highwayCase: '#101b2e', national: '#94573f', nationalCase: '#101b2e', pref: '#806d3c', prefCase: '#101b2e',
+    wide: '#6c6c68', wideCase: '#101b2e', normal: '#696965', normalCase: '#101b2e', narrow: '#4b4b48', narrowCase: '#101b2e',
     text: '#eef2f8', halo: '#0b1322', adm: '#55506a',
     wood: '#15283a', grass: '#172a3b', park: '#16303a', school: '#232a3c', hospital: '#2c2534', retail: '#2a2836', industrial: '#1e2538', cemetery: '#1a2a35', pitch: '#17303a', farm: '#162836', parking: '#18243a',
     bldg3d: '#22324d', bldg3dTall: '#2a3b5a', roadName: '#dfe6f2', poiText: '#c9d2e0', placeText: '#aeb8c8', stationText: '#a8c8ff',
@@ -172,7 +176,7 @@ export function navStyle({ dark = false, anno }) {
           'text-field': ['get', 'ref'], 'text-font': FONT_B, 'text-size': 11, 'text-padding': 30 },
         paint: { 'text-color': '#ffffff' } },
       { id: 'station', type: 'symbol', source: 'o', 'source-layer': 'poi', minzoom: 12, filter: ['all', ['==', ['get', 'class'], 'railway'], ['==', ['get', 'subclass'], 'station']],
-        layout: { 'icon-image': 'railway', 'icon-size': 1, 'text-field': ['concat', ['coalesce', ['get', 'name:ja'], ['get', 'name']], '駅'], 'text-font': FONT_B,
+        layout: { 'icon-image': 'railway', 'icon-size': 1, 'text-field': STATION_NAME, 'text-font': FONT_B,
           'text-size': ['interpolate', ['linear'], ['zoom'], 12, 12, 16, 15], 'text-anchor': 'top', 'text-offset': [0, 0.8], 'text-optional': true, 'icon-allow-overlap': false },
         paint: { 'text-color': P.stationText, 'text-halo-color': P.halo, 'text-halo-width': 2 } },
       // ---- 運転に役立つ施設のアイコン（OpenStreetMap）: ガソリンスタンド・駐車場・コンビニ・スーパー

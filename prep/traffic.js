@@ -54,10 +54,11 @@ export function applyTraffic(area, origin, table, period = 'free') {
 
 /**
  * 時刻の時間帯。調査に合わせて平日の 7〜9 時・17〜19 時を朝夕、9〜17 時を昼間とみる。
- * 土日は調査がない。休日の昼の車載動画（環七全線 110 分）は空いているとき（121 分）に近く、平日の昼間（157 分）とは合わないので「空いている」とみる
+ * 土日は調査がない。日中（9〜19 時）は平日の昼間とみる。前は「空いている」としていたが、根拠にした環七の動画（110 分）は信号待ちを切った長さで、
+ * 投稿者の書いた実際の時間は約 3 時間（平日の昼間の見積もり 149 分・朝夕 198 分）だった（DEC-037）
  */
 export function periodAt(date) {
   const h = date.getHours(), wd = date.getDay();
-  if (wd === 0 || wd === 6) return 'free';
+  if (wd === 0 || wd === 6) return h >= 9 && h < 19 ? 'day' : 'free';
   return (h >= 7 && h < 9) || (h >= 17 && h < 19) ? 'peak' : h >= 9 && h < 17 ? 'day' : 'free';
 }

@@ -73,11 +73,15 @@ python3 tools/smoke.py dist/navi-prototype.html shots/   # 画面の通し確認
 
 1. `tools/metro-area.mjs`（範囲を決める）→ `tools/gen-metro-osm.mjs --add`・`tools/gen-metro-osm-roads.mjs --add`（OpenStreetMap）→ `tools/gen-jartic.py`（規制）
 2. `tools/build-metro.mjs --add --no-db`（区画を作る）→ `tools/enrich-roads.mjs --touched`（道路の情報と標高）
-3. `tools/fix-oneway.mjs`（一方通行の誤りを直す。何度流しても同じ結果）
+3. `tools/fix-oneway.mjs` → `tools/fix-joins.mjs`（一方通行とつながりの誤りを直す。それぞれ約 10 分。必ずこの順）
 4. `tools/find-new-roads.mjs`（2015 年より後の一般道）→ `tools/gen-expressway.mjs` → `tools/gen-traffic.mjs` → `tools/gen-metro-search.mjs`
 5. `tools/gen-closures.mjs`（冬期閉鎖。**毎年 10〜11 月に県の発表を見て、道具の中の表を書き換えて流す**）
 
 `node tools/route-scan.mjs` は 102 通りです。メモリを使うので `--shard 0/6` のように分け、同時に 2 つまでにします。`--date 2027-07-01` で日付を変えられます。
+
+## エリアの判断基準（DEC-037）
+
+「このエリアは大丈夫」と言えるかを、車載動画・実際の所要時間・エリア内の経路で判定します。決まりと使い方は [docs/verification.md](docs/verification.md)。道路データを作り直したら `tools/video-check.mjs`・`tools/area-pairs.mjs`・`tools/area-verdict.mjs` を流してください。
 
 ## 画面の流れ（要件 2・4.3）
 

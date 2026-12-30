@@ -76,7 +76,8 @@ test('混雑: 路線の見出し・高速の名前の対応・時間帯', () => 
   assert.equal(periodAt(new Date(2026, 11, 28, 8)), 'peak');
   assert.equal(periodAt(new Date(2026, 11, 28, 12)), 'day');
   assert.equal(periodAt(new Date(2026, 11, 28, 22)), 'free');
-  assert.equal(periodAt(new Date(2026, 11, 27, 12)), 'free');
+  assert.equal(periodAt(new Date(2026, 11, 27, 12)), 'day'); // 日曜の日中（DEC-037）
+  assert.equal(periodAt(new Date(2026, 11, 27, 7)), 'free');
 });
 
 const fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
@@ -131,4 +132,14 @@ test('実データ: 渋峠は、冬は天狗山ゲートの手前まで、夏は
   const s = await trip([138.5965, 36.6225], [138.5344, 36.6664], 'free', { date: new Date('2026-07-30T10:00:00+09:00') });
   assert.equal(s.first.closedAt, null);
   assert.ok(best(s.first).distanceM > 15000);
+});
+
+test('名前のない短い通行止め: 両端が同じ番号の県道に続いていれば外す。続いていなければ残す（DEC-037）', () => {
+  const nodes = new Map(['a', 'b', 'c', 'd'].map((id, i) => [id, { id, x: i * 50, y: 0 }]));
+  const L = (id, from, to, o = {}) => [id, link({ id, from, to, lengthM: 50, ...o })];
+  const net = (ref2) => new Map([L('1', 'a', 'b', { ref: '都道2号' }), L('2', 'b', 'c', { name: '県道', restrictions: { noEntry: true } }), L('3', 'c', 'd', { ref: ref2 })]);
+  const ok = net('都道2号'), ng = net('県道45号');
+  sanitizeNetwork(nodes, ok); sanitizeNetwork(nodes, ng);
+  assert.equal(ok.get('2').restrictions.noEntry, undefined);
+  assert.equal(ng.get('2').restrictions.noEntry, true);
 });

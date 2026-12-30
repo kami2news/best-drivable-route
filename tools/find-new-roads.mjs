@@ -74,6 +74,24 @@ const away = (o, k) => o.miss[o.nSeg + k] === 1;
 const at = new Map();
 for (const o of ways) o.p.forEach((q, k) => { const e = key(q); (at.get(e) ?? at.set(e, []).get(e)).push([o, k]); });
 for (const r of taken) for (let k = r.a + 1; k <= r.b; k++) mark(r.o, k);
+// 先のない・入口のない一方通行（tools/fix-joins.mjs の一覧、DEC-037）: 番号の同じ OpenStreetMap の道を、そこから道の端まで（1.2 km まで）足す
+const ENDS = 'data/regions/shutoken-ends.json';
+let joined = 0;
+if (fs.existsSync(ENDS)) for (const [kind, ref, lat, lon] of JSON.parse(fs.readFileSync(ENDS))) {
+  const num = `${ref}`.match(/(\d+)号/g)?.map((x) => parseInt(x)), x = (lon - ox) * mx, y = (lat - oy) * my;
+  if (!num) continue;
+  let best = null;
+  for (const o of ways) {
+    const w = osm.ways[o.i];
+    if (!w[5] || !`${w[1] ?? ''}`.split(';').some((r) => num.includes(+r))) continue;
+    o.p.forEach((q, k) => { const d = Math.hypot(q[0] - x, q[1] - y); if (d < 25 && (kind === 'out' ? (w[5] > 0 ? k < o.p.length - 1 : k > 0) : w[5] > 0 ? k > 0 : k < o.p.length - 1) && (!best || d < best[0])) best = [d, o, k, (kind === 'out') === w[5] > 0 ? 1 : -1]; });
+  }
+  if (!best) continue;
+  joined++;
+  let [, o, k, dir] = best, L = 0;
+  while (L < 1200 && k + dir >= 0 && k + dir < o.p.length) { const seg = dir > 0 ? k + 1 : k; mark(o, seg); L += len(o, seg); k += dir; }
+}
+console.log(`先のない一方通行を OpenStreetMap で補う所 ${joined}`);
 const queue = [...taken].flatMap((r) => [[r.o, r.a, -1], [r.o, r.b, 1]]);
 while (queue.length) {
   let [o, k, dir] = queue.pop(), L = 0;

@@ -799,7 +799,7 @@ function screenPlan() {
       ${state.trafficUsed ? `<div class="km1-field"><label class="km1-label" for="traffic">混雑の見込み</label><select class="km1-select" id="traffic" data-action="traffic">
         <option value="auto" ${state.traffic === 'auto' ? 'selected' : ''}>出る時刻に合わせる：${TRAFFIC_PERIODS[periodAt(tt.start)]}</option>
         ${Object.entries(TRAFFIC_PERIODS).map(([k, t]) => `<option value="${k}" ${state.traffic === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
-        ${state.traffic === 'auto' && [0, 6].includes(tt.start.getDay()) ? '<p class="km1-hint">土日の調査はないため、空いているときの時間です。混みやすい行楽地へは「平日の朝夕」が目安になります。</p>' : ''}</div>` : ''}
+        ${state.traffic === 'auto' && [0, 6].includes(tt.start.getDay()) ? '<p class="km1-hint">土日の調査はないため、日中は平日の昼間、朝と夜は空いているときの時間です。混みやすい行楽地へは「平日の朝夕」が目安になります。</p>' : ''}</div>` : ''}
       ${closureHtml()}
       ${far > 120 && !state.closed?.at ? alertHtml('warning', `地点から道路まで ${Math.round(far)} m 離れています`, state.snap.facility ? '高速道路の施設の入口・出口から計算しました。' : 'この車で行き来できる、いちばん近い道路から計算しました。') : ''}
       <ul role="list" class="km1-list km1-list--dividers" aria-label="候補">

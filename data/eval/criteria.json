@@ -1,0 +1,32 @@
+{
+ "note": "エリアの判断基準（DEC-037）。値は基準作りの動画（投稿者 A）から決め、ほかの投稿者の動画で当たるか確かめた。決め方と結果は docs/verification.md",
+ "video": {
+  "waitPerSignalS": 7,
+  "minLegS": 240,
+  "minKmh": 10,
+  "maxOverLimitKmh": 12,
+  "slowKmh": 18,
+  "slowSigPerKm": 2
+ },
+ "time": {
+  "freeMax": 1.3,
+  "peakMin": 0.9,
+  "passShare": 0.85
+ },
+ "route": {
+  "detour": 1.3,
+  "detourKm": 1.5,
+  "maxBadPairs": 1
+ },
+ "gap": {
+  "detour": 1.25
+ },
+ "evidence": {
+  "minLegs": 5,
+  "minAuthors": 2
+ },
+ "noRoad": {
+  "n357 大田区→横浜市": "一般道の国道357号は多摩川でつながっていない（動画は別の道を通っている）",
+  "n409 n15 川崎市→i木更津金田IC 木更津市": "東京湾アクアライン（有料）。一般道はない"
+ }
+}

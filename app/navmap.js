@@ -84,7 +84,10 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     add({ id: 'pick-case', type: 'line', source: 'pick', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.pickCase, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 9, 17, 20] } });
     add({ id: 'pick', type: 'line', source: 'pick', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.pick, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 17, 10], 'line-dasharray': [1.2, 0.8] } });
     add({ id: 'pins', type: 'circle', source: 'pins',
-      paint: { 'circle-radius': 9, 'circle-color': ['match', ['get', 'kind'], 'from', C.from, C.to], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } });
+      paint: { 'circle-radius': ['match', ['get', 'kind'], 'via', 12, 9], 'circle-color': ['match', ['get', 'kind'], 'from', C.from, 'via', '#ffffff', C.to], 'circle-stroke-color': ['match', ['get', 'kind'], 'via', C.to, '#ffffff'], 'circle-stroke-width': 3 } });
+    // 寄る所は回る順の番号で示す（DEC-036）
+    add({ id: 'pins-no', type: 'symbol', source: 'pins', filter: ['==', ['get', 'kind'], 'via'],
+      layout: { 'text-field': ['get', 'no'], 'text-font': ['Noto Sans Regular'], 'text-size': 15, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#1f1f1f', 'text-halo-color': '#1f1f1f', 'text-halo-width': 0.4 } });
   }
   let narrowOn = true;
   // 表示の切り替え（走行中・速さ・設定）。地図の配色を変えたあとも同じ状態に戻す
@@ -135,7 +138,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     map,
     get dark() { return dark; },
     setDark(v) { if (v === dark) return; dark = v; map.setStyle(navStyle({ dark, anno }), { diff: false }); },
-    setPins(from, to) { set('pins', { type: 'FeatureCollection', features: [from && point(from, { kind: 'from' }), to && point(to, { kind: 'to' })].filter(Boolean) }); },
+    setPins(from, to, vias = []) { set('pins', { type: 'FeatureCollection', features: [from && point(from, { kind: 'from' }), ...vias.map((v, i) => point(v, { kind: 'via', no: String(i + 1) })), to && point(to, { kind: 'to' })].filter(Boolean) }); },
     setDetail(feats) { set('detail', { type: 'FeatureCollection', features: feats }); },
     setRealRoads(feats) {
       set('real', { type: 'FeatureCollection', features: feats });

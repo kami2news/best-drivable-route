@@ -1,7 +1,9 @@
 // 出発地・目的地を道路網に付けて、経路を計算する（DEC-033）。画面（live.js）と点検の道具（tools/）が同じものを使う。
 //  - その車の幅・設定で行き来できる道の上の交差点を選ぶ（幅 1.6 m の路地の奥などを選んで「経路なし」になるのを防ぐ）
 //  - 海ほたるのような高速道路の施設: 近くに一般道がなく、高速道路の連絡路の端（構内の入口・出口）が近くにあれば、そこまで・そこからの経路にする
-import { planRoutes, checkPassable, DEFAULT_OPTIONS } from '../engine/index.js';
+import { checkPassable, DEFAULT_OPTIONS } from '../engine/index.js';
+import { planSteps } from '../engine/router.js';
+import { timeRuleActive } from '../engine/scoring.js';
 import { applyTraffic } from '../prep/traffic.js';
 import { markCore, nearestNode } from './loader.js';
 
@@ -26,10 +28,25 @@ export function facilityNodes(graph, origin, { lon, lat }, role) {
 /**
  * @param net loadRegionChunks の結果＋ graph
  * @param opt.onExpressway 高速道路を走っている間の探し直し（いまの位置を高速道路の上に付ける）
+ * @param opt.vias 寄る所（順番どおり。DEC-036）
  * @param opt.traffic 混雑の見込み: 'free'（空いている）・'day'（昼間）・'peak'（朝夕）
  * @returns {{res, snap:{from, to}, facility:boolean}}
  */
-export function planTrip(net, from, to, vehicle, options = {}, { onExpressway = false, traffic = 'free' } = {}) {
+export function planTrip(net, from, to, vehicle, options = {}, { onExpressway = false, traffic = 'free', vias = [] } = {}) {
+  const g = tripSteps(net, from, to, vehicle, options, { onExpressway, traffic, vias });
+  let r; do r = g.next(); while (!r.done);
+  return r.value;
+}
+
+/** planTrip の途中経過つき。1 区間ごとに onStep を待つので、画面が固まらず、進み具合を描ける（DEC-036） */
+export async function planTripAsync(net, from, to, vehicle, options, opt, onStep) {
+  const g = tripSteps(net, from, to, vehicle, options, opt);
+  let r = g.next();
+  while (!r.done) { await onStep(r.value); r = g.next(); }
+  return r.value;
+}
+
+function* tripSteps(net, from, to, vehicle, options, { onExpressway = false, traffic = 'free', vias = [] } = {}) {
   const opts = { ...DEFAULT_OPTIONS, ...options }, key = [vehicle.widthM, vehicle.heightM, vehicle.lengthM, JSON.stringify(options)].join();
   if (net.coreKey !== key) { markCore(net.area, (l) => checkPassable(l, { ...vehicle }, opts).passable); net.coreKey = key; }
   if ((net.trafficPeriod ?? 'free') !== traffic) { applyTraffic(net.area, net.origin, net.traffic, traffic); net.trafficPeriod = traffic; }
@@ -56,11 +73,26 @@ export function planTrip(net, from, to, vehicle, options = {}, { onExpressway = 
     const f = facilityNodes(net.graph, net.origin, p, role);
     return f.length ? f : [near];
   };
+  // 寄る所: 高速道路の施設（海ほたるなど）なら入口と出口の組、それ以外は近い交差点
+  const mid = vias.map((v) => {
+    const near = nearestNode(net.area, net.origin, v);
+    if (near.distM > FAR_M) {
+      const ins = facilityNodes(net.graph, net.origin, v, 'to'), outs = facilityNodes(net.graph, net.origin, v, 'from');
+      const pairs = ins.flatMap((i) => outs.map((o) => ({ stop: [i.node.id, o.node.id], distM: Math.min(i.distM, near.distM), gap: Math.hypot(i.node.x - o.node.x, i.node.y - o.node.y) }))).sort((p, q) => p.gap - q.gap).slice(0, 3);
+      if (pairs.length) return { pairs, facility: true };
+    }
+    return { pairs: [{ stop: near.node.id, distM: near.distM }] };
+  });
+  // 滞在する所（stayMin が 0 でない）は、着いた向きに関係なく出られる
+  const stay = vias.flatMap((v, i) => (v.stayMin === 0 ? [] : mid[i].pairs.map((p) => p.stop).filter((x) => !Array.isArray(x))));
+  const cache = legCache(net, vehicle, options, traffic);
+  const combos = mid.reduce((acc, m) => acc.flatMap((c) => m.pairs.map((p) => [...c, p])), [[]]).slice(0, 9);
   let best = null;
-  for (const a of pick(from, 'from')) for (const b of pick(to, 'to')) {
-    const res = planRoutes(net.graph, [a.node.id, b.node.id], vehicle, options);
+  for (const a of pick(from, 'from')) for (const b of pick(to, 'to')) for (const c of combos) {
+    const nodes = [a.node.id, ...c.map((p) => p.stop), b.node.id];
+    const res = yield* planSteps(net.graph, nodes, vehicle, { ...options, stay }, undefined, cache);
     const t = res.ok ? res.candidates[0].timeS : Infinity;
-    if (!best || t < best.t) best = { t, res, snap: { from: a.distM, to: b.distM }, facility: !!(a.facility || b.facility) };
+    if (!best || t < best.t) best = { t, res, snap: { from: a.distM, to: b.distM, vias: c.map((p) => p.distM) }, nodes, facility: !!(a.facility || b.facility), ctx: cache.ctx };
   }
   return { ...best, closedAt: closedAt.from || closedAt.to ? closedAt : null };
 }
@@ -73,3 +105,12 @@ export function closuresBetween(net, from, to) {
 
 /** 冬期閉鎖のせいで経路が出ない・遠くの道に付いたとき、もっと広い範囲を読んで計算し直すか */
 export const needsWider = (net, trip) => !!net.closures?.length && !net.wide && (!trip.res.ok || (!trip.closedAt && Math.max(trip.snap.from, trip.snap.to) > 1000));
+
+/** 区間ごとの結果の置き場。車・設定・混雑・いま効いている時間帯規制が同じあいだだけ使い回す */
+function legCache(net, vehicle, options, traffic) {
+  let rules = '';
+  for (const l of net.area.links) for (const r of l.timeRules ?? []) rules += timeRuleActive(r, options.departAt) ? '1' : '0';
+  const key = [vehicle.widthM, vehicle.heightM, vehicle.lengthM, traffic, JSON.stringify({ ...options, departAt: undefined }), rules].join('|');
+  if (net.legCache?.key !== key || net.legCache.graph !== net.graph) net.legCache = { key, graph: net.graph, legs: new Map(), ctx: null };
+  return net.legCache;
+}

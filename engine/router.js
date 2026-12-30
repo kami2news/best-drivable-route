@@ -39,7 +39,7 @@ function lambdas(profile, params, options) {
 
 /** 探索の準備: 条件に応じた通行可否と、リンクごとの負荷をまとめて求める */
 export function prepare(graph, vehicle, options = DEFAULT_OPTIONS, params = PARAMS, stops = []) {
-  const opts = { ...DEFAULT_OPTIONS, ...options, endpoints: new Set(stops) };
+  const opts = { ...DEFAULT_OPTIONS, ...options, stay: options.stay ? new Set(options.stay) : undefined, endpoints: new Set(stops.flat()) };
   const pass = new Map(), load = new Map(), blocked = [], notes = [], reportNotes = new Map(), arcBlocked = new Set();
   for (const link of graph.links.values()) {
     const c = checkPassable(link, vehicle, opts, params);
@@ -70,6 +70,76 @@ function turnCost(ctx, a, b, lam) {
   const l = intersectionLoad(ctx.graph, a, b, turn, ctx.vehicle, ctx.params).points;
   const y = lam.lambdaYen ? tollEntryYen(a.link, b.link, ctx.options, ctx.params) : 0;
   return t + lam.lambdaLoad * l + lam.lambdaYen * y;
+}
+
+/** 数だけの優先度つきの列（物を作らないので、広い道路網でも後片付けで止まらない） */
+class NumHeap {
+  constructor() { this.K = []; this.I = []; }
+  get size() { return this.K.length; }
+  clear() { this.K.length = 0; this.I.length = 0; }
+  push(k, v) { const { K, I } = this; let i = K.length; K.push(k); I.push(v); while (i) { const p = (i - 1) >> 1; if (K[p] <= k) break; K[i] = K[p]; I[i] = I[p]; i = p; } K[i] = k; I[i] = v; }
+  /** いちばん小さいものを取り出す。値は topKey、番号は戻り値 */
+  pop() {
+    const { K, I } = this, id = I[0];
+    this.topKey = K[0];
+    const k = K.pop(), v = I.pop(), n = K.length;
+    if (n) {
+      let i = 0;
+      for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && K[c + 1] < K[c]) c++; if (K[c] >= k) break; K[i] = K[c]; I[i] = I[c]; i = c; }
+      K[i] = k; I[i] = v;
+    }
+    return id;
+  }
+}
+
+/**
+ * ゴールからさかのぼって求めた「ここからゴールまで、少なくともこれだけかかる」の表（曲がる手間は 0 とみなすので、実際を超えない）。
+ * A* の見積もりに使うと、余計な方向へ広がらない。答えは変わらない。必要な所まで少しずつ広げ、同じゴールの探索で使い回す（DEC-036）
+ */
+class GoalTable {
+  constructor(ctx, toId, own) {
+    const g = ctx.graph;
+    if (!g._rev) { // 交差点の通し番号と、入ってくる弧の一覧
+      const idx = new Map([...g.nodes.keys()].map((id, i) => [id, i])), N = idx.size, head = new Int32Array(N + 1), from = new Int32Array(g.arcCount), to = new Int32Array(g.arcCount);
+      for (const as of g.out.values()) for (const a of as) { from[a.i] = idx.get(a.from); to[a.i] = idx.get(a.to); head[to[a.i] + 1]++; }
+      for (let i = 0; i < N; i++) head[i + 1] += head[i];
+      const at = head.slice(), list = new Int32Array(g.arcCount);
+      for (let i = 0; i < g.arcCount; i++) list[at[to[i]]++] = i;
+      const arcs = new Array(g.arcCount);
+      for (const as of g.out.values()) for (const a of as) arcs[a.i] = a;
+      // 探索の作業用。触った所だけ戻して使い回す
+      g._rev = { idx, N, head, from, to, list, arcs, dist: new Float64Array(g.arcCount).fill(Infinity), prev: new Int32Array(g.arcCount), touched: [], heap: new NumHeap() };
+    }
+    this.rev = g._rev; this.own = own;
+    this.d = new Float64Array(this.rev.N).fill(Infinity); this.done = new Uint8Array(this.rev.N);
+    const goal = this.rev.idx.get(toId);
+    this.heap = new NumHeap(); this.heap.push(0, goal); this.d[goal] = 0; this.radius = 0;
+  }
+  /** 出発地の値が決まるまで広げる */
+  reach(nodeId) {
+    const { rev: { idx, head, from, list }, d, done, own, heap } = this, goal = idx.get(nodeId);
+    while (!done[goal] && heap.size) {
+      const u = heap.pop();
+      if (done[u]) continue;
+      done[u] = 1; this.radius = d[u];
+      for (let k = head[u]; k < head[u + 1]; k++) { const a = list[k], w = from[a], nd = d[u] + own[a]; if (nd < d[w]) { d[w] = nd; heap.push(nd, w); } }
+    }
+    if (!heap.size) this.radius = Infinity;
+    return done[goal] === 1;
+  }
+  /** 弧 a の先からゴールまでの見積もり。まだ決めていない所は、決めた範囲の外なので半径を返す */
+  from(a) { const n = this.rev.to[a.i]; return this.done[n] ? this.d[n] : this.radius; }
+}
+function goalTable(ctx, toId, lam, tag) {
+  const t = (ctx.goals ??= new Map()), pk = `${lam.lambdaLoad}|${lam.lambdaYen}|${tag}`;
+  let p = t.get(pk);
+  if (!p) {
+    const own = new Float64Array(ctx.graph.arcCount).fill(Infinity);
+    for (const as of ctx.graph.out.values()) for (const a of as) if (ctx.pass.get(a.link.id) && !ctx.arcBlocked?.has(a.id)) own[a.i] = arcCost(ctx, a, lam);
+    t.set(pk, p = { own, to: new Map() });
+  }
+  if (!p.to.has(toId)) p.to.set(toId, new GoalTable(ctx, toId, p.own));
+  return p.to.get(toId);
 }
 
 /**
@@ -113,16 +183,71 @@ export function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = t
   return null;
 }
 
-/** 経由地を含む経路を求める */
-export function findPath(ctx, stops, profile, useHeuristic = true) {
-  const lam = lambdas(profile, ctx.params, ctx.options);
+/** search と同じ答えを、ゴールからの表（GoalTable）を見積もりに使って求める。広い範囲・多くの区間向け（DEC-036） */
+function searchToGoal(ctx, fromId, toId, lam, startArc, goal) {
+  if (!goal.reach(fromId)) return null;
+  const { graph } = ctx, { arcs, dist, prev, touched, heap } = graph._rev, { own } = goal;
+  for (const i of touched) dist[i] = Infinity;
+  touched.length = 0; heap.clear();
+  const relax = (b, c, from) => { if (c < dist[b.i]) { if (dist[b.i] === Infinity) touched.push(b.i); dist[b.i] = c; prev[b.i] = from; heap.push(c + goal.from(b), b.i); } };
+  for (const arc of graph.out.get(fromId)) {
+    if (own[arc.i] === Infinity || (startArc && arc.link === startArc.link)) continue;
+    relax(arc, (startArc ? turnCost(ctx, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, ctx.options, ctx.params)) + own[arc.i], -1);
+  }
+  while (heap.size) {
+    const i = heap.pop(), a = arcs[i], c = dist[i];
+    if (heap.topKey > c + goal.from(a) + 1e-9) continue;
+    if (a.to === toId) {
+      const path = [];
+      for (let x = i; x >= 0; x = prev[x]) path.push(arcs[x]);
+      return path.reverse();
+    }
+    for (const b of graph.out.get(a.to)) {
+      if (b.link === a.link || c + own[b.i] >= dist[b.i] || own[b.i] === Infinity) continue;
+      relax(b, c + turnCost(ctx, a, b, lam) + own[b.i], i);
+    }
+  }
+  return null;
+}
+
+/** 地点は交差点 ID。高速道路の施設（SA・PA）のように入る所と出る所が違う地点は [入る所, 出る所]（DEC-036） */
+export const stopIn = (s) => (Array.isArray(s) ? s[0] : s);
+export const stopOut = (s) => (Array.isArray(s) ? s[1] : s);
+const finish = (gen) => { let r; do r = gen.next(); while (!r.done); return r.value; };
+
+/**
+ * 経由地を含む経路を、区間ごとに求める。1 区間ごとに yield するので、画面は途中で進み具合を描ける（DEC-036）。
+ *  - options.stay に入っている経由地は「止まって用事をする所」: 着いた向きに関係なく、どちらへも出られる
+ *  - cache（Map）を渡すと、同じ条件で前に求めた区間を使い回す（順番の入れ替え・比べに使う）
+ */
+export function* pathSteps(ctx, stops, profile, { useHeuristic = true, cache = null, tag = '' } = {}) {
+  const lam = lambdas(profile, ctx.params, ctx.options), stay = ctx.options.stay;
+  const ends = ctx.options.endpoints ?? new Set();
   let arcs = [];
+  const legStarts = [0];
   for (let i = 0; i < stops.length - 1; i++) {
-    const seg = search(ctx, stops[i], stops[i + 1], lam, arcs.length ? arcs[arcs.length - 1] : null, useHeuristic);
+    const from = stopOut(stops[i]), to = stopIn(stops[i + 1]);
+    const free = !arcs.length || Array.isArray(stops[i]) || !!stay?.has(from);
+    const startArc = free ? null : arcs[arcs.length - 1];
+    const key = `${profile.label}|${tag}|${from}|${to}|${startArc?.id ?? ''}`;
+    let hit = cache?.get(key);
+    // 出発地・目的地の前だけ通してよい狭い道があるので、いまの地点に含まれる条件で求めたものだけを使う
+    if (hit && !hit.ends.every((e) => ends.has(e))) hit = null;
+    const seg = hit ? hit.seg : cache ? searchToGoal(ctx, from, to, lam, startArc, goalTable(ctx, to, lam, tag)) : search(ctx, from, to, lam, startArc, useHeuristic);
+    if (!hit) cache?.set(key, { seg, ends: [...ends] });
+    yield !hit;
     if (!seg) return null;
     arcs = arcs.concat(seg);
+    if (i < stops.length - 2) legStarts.push(arcs.length);
   }
+  arcs.legStarts = legStarts; // 区間の始まり（arcs の何番目か）
+  arcs.freeAt = new Set(legStarts.slice(1).filter((_, k) => Array.isArray(stops[k + 1]) || stay?.has(stops[k + 1]))); // 止まってから出る所
   return arcs;
+}
+
+/** 経由地を含む経路を求める */
+export function findPath(ctx, stops, profile, useHeuristic = true) {
+  return finish(pathSteps(ctx, stops, profile, { useHeuristic }));
 }
 
 /** 経路を集計し、推奨理由と案内のもとになる情報を作る */
@@ -176,7 +301,7 @@ export function summarize(ctx, arcs, stops = []) {
       const t = `${arc.link.name}: ${r.kind}${r.windows ? `（${r.windows}）` : ''}の規制あり（対象の車種は未確認）`;
       if (!regulationNotes.includes(t)) regulationNotes.push(t);
     }
-    if (i > 0) {
+    if (i > 0 && !arcs.freeAt?.has(i)) { // 止まって用事をした所の前後は、曲がる動作に数えない
       const a = arcs[i - 1];
       const turn = classifyTurn(graph, a, arc);
       const il = intersectionLoad(graph, a, arc, turn, vehicle, params);
@@ -196,7 +321,7 @@ export function summarize(ctx, arcs, stops = []) {
   const confidence = share(confM.high) >= 0.8 ? '高' : share(confM.high + confM.medium) >= 0.8 ? '中' : '低';
   const load = roadPts + interPts;
   return {
-    arcs, stops,
+    arcs, stops, legStarts: arcs.legStarts ?? [0], freeAt: arcs.freeAt ?? new Set(),
     nodeIds: [arcs[0].from, ...arcs.map((a) => a.to)],
     distanceM, timeS, tollYen: routeTollYen(arcs.map((a) => a.link), options, params), tollEstimated: arcs.some((a) => a.link.tollSys && !a.link.toll),
     load, roadPts, interPts, breakdown,
@@ -216,6 +341,11 @@ export function summarize(ctx, arcs, stops = []) {
 export const MAX_VIAS = 5; // v0.9 §50
 
 export function planRoutes(graph, stopsIn, vehicle, options = DEFAULT_OPTIONS, params = PARAMS) {
+  return finish(planSteps(graph, stopsIn, vehicle, options, params));
+}
+
+/** planRoutes の中身。1 区間を求めるごとに {done, total} を返す。cache: {legs: Map, ctx}（DEC-036） */
+export function* planSteps(graph, stopsIn, vehicle, options = DEFAULT_OPTIONS, params = PARAMS, cache = null) {
   // 続けて同じ地点が並んだら 1 つにまとめる
   const stops = stopsIn.filter((s, i) => i === 0 || s !== stopsIn[i - 1]);
   if (stops.length - 2 > MAX_VIAS) {
@@ -224,12 +354,23 @@ export function planRoutes(graph, stopsIn, vehicle, options = DEFAULT_OPTIONS, p
   if (stops.length < 2) {
     return { ok: false, message: '出発地と目的地が同じです。別の目的地を選んでください。', blocked: [], notes: [], vehicle, options };
   }
-  const ctx = prepare(graph, vehicle, options, params, stops);
+  // 地点の顔ぶれが同じ（順番だけの入れ替え）なら、準備も使い回す
+  const setKey = JSON.stringify([stops.flat().sort(), [...(options.stay ?? [])].sort()]);
+  const ctx = cache?.ctx && cache.setKey === setKey ? cache.ctx : prepare(graph, vehicle, options, params, stops);
+  if (cache) { cache.ctx = ctx; cache.setKey = setKey; }
+  let done = 0, total = 3 * (stops.length - 1);
+  const run = function* (c, profile, tag = '') {
+    const g = pathSteps(c, stops, profile, { cache: cache?.legs, tag });
+    let r = g.next();
+    while (!r.done) { yield { done: ++done, total, fresh: r.value }; r = g.next(); }
+    return r.value;
+  };
+  yield { done, total, fresh: true };
   const order = ['recommended', 'fast', 'easy'];
   const found = [];
   for (const id of order) {
     const profile = params.profiles[id];
-    const arcs = findPath(ctx, stops, profile);
+    const arcs = yield* run(ctx, profile);
     if (!arcs) continue;
     const s = summarize(ctx, arcs, stops);
     const sig = arcs.map((a) => a.id).join('>');
@@ -240,7 +381,8 @@ export function planRoutes(graph, stopsIn, vehicle, options = DEFAULT_OPTIONS, p
   if (found.find((c) => c.id === 'recommended')?.tollYen > 0 && options.tollPolicy !== 'never') {
     const pass = new Map(ctx.pass);
     for (const l of graph.links.values()) if (l.tollRoad) pass.set(l.id, false);
-    const arcs = findPath({ ...ctx, pass }, stops, params.profiles.recommended);
+    total += stops.length - 1;
+    const arcs = yield* run({ ...ctx, pass }, params.profiles.recommended, 'noToll');
     if (arcs) {
       const s = summarize(ctx, arcs, stops);
       const sig = arcs.map((a) => a.id).join('>');
@@ -249,6 +391,7 @@ export function planRoutes(graph, stopsIn, vehicle, options = DEFAULT_OPTIONS, p
     }
   }
   const opts = { ...ctx.options, endpoints: undefined };
+  delete opts.stay;
   if (found.length === 0) {
     const legal = ctx.blocked.filter((b) => b.kind !== 'preference').length;
     return {

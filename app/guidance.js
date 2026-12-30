@@ -51,7 +51,13 @@ export function buildDriveSteps(graph, route, coordsOf) {
       const outOf = (a) => bearingOf(headPts(coordsOf(a.link, a.from === a.link.from ? 'f' : 'r'), mLon), mLon);
       const d = turnDeg(bin, outOf(arc));
       const others = (graph.out.get(N) || []).filter((a) => a.link !== arc.link && a.link !== prev.link).map((a) => turnDeg(bin, outOf(a)));
-      const isVia = stops.has(N);
+      const legNo = route.legStarts ? route.legStarts.indexOf(i, 1) : -1; // 何番目の寄る所を出る区間か
+      const isVia = route.legStarts ? legNo > 0 : stops.has(N);
+      if (isVia && route.freeAt?.has(i)) { // 止まって用事をする所（DEC-036）: 曲がり方ではなく、着くことを伝える
+        steps.push({ kind: 'stop', maneuver: 'arrive', nodeId: N, viaNo: legNo, name: route.viaNames?.[legNo - 1] ?? '寄る所', roadName: arc.link.name, distanceM: since });
+        since = arc.link.lengthM; signals = 0;
+        return;
+      }
       // 行き先の道路名: 連絡路のときは、その先で最初に出る名前のある道
       const toRoad = () => {
         if (!arc.link.ramp) return named(arc.link);
@@ -86,7 +92,7 @@ export function buildDriveSteps(graph, route, coordsOf) {
         if (node.name) where = node.name;
         else if (ord && ord <= 3) where = ord === 1 ? '次の信号' : `${ord} つ目の信号`;
         else if (landmark) where = `${landmark.name}の角`;
-        steps.push({ kind: isVia ? 'via' : 'turn', maneuver, nodeId: N, where, landmark, signal: !!node.signal, signalOrdinal: ord,
+        steps.push({ kind: isVia ? 'via' : 'turn', ...(isVia && legNo > 0 ? { viaNo: legNo } : {}), maneuver, nodeId: N, where, landmark, signal: !!node.signal, signalOrdinal: ord,
           roadName: arc.link.name, toRoad: toRoad(), distanceM: since, angle: Math.round(d) });
         since = 0; signals = 0;
       } else if (node.signal) signals++;
@@ -109,6 +115,7 @@ export function buildDriveSteps(graph, route, coordsOf) {
 function stepText(st) {
   if (st.kind === 'start') return `${st.roadName}を進みます`;
   if (st.kind === 'arrive') return '目的地に到着';
+  if (st.kind === 'stop') return st.name;
   const t = `${st.where ? `${st.where}を` : ''}${ACT[st.maneuver]}`;
   return st.then ? `${t}、すぐ${ACT[st.then.maneuver]}` : t;
 }
@@ -210,6 +217,7 @@ export function subText(step) {
   if (step.landmark && !(step.where || '').includes(step.landmark.name)) parts.push(`目印：${step.landmark.name}`);
   if (step.toRoad) parts.push(`${step.toRoad}へ`);
   if (step.kind === 'via') parts.push('経由地');
+  if (step.kind === 'stop') parts.push('寄る所');
   return parts.join('・');
 }
 
@@ -223,7 +231,7 @@ export function driveState(model, along) {
   const la = model.linksAlong.find((x) => x.at1 >= along) ?? model.linksAlong.at(-1);
   const ahead = model.hazards.filter((h) => h.at1 >= along - 5 && h.at0 - along <= 400).map((h) => ({ ...h, inM: Math.max(0, Math.round(h.at0 - along)) }));
   return {
-    idx: i < 0 ? model.steps.length - 1 : i, next, after: after && !next.then && after.kind !== 'arrive' && after.at - next.at < 150 ? after : null, toNext, remainM,
+    idx: i < 0 ? model.steps.length - 1 : i, next, after: after && !next.then && after.kind !== 'arrive' && after.kind !== 'stop' && next.kind !== 'stop' && after.at - next.at < 150 ? after : null, toNext, remainM,
     remainS: model.timeS * (remainM / Math.max(model.totalM, 1)),
     speedLimit: la?.link.speedLimitKmh ?? null, roadName: la?.link.name ?? '', ahead,
   };
@@ -249,6 +257,11 @@ export function voiceFor(st, spoken, speedKmh = 40) {
   const fast = st.next.highway && speedKmh >= 60;
   const far = fast ? 2000 : speedKmh >= 60 ? 700 : 300, near = fast ? 500 : speedKmh >= 60 ? 250 : 100;
   const n = st.next;
+  if (n.kind === 'stop') { // 寄る所: 300 m ほど手前と、着く直前の 2 回
+    if (st.toNext <= far && st.toNext > near + 50 && !spoken.has(k + ':far')) { spoken.add(k + ':far'); return `およそ${roundM(st.toNext)}先、${n.name}です`; }
+    if (st.toNext <= near && !spoken.has(k + ':near')) { spoken.add(k + ':near'); return `まもなく、${n.name}です`; }
+    return null;
+  }
   const act = n.kind === 'arrive' ? 'まもなく目的地です' : (ACT_VOICE[n.maneuver] ?? '');
   const where = n.where ? `${n.where}を` : '';
   const then = n.then ? `。すぐ${ACT_VOICE[n.then.maneuver] ?? ''}` : st.after ? `。その先、${ACT_VOICE[st.after.maneuver] ?? ''}` : '';

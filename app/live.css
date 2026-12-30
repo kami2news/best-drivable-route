@@ -29,6 +29,9 @@ html, body { margin: 0; height: 100%; background: var(--surface); color: var(--i
 .lead { display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-xl); align-items: end; }
 .lead p { margin: 0; }
 .lead__arrive { font: 600 40px/52px var(--font-sans-en); font-variant-numeric: tabular-nums; }
+.lead__arrive { white-space: nowrap; }
+.lead__arrive .lead__day { margin: 0 var(--space-sm) 0 0; font: 600 20px/28px var(--font-sans); }
+@media (max-width: 560px) { .lead { grid-template-columns: 1fr; row-gap: var(--space-xs); } }
 .lead__arrive small { font: 400 14px/20px var(--font-sans); margin-left: var(--space-xs); }
 .lead__what { font: 600 16px/24px var(--font-sans); }
 .lead__sub { font: 400 14px/20px var(--font-sans); }

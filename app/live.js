@@ -785,8 +785,8 @@ function screenPlan() {
     const far = Math.max(state.snap.from, state.snap.to, ...state.snap.vias), byArrive = state.when.kind === 'arrive', trade = tradeOf(sel);
     out += `<section class="km1-card km1-card--accent" aria-labelledby="lead-title">
         <h2 id="lead-title" class="km1-card__title">${esc(state.to.label)}まで${state.vias.length ? `（寄る所 ${state.vias.length}）` : ''}</h2>
-        <div class="lead"><p class="lead__arrive">${dayText(byArrive ? tt.start : tt.end)}${clock(byArrive ? tt.start : tt.end)}<small>${byArrive ? 'に出る' : '着'}</small></p>
-          <div><p class="lead__what">運転 ${hoursText(Math.max(1, Math.round(tt.driveS / 60)))}・${km(sel.distanceM)}&nbsp;km・${yenText(sel)}</p>
+        <div class="lead"><p class="lead__arrive">${dayText(byArrive ? tt.start : tt.end) ? `<small class="lead__day">${dayText(byArrive ? tt.start : tt.end)}</small>` : ''}${clock(byArrive ? tt.start : tt.end)}<small>${byArrive ? 'に出る' : '着'}</small></p>
+          <div><p class="lead__what">${['運転&nbsp;' + hoursText(Math.max(1, Math.round(tt.driveS / 60))).replaceAll(' ', '&nbsp;'), `${km(sel.distanceM)}&nbsp;km`, yenText(sel).replaceAll(' ', '&nbsp;')].map((x) => `<span class="nobr">${x}</span>`).join('・')}</p>
           <p class="lead__sub">${esc(sel.label)}・${byArrive ? `${clock(tt.end)} 着` : `${clock(tt.start)} 発`}${tt.stayMin ? `・寄る所に ${hoursText(tt.stayMin)}` : ''}</p></div></div>
         ${trade ? `<p class="lead__trade">${phrases(trade.lead)}</p>` : ''}
       </section>

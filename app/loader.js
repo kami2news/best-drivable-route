@@ -611,3 +611,6 @@ export async function searchPlaces(q, fetchFn = fetch.bind(globalThis)) {
   const arr = await res.json();
   return arr.slice(0, 20).map((r) => ({ name: r.properties.title, lon: r.geometry.coordinates[0], lat: r.geometry.coordinates[1] }));
 }
+
+/** 道路番号の標識の置き場所（DEC-038。tools/gen-road-signs.mjs が作る） */
+export const loadRoadSigns = (base, fetchFn = fetch.bind(globalThis)) => fetchFn(new URL('data/regions/shutoken-signs.json.gz', base).href).then((res) => { if (!res.ok) throw new Error(String(res.status)); return gunzipJson(res); });

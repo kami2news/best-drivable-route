@@ -73,7 +73,7 @@ export function buildDriveSteps(graph, route, coordsOf) {
           const theirs = bearingOf(aheadPts(graph, forks[0], coordsOf, mLon, 120, (a) => (graph.out.get(a.to) || []).find((b) => b.link !== a.link && isHighway(b.link))), mLon);
           const maneuver = turnDeg(theirs, mine) > 0 ? 'slight-left' : 'slight-right';
           steps.push({ kind: 'turn', maneuver, nodeId: N, where: exits() ? '出口' : node.name || '分岐', landmark: null, signal: false, signalOrdinal: null, highway: true,
-            roadName: arc.link.name, toRoad: toRoad(), distanceM: since, angle: Math.round(d) });
+            roadName: arc.link.name, toRoad: toRoad(), toRef: (route.arcs.slice(i).find((y) => !y.link.ramp) ?? arc).link.ref ?? null, toClass: (route.arcs.slice(i).find((y) => !y.link.ramp) ?? arc).link.roadClass ?? null, distanceM: since, angle: Math.round(d) });
           since = 0; signals = 0;
         }
         since += arc.link.lengthM;
@@ -93,7 +93,7 @@ export function buildDriveSteps(graph, route, coordsOf) {
         else if (ord && ord <= 3) where = ord === 1 ? '次の信号' : `${ord} つ目の信号`;
         else if (landmark) where = `${landmark.name}の角`;
         steps.push({ kind: isVia ? 'via' : 'turn', ...(isVia && legNo > 0 ? { viaNo: legNo } : {}), maneuver, nodeId: N, where, landmark, signal: !!node.signal, signalOrdinal: ord,
-          roadName: arc.link.name, toRoad: toRoad(), distanceM: since, angle: Math.round(d) });
+          roadName: arc.link.name, toRoad: toRoad(), toRef: (route.arcs.slice(i).find((y) => !y.link.ramp) ?? arc).link.ref ?? null, toClass: (route.arcs.slice(i).find((y) => !y.link.ramp) ?? arc).link.roadClass ?? null, distanceM: since, angle: Math.round(d) });
         since = 0; signals = 0;
       } else if (node.signal) signals++;
     }

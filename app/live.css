@@ -146,6 +146,8 @@ html, body { margin: 0; height: 100%; background: var(--surface); color: var(--i
 .maplibregl-popup-content .road-slot { max-height: 36vh; overflow: auto; }
 /* 路線番号: 案内標識の色（一般道は青、高速は緑）の小さな札 */
 .road-ref { display: inline-block; padding: 0 var(--space-xs); border-radius: var(--radius-sm); background: var(--blue-700); color: #ffffff; font: 600 11px/18px var(--font-sans); white-space: nowrap; } /* km1-allow: COLOR 道路標識の色 */
+.road-sign { flex: none; vertical-align: middle; margin: -2px var(--space-xs); }
+.turn__sub .road-sign { margin-left: 0; }
 .road-ref--exp { background: var(--green-700); }
 /* 通る道路（経路の区間ごとの説明） */
 .plan__roads summary { cursor: pointer; font: 600 14px/20px var(--font-sans); padding: var(--space-sm) 0; }

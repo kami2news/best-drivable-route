@@ -3,7 +3,9 @@
 //       → 候補を比べる（自動では案内を始めない。要件 2-1）→ 案内開始（GPS で現在地を追う）
 import { RoadGraph, DEFAULT_OPTIONS, resolveWidth, describeVehicle, PARAMS_STATUS } from '../engine/index.js';
 import { VEHICLE_SPECS, specName, specToVehicle } from '../data/vehicles.js';
-import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, toLonLat, searchPlaces, regionIndex, chunkKeysFor, fetchMapChunk } from './loader.js';
+import { REGION, LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, toLonLat, searchPlaces, regionIndex, chunkKeysFor, fetchMapChunk, loadRoadSigns } from './loader.js';
+import { signName, signUrl } from './signs.js';
+import { unpackSigns } from '../prep/roadsigns.js';
 import { planTripAsync, closuresBetween, needsWider } from './trip.js';
 import { MAX_VIAS, STAY_MIN, tradeoff, legsOf, timetable, darkDrive, bestOrder, stopGroups, parsePlace, encodePlan, decodePlan } from './plan.js';
 import { TRAFFIC_PERIODS, periodAt } from '../prep/traffic.js';
@@ -42,6 +44,7 @@ const nm = await createNavMap('map', {
   onUserMove: () => { if (state.nav && follow) { follow = false; render(); } },
 });
 nm.onAltClick = (id) => select(id);
+loadRoadSigns(BASE).then((d) => nm.setSigns(unpackSigns(d))).catch((e) => console.warn('道路番号を読めませんでした', e));
 globalThis.navMap = nm.map; // 確認用（開発者ツールから地図を動かす）
 const detailCtl = attachMapDetail(nm, { base: BASE });
 const inset = nm.createInset(document.getElementById('inset'));
@@ -78,7 +81,12 @@ async function findRoadAt([lon, lat]) {
 }
 
 const TONE_BADGE = { success: 'success', warning: 'warning', danger: 'danger', info: 'neutral' };
-const refBadge = (ref, roadClass) => (ref ? `<span class="road-ref road-ref--${roadClass === 'expressway' ? 'exp' : 'route'}">${esc(ref)}</span>` : '');
+/** 道路番号の標識。形で国道・県道・高速が分かる。標識にできない番号は文字の札にする（DEC-038） */
+const refBadge = (ref, roadClass) => {
+  if (!ref) return '';
+  const id = signName(ref, roadClass), img = id && signUrl(id + (nm.dark ? '@n' : ''));
+  return img ? `<img class="road-sign" src="${img.url}" width="${Math.round(img.w * 0.8)}" height="${Math.round(img.h * 0.8)}" alt="${esc(ref)}">` : `<span class="road-ref road-ref--${roadClass === 'expressway' ? 'exp' : 'route'}">${esc(ref)}</span>`;
+};
 /** 1 本の道路の情報（地図の吹き出し・走行中の一覧で使う） */
 let roadDetail = null; // 狭い画面で「詳しく見る」を押した道路（パネルの上に出す）
 const BRIEF = new Set(['width', 'lanes', 'speed', 'oneway', 'regs', 'grade']);
@@ -865,7 +873,7 @@ function renderDrive() {
   banner.hidden = false; bar.hidden = false;
   banner.className = 'live__banner km1-card km1-card--accent';
   const off = nav.offSince != null;
-  const sub = subText(n);
+  const sub = subText(n), toSign = n.kind === 'turn' && n.toRef && signName(n.toRef, n.toClass) ? refBadge(n.toRef, n.toClass) : '';
   banner.innerHTML = nav.arrived ? `<div class="turn"><span class="turn__arrow">${ARROW_SVG('arrive', 52)}</span><div><p class="turn__what">目的地に到着しました</p></div></div>`
     : nav.halt ? `<div class="turn turn--halt"><span class="turn__arrow">${ARROW_SVG('arrive', 52)}</span><div><p class="turn__what">${esc(nav.halt.stop.name)}に着きました</p>
         <p class="turn__sub">${clock(nav.halt.leave)} に出る計画です。車が動き出すと、案内に戻ります。</p></div>
@@ -873,7 +881,7 @@ function renderDrive() {
     : off ? `<div class="turn"><span class="turn__arrow">${ki('sync', 28)}</span><div><p class="turn__what">${nav.rerouting ? 'ルートを探し直しています' : '経路から外れています'}</p><p class="turn__sub">${esc(nav.rerouteError ?? 'このまま進むと、現在地から探し直します。')}</p></div></div>`
     : `<div class="turn"><span class="turn__arrow">${ARROW_SVG(n.kind === 'arrive' ? 'arrive' : n.maneuver, 52)}</span>
       <div><p class="turn__dist">${nav.pos ? fmtDist(st.toNext).replace(' ', '&nbsp;') : '現在地を待っています'}</p>
-        <p class="turn__what">${esc(shortText(n))}</p>${sub ? `<p class="turn__sub">${esc(sub)}</p>` : ''}</div>
+        <p class="turn__what">${esc(shortText(n))}</p>${sub || toSign ? `<p class="turn__sub">${toSign}${esc(sub)}</p>` : ''}</div>
       ${st.after ? `<div class="turn__then">その先${ARROW_SVG(st.after.maneuver, 28)}</div>` : '<span></span>'}</div>`;
   // 寄る所が残っていれば、まず次に着く所。最後の目的地は小さく添える
   const eta = navEta(nav);
@@ -912,7 +920,7 @@ function roadStrip(nav) {
   return `<div class="roadstrip" role="group" aria-label="走っている道路">
     <p class="roadstrip__now"><b>${esc(roadTitle(l))}</b>${refBadge(ref, l.roadClass)}<span class="roadstrip__facts">${esc(facts.join('・'))}</span>
       ${w.level >= 2 ? `<span class="km1-badge km1-badge--${levelTone(w.level)}">${esc(roadInfo(l, vehicle()).levelText)}</span>` : ''}</p>
-    ${nxt && nxt.at0 - nav.along < 1500 ? `<p class="roadstrip__next">${fmtDist(nxt.at0 - nav.along)} 先から ${esc(nxt.title)}${nxt.ref ? `（${esc(nxt.ref)}）` : ''}${nxt.maxLevel >= 3 ? '・狭い所あり' : ''}</p>` : ''}
+    ${nxt && nxt.at0 - nav.along < 1500 ? `<p class="roadstrip__next">${fmtDist(nxt.at0 - nav.along)} 先から ${esc(nxt.title)}${refBadge(nxt.ref, nxt.roadClass)}${nxt.maxLevel >= 3 ? '・狭い所あり' : ''}</p>` : ''}
   </div>`;
 }
 

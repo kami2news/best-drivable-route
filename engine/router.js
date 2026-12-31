@@ -2,7 +2,7 @@
 // 交差点の曲がり方を評価するため、弧（有向リンク）を状態にしたダイクストラ法で探索する。
 import { reportNote } from './reports.js';
 import { PARAMS } from './params.js';
-import { classifyTurn, MANEUVER_LABEL } from './graph.js';
+import { classifyTurn, isHairpin, MANEUVER_LABEL } from './graph.js';
 import { checkPassable, timeRuleActive, roadLoad, intersectionLoad, linkTimeS, turnDelayS, tollCostYen, tollEntryYen, routeTollYen, starsOf } from './scoring.js';
 
 export const DEFAULT_OPTIONS = Object.freeze({ useExpressway: true, tollPolicy: 'standard', narrowPolicy: 'standard', hasEtc: true });
@@ -158,7 +158,7 @@ export function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = t
   ctx.expanded = 0;
   for (const arc of graph.out.get(fromId)) {
     if (!usable(arc)) continue;
-    if (startArc && arc.link === startArc.link) continue; // 経由地で U ターンしない
+    if (startArc && (arc.link === startArc.link || isHairpin(graph, startArc, arc))) continue; // 経由地で U ターンしない
     const c = (startArc ? turnCost(ctx, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, ctx.options, ctx.params)) + own(arc);
     if (c < dist[arc.i]) { dist[arc.i] = c; prev[arc.i] = null; heap.push(c + h(arc), arc); }
   }
@@ -175,7 +175,7 @@ export function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = t
     for (const b of graph.out.get(a.to)) {
       if (b.link === a.link) continue; // その場での U ターンは候補にしない
       // 曲がる負荷は 0 以上なので、区間だけで今の値を超えるなら、曲がり方を調べるまでもない
-      if (c + own(b) >= dist[b.i] || !usable(b)) continue;
+      if (c + own(b) >= dist[b.i] || !usable(b) || isHairpin(graph, a, b)) continue;
       const nc = c + turnCost(ctx, a, b, lam) + own(b);
       if (nc < dist[b.i]) { dist[b.i] = nc; prev[b.i] = a; heap.push(nc + h(b), b); }
     }
@@ -191,7 +191,7 @@ function searchToGoal(ctx, fromId, toId, lam, startArc, goal) {
   touched.length = 0; heap.clear();
   const relax = (b, c, from) => { if (c < dist[b.i]) { if (dist[b.i] === Infinity) touched.push(b.i); dist[b.i] = c; prev[b.i] = from; heap.push(c + goal.from(b), b.i); } };
   for (const arc of graph.out.get(fromId)) {
-    if (own[arc.i] === Infinity || (startArc && arc.link === startArc.link)) continue;
+    if (own[arc.i] === Infinity || (startArc && (arc.link === startArc.link || isHairpin(graph, startArc, arc)))) continue;
     relax(arc, (startArc ? turnCost(ctx, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, ctx.options, ctx.params)) + own[arc.i], -1);
   }
   while (heap.size) {
@@ -203,7 +203,7 @@ function searchToGoal(ctx, fromId, toId, lam, startArc, goal) {
       return path.reverse();
     }
     for (const b of graph.out.get(a.to)) {
-      if (b.link === a.link || c + own[b.i] >= dist[b.i] || own[b.i] === Infinity) continue;
+      if (b.link === a.link || c + own[b.i] >= dist[b.i] || own[b.i] === Infinity || isHairpin(graph, a, b)) continue;
       relax(b, c + turnCost(ctx, a, b, lam) + own[b.i], i);
     }
   }

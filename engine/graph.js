@@ -73,8 +73,17 @@ export class RoadGraph {
     return best;
   }
 
+  /** 交差点に入ってくる弧 */
+  into(nodeId) {
+    if (!this._into) {
+      this._into = new Map();
+      for (const as of this.out.values()) for (const a of as) { const x = this._into.get(a.to); if (x) x.push(a); else this._into.set(a.to, [a]); }
+    }
+    return this._into.get(nodeId) ?? [];
+  }
+
   _addArc(link, from, to, dir) {
-    const arc = { id: `${link.id}:${dir}`, link, from, to, dir, i: this.arcCount++, h: null };
+    const arc = { id: `${link.id}:${dir}`, link, from, to, dir, i: this.arcCount++, h: null, exit: null, entry: null };
     this.out.get(from).push(arc);
   }
 
@@ -128,6 +137,31 @@ export function classifyTurn(graph, a, b) {
   else if (abs < 135) maneuver = side;
   else maneuver = `sharp-${side}`;
   return { maneuver, angleDeg: Math.round(d) };
+}
+
+const isHighway = (l) => l.roadClass === 'expressway' || l.roadClass === 'motorway';
+/** 上下線が分かれた国道・県道（片方の線）。ここから逆の向きの道へ折り返すこともできないとみなす */
+const isCarriageway = (l) => !!l.oneway && (l.roadClass === 'national' || l.roadClass === 'prefectural' || l.roadClass === 'major_local');
+/** 高速道路どうし・高速道路と一般道で、これを超える折り返しは走れないとみなす角度と、「ふつうに進める」とみなす角度（度、DEC-049）。信号のある出入口は、斜めの交差点でどちらにも曲がれることがあるので緩くする */
+export const HAIRPIN_DEG = { highway: 120, ramp: 135, signal: 150, natural: 110 };
+
+/**
+ * 走れない折り返しか（DEC-049）。高速道路の本線・連絡路の分かれ目で逆の向きの連絡路に入る、出入口や上下線の分かれた国道で来た方向へ折り返す、など。
+ * 線の向きの粗さで唯一の出入口をふさがないよう、ほかにふつうに進める道（または入れる道）があるときだけ「走れない」とする。
+ */
+export function isHairpin(graph, a, b) {
+  const hwA = isHighway(a.link), hwB = isHighway(b.link), ha = hwA || isCarriageway(a.link), hb = hwB || isCarriageway(b.link);
+  if (!ha && !hb) return false;
+  if (Math.abs(classifyTurn(graph, a, b).angleDeg) <= (hwA && hwB ? HAIRPIN_DEG.highway : (hwA || hwB) && !graph.node(a.to).signal ? HAIRPIN_DEG.ramp : HAIRPIN_DEG.signal)) return false;
+  return (ha && hasNaturalExit(graph, a)) || (hb && hasNaturalEntry(graph, b));
+}
+/** 弧 a の先に、折り返さずに進める道があるか */
+function hasNaturalExit(graph, a) {
+  return (a.exit ??= graph.out.get(a.to).some((b) => b.link !== a.link && Math.abs(classifyTurn(graph, a, b).angleDeg) <= HAIRPIN_DEG.natural));
+}
+/** 弧 b へ、折り返さずに入れる道があるか */
+function hasNaturalEntry(graph, b) {
+  return (b.entry ??= graph.into(b.from).some((a) => a.link !== b.link && Math.abs(classifyTurn(graph, a, b).angleDeg) <= HAIRPIN_DEG.natural));
 }
 
 export const MANEUVER_LABEL = {

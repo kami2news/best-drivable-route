@@ -1622,8 +1622,17 @@ class RoadGraph {
     return best;
   }
 
+  /** 交差点に入ってくる弧 */
+  into(nodeId) {
+    if (!this._into) {
+      this._into = new Map();
+      for (const as of this.out.values()) for (const a of as) { const x = this._into.get(a.to); if (x) x.push(a); else this._into.set(a.to, [a]); }
+    }
+    return this._into.get(nodeId) ?? [];
+  }
+
   _addArc(link, from, to, dir) {
-    const arc = { id: `${link.id}:${dir}`, link, from, to, dir, i: this.arcCount++, h: null };
+    const arc = { id: `${link.id}:${dir}`, link, from, to, dir, i: this.arcCount++, h: null, exit: null, entry: null };
     this.out.get(from).push(arc);
   }
 
@@ -1677,6 +1686,31 @@ function classifyTurn(graph, a, b) {
   else if (abs < 135) maneuver = side;
   else maneuver = `sharp-${side}`;
   return { maneuver, angleDeg: Math.round(d) };
+}
+
+const isHighway = (l) => l.roadClass === 'expressway' || l.roadClass === 'motorway';
+/** 上下線が分かれた国道・県道（片方の線）。ここから逆の向きの道へ折り返すこともできないとみなす */
+const isCarriageway = (l) => !!l.oneway && (l.roadClass === 'national' || l.roadClass === 'prefectural' || l.roadClass === 'major_local');
+/** 高速道路どうし・高速道路と一般道で、これを超える折り返しは走れないとみなす角度と、「ふつうに進める」とみなす角度（度、DEC-049）。信号のある出入口は、斜めの交差点でどちらにも曲がれることがあるので緩くする */
+const HAIRPIN_DEG = { highway: 120, ramp: 135, signal: 150, natural: 110 };
+
+/**
+ * 走れない折り返しか（DEC-049）。高速道路の本線・連絡路の分かれ目で逆の向きの連絡路に入る、出入口や上下線の分かれた国道で来た方向へ折り返す、など。
+ * 線の向きの粗さで唯一の出入口をふさがないよう、ほかにふつうに進める道（または入れる道）があるときだけ「走れない」とする。
+ */
+function isHairpin(graph, a, b) {
+  const hwA = isHighway(a.link), hwB = isHighway(b.link), ha = hwA || isCarriageway(a.link), hb = hwB || isCarriageway(b.link);
+  if (!ha && !hb) return false;
+  if (Math.abs(classifyTurn(graph, a, b).angleDeg) <= (hwA && hwB ? HAIRPIN_DEG.highway : (hwA || hwB) && !graph.node(a.to).signal ? HAIRPIN_DEG.ramp : HAIRPIN_DEG.signal)) return false;
+  return (ha && hasNaturalExit(graph, a)) || (hb && hasNaturalEntry(graph, b));
+}
+/** 弧 a の先に、折り返さずに進める道があるか */
+function hasNaturalExit(graph, a) {
+  return (a.exit ??= graph.out.get(a.to).some((b) => b.link !== a.link && Math.abs(classifyTurn(graph, a, b).angleDeg) <= HAIRPIN_DEG.natural));
+}
+/** 弧 b へ、折り返さずに入れる道があるか */
+function hasNaturalEntry(graph, b) {
+  return (b.entry ??= graph.into(b.from).some((a) => a.link !== b.link && Math.abs(classifyTurn(graph, a, b).angleDeg) <= HAIRPIN_DEG.natural));
 }
 
 const MANEUVER_LABEL = {
@@ -2291,7 +2325,7 @@ function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = true) {
   ctx.expanded = 0;
   for (const arc of graph.out.get(fromId)) {
     if (!usable(arc)) continue;
-    if (startArc && arc.link === startArc.link) continue; // 経由地で U ターンしない
+    if (startArc && (arc.link === startArc.link || isHairpin(graph, startArc, arc))) continue; // 経由地で U ターンしない
     const c = (startArc ? turnCost(ctx, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, ctx.options, ctx.params)) + own(arc);
     if (c < dist[arc.i]) { dist[arc.i] = c; prev[arc.i] = null; heap.push(c + h(arc), arc); }
   }
@@ -2308,7 +2342,7 @@ function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = true) {
     for (const b of graph.out.get(a.to)) {
       if (b.link === a.link) continue; // その場での U ターンは候補にしない
       // 曲がる負荷は 0 以上なので、区間だけで今の値を超えるなら、曲がり方を調べるまでもない
-      if (c + own(b) >= dist[b.i] || !usable(b)) continue;
+      if (c + own(b) >= dist[b.i] || !usable(b) || isHairpin(graph, a, b)) continue;
       const nc = c + turnCost(ctx, a, b, lam) + own(b);
       if (nc < dist[b.i]) { dist[b.i] = nc; prev[b.i] = a; heap.push(nc + h(b), b); }
     }
@@ -2324,7 +2358,7 @@ function searchToGoal(ctx, fromId, toId, lam, startArc, goal) {
   touched.length = 0; heap.clear();
   const relax = (b, c, from) => { if (c < dist[b.i]) { if (dist[b.i] === Infinity) touched.push(b.i); dist[b.i] = c; prev[b.i] = from; heap.push(c + goal.from(b), b.i); } };
   for (const arc of graph.out.get(fromId)) {
-    if (own[arc.i] === Infinity || (startArc && arc.link === startArc.link)) continue;
+    if (own[arc.i] === Infinity || (startArc && (arc.link === startArc.link || isHairpin(graph, startArc, arc)))) continue;
     relax(arc, (startArc ? turnCost(ctx, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, ctx.options, ctx.params)) + own[arc.i], -1);
   }
   while (heap.size) {
@@ -2336,7 +2370,7 @@ function searchToGoal(ctx, fromId, toId, lam, startArc, goal) {
       return path.reverse();
     }
     for (const b of graph.out.get(a.to)) {
-      if (b.link === a.link || c + own[b.i] >= dist[b.i] || own[b.i] === Infinity) continue;
+      if (b.link === a.link || c + own[b.i] >= dist[b.i] || own[b.i] === Infinity || isHairpin(graph, a, b)) continue;
       relax(b, c + turnCost(ctx, a, b, lam) + own[b.i], i);
     }
   }

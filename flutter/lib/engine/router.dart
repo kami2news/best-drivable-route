@@ -117,7 +117,7 @@ List<Arc>? search(Ctx c, String fromId, String toId, ({double lambdaLoad, double
   c.expanded = 0;
   for (final arc in g.out[fromId]!) {
     if (c.pass[arc.linkId] != true || c.arcBlocked.contains(arc.id)) continue;
-    if (startArc != null && identical(arc.link, startArc.link)) continue; // 経由地で U ターンしない
+    if (startArc != null && (identical(arc.link, startArc.link) || isHairpin(g, startArc, arc))) continue; // 経由地で U ターンしない
     final c0 = (startArc != null ? _turnCost(c, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, c.options, c.params)) + _arcCost(c, arc, lam);
     if (c0 < (dist[arc.id] ?? double.infinity)) {
       dist[arc.id] = c0;
@@ -139,7 +139,7 @@ List<Arc>? search(Ctx c, String fromId, String toId, ({double lambdaLoad, double
     }
     for (final b in g.out[a.to]!) {
       if (identical(b.link, a.link)) continue; // その場での U ターンは候補にしない
-      if (c.pass[b.linkId] != true || c.arcBlocked.contains(b.id)) continue;
+      if (c.pass[b.linkId] != true || c.arcBlocked.contains(b.id) || isHairpin(g, a, b)) continue;
       final nc = cost + _turnCost(c, a, b, lam) + _arcCost(c, b, lam);
       if (nc < (dist[b.id] ?? double.infinity)) {
         dist[b.id] = nc;

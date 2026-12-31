@@ -120,6 +120,7 @@ class Arc {
   final J link;
   final String from, to, dir, id;
   (double, double)? headings; // 始まりと終わりの向き（1 度計算したら持っておく）
+  bool? naturalExit, naturalEntry; // 折り返さずに先へ進める・ここへ入れる道があるか（isHairpin で使う）
   String get linkId => link['id'] as String;
   String get name => (link['name'] ?? '名前のない道') as String;
 }
@@ -157,6 +158,20 @@ class RoadGraph {
   final Map<String, List<Arc>> out = {};
   late final double maxSpeedMps, lengthRatio;
   Map<String, int>? _legs;
+  Map<String, List<Arc>>? _into;
+
+  /// 交差点に入ってくる弧
+  List<Arc> into(String nodeId) {
+    if (_into == null) {
+      _into = {};
+      for (final arcs in out.values) {
+        for (final a in arcs) {
+          (_into![a.to] ??= []).add(a);
+        }
+      }
+    }
+    return _into![nodeId] ?? const [];
+  }
 
   J node(String id) => nodes[id] ?? (throw StateError('地点 $id が見つかりません。'));
 
@@ -263,5 +278,27 @@ Turn classifyTurn(RoadGraph g, Arc a, Arc b) {
 
 /// JavaScript の Math.round と同じ丸め（.5 は +∞ 側）
 int _jsRound(double x) => (x + 0.5).floor();
+
+bool _isHighway(J l) => l['roadClass'] == 'expressway' || l['roadClass'] == 'motorway';
+
+/// 上下線が分かれた国道・県道（片方の線）
+bool _isCarriageway(J l) => l['oneway'] == true && const {'national', 'prefectural', 'major_local'}.contains(l['roadClass']);
+
+/// 走れない折り返しか（DEC-049）。engine/graph.js の isHairpin と同じ
+bool isHairpin(RoadGraph g, Arc a, Arc b) {
+  final hwA = _isHighway(a.link), hwB = _isHighway(b.link);
+  final ha = hwA || _isCarriageway(a.link), hb = hwB || _isCarriageway(b.link);
+  if (!ha && !hb) return false;
+  final signal = g.node(a.to)['signal'] == true;
+  final limit = hwA && hwB ? 120 : ((hwA || hwB) && !signal ? 135 : 150);
+  if (classifyTurn(g, a, b).angleDeg.abs() <= limit) return false;
+  return (ha && _hasNaturalExit(g, a)) || (hb && _hasNaturalEntry(g, b));
+}
+
+const _naturalDeg = 110;
+bool _hasNaturalExit(RoadGraph g, Arc a) =>
+    a.naturalExit ??= g.out[a.to]!.any((b) => !identical(b.link, a.link) && classifyTurn(g, a, b).angleDeg.abs() <= _naturalDeg);
+bool _hasNaturalEntry(RoadGraph g, Arc b) =>
+    b.naturalEntry ??= g.into(b.from).any((a) => !identical(a.link, b.link) && classifyTurn(g, a, b).angleDeg.abs() <= _naturalDeg);
 
 const maneuverLabel = {'straight': '直進', 'slight-left': '左方向', 'slight-right': '右方向', 'left': '左折', 'right': '右折', 'sharp-left': '鋭角に左折', 'sharp-right': '鋭角に右折'};

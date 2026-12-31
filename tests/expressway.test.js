@@ -6,7 +6,7 @@ import zlib from 'node:zlib';
 import { decodeExpressway, applyExpressway, splitLink } from '../prep/expressway.js';
 import { loadRegionChunks, nearestNode, corridorKeys, toLonLat, regionIndex, chunkKeysFor, fetchMapChunk } from '../app/loader.js';
 import { buildDriveSteps } from '../app/guidance.js';
-import { RoadGraph, planRoutes, classifyTurn, DEFAULT_VEHICLE } from '../engine/index.js';
+import { RoadGraph, planRoutes, classifyTurn, isHairpin, DEFAULT_VEHICLE } from '../engine/index.js';
 import { routeTollYen } from '../engine/scoring.js';
 
 const root = new URL('../', import.meta.url).href;
@@ -139,4 +139,22 @@ test('料金: 額の決まった有料道路は、印の途切れがあっても
   const l = (tollSys, m = 1000) => ({ lengthM: m, ...(tollSys ? { tollSys } : {}) });
   assert.equal(routeTollYen([l('minanoYorii'), l(null, 40), l('minanoYorii')], { hasEtc: true }), 430);
   assert.equal(routeTollYen([l('nikko', 30700)], { hasEtc: true }), 670);
+});
+
+test('走れない折り返しは使わない: 本線から逆向きの連絡路・出入口で来た方向へ（DEC-049）', () => {
+  const N = (id, x, y) => ({ id, name: null, x, y, signal: null }), L = (id, from, to, roadClass, o = {}) => ({ id, from, to, roadClass, name: id, lengthM: 100, speedKmh: 40, ...o });
+  const nodes = [N('w', -100, 0), N('m', 0, 0), N('e', 100, 0), N('r', 95, 20)];
+  const mk = (cls, extra = {}) => new RoadGraph({ nodes: nodes.map((n) => (n.id === 'm' ? { ...n, ...extra } : n)), links: [
+    L('in', 'e', 'm', cls, { oneway: true }), L('out', 'm', 'w', cls, { oneway: true }), L('ramp', 'm', 'r', 'expressway', { oneway: true, ramp: true }), L('west', 'w', 'm', cls, { oneway: true }),
+  ] });
+  const arc = (g, id) => [...g.out.values()].flat().find((a) => a.link.id === id);
+  const g = mk('expressway');
+  assert.equal(isHairpin(g, arc(g, 'in'), arc(g, 'ramp')), true, '東から来て東へ戻る連絡路には入れない');
+  assert.equal(isHairpin(g, arc(g, 'west'), arc(g, 'ramp')), false, '西から来れば入れる');
+  assert.equal(isHairpin(g, arc(g, 'in'), arc(g, 'out')), false, '本線はそのまま');
+  const c = mk('municipal');
+  assert.equal(isHairpin(c, arc(c, 'in'), arc(c, 'ramp')), true, '一般道から折り返して入口へは入れない');
+  // ほかに入れる道がなければ、線の向きの粗さとみてふさがない
+  const only = new RoadGraph({ nodes, links: [L('in', 'e', 'm', 'municipal', { oneway: true }), L('ramp', 'm', 'r', 'expressway', { oneway: true })] });
+  assert.equal(isHairpin(only, arc(only, 'in'), arc(only, 'ramp')), false);
 });

@@ -217,6 +217,32 @@ for (const f of index.main) {
 }
 console.log(`高速の道 ${M.length} 本 → 区間 ${segs.length}、消す区間（高速に分類されていないもの）${drop.size}（${dropKm.toFixed(0)} km）、一般道と接する点 ${contacts.length}`);
 
+// 接する点に終わる・始まる高速側の区間の向き（25 m 先まで）。つないだ相手で折り返しになる組を避けるため（DEC-049）
+const flowAt = new Map(); // 接する点 → { in: [終わる向き], out: [始まる向き] }
+{
+  const dirOf = (p) => { // 点の並びの始まりの向き
+    let s = 0, i = 1;
+    for (; i < p.length - 1; i++) { s += Math.hypot(X(p[i][0]) - X(p[i - 1][0]), Y(p[i][1]) - Y(p[i - 1][1])); if (s >= 25) break; }
+    return Math.atan2(Y(p[i][1]) - Y(p[0][1]), X(p[i][0]) - X(p[0][0]));
+  };
+  const at = (k) => flowAt.get(k) ?? flowAt.set(k, { in: [], out: [] }).get(k);
+  for (const { w, p } of segs) if (!w.surface) { at(key(p[0])).out.push(dirOf(p)); at(key(p.at(-1))).in.push(dirOf([...p].reverse()) + Math.PI); }
+}
+const HAIRPIN = Math.cos((120 * Math.PI) / 180), BACK = 60; // 120° を超える曲がりしかできない相手に足す点数
+/** 一般道の側で、その点から出られる向き（out）と、その点へ入ってくる向き（in）。node: 端の交差点につなぐときのその交差点 */
+function surfaceDirs(e, seg, node, touch) {
+  const out = [], inn = [], two = (l) => !l.oneway || fix[l.id]?.[2] === 1;
+  const add = (p, l, fwd) => { // p: その点から離れる向きの点の並び。fwd: 区間の向きと同じか
+    let s = 0, i = 1;
+    for (; i < p.length - 1; i++) { s += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); if (s >= 25) break; }
+    const h = Math.atan2(p[i][1] - p[0][1], p[i][0] - p[0][0]);
+    if (fwd || two(l)) out.push(h);
+    if (!fwd || two(l)) inn.push(h + Math.PI);
+  };
+  if (node) for (const f of touch.get(node) ?? []) { if (f.l.from === node) add(f.p, f.l, true); if (f.l.to === node) add([...f.p].reverse(), f.l, false); }
+  else { const h = Math.atan2(e.p[seg][1] - e.p[seg - 1][1], e.p[seg][0] - e.p[seg - 1][0]); out.push(h); inn.push(h); if (two(e.l)) { out.push(h + Math.PI); inn.push(h + Math.PI); } }
+  return { out, in: inn };
+}
 const FAR = 120; // 一般道を探す範囲（m）
 const best = new Map(); // 接する点 → { score, link, t, node, d }
 for (const [k, set] of need) {
@@ -229,20 +255,22 @@ for (const [k, set] of need) {
     for (const q of p) b = [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])];
     return { l, p, b, A, B };
   });
+  const touch = new Map();
+  for (const e of cand) for (const n of new Set([e.l.from, e.l.to])) (touch.get(n) ?? touch.set(n, []).get(n)).push(e);
   for (const ct of set) {
-    const x = X(ct.x), y = Y(ct.y);
+    const x = X(ct.x), y = Y(ct.y), flow = flowAt.get(ct.k);
     for (const o of ct.other) {
       const q = o.w.p, a = q[Math.max(0, o.at - 1)], z = q[Math.min(q.length - 1, o.at + 1)];
       const ox = X(z[0]) - X(a[0]), oy = Y(z[1]) - Y(a[1]), oL = Math.hypot(ox, oy) || 1;
       const major = /^(trunk|primary|secondary)/.test(o.w.highway);
       for (const e of cand) {
         if (e.b[0] > x + FAR || e.b[2] < x - FAR || e.b[1] > y + FAR || e.b[3] < y - FAR) continue;
-        let total = 0, bd = FAR, bs = 0, cos = 0;
+        let total = 0, bd = FAR, bs = 0, cos = 0, seg = 1;
         for (let i = 1; i < e.p.length; i++) {
           const [ax, ay] = e.p[i - 1], dx = e.p[i][0] - ax, dy = e.p[i][1] - ay, L = Math.hypot(dx, dy);
           if (L > 0) {
             const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (L * L))), d = Math.hypot(ax + dx * u - x, ay + dy * u - y);
-            if (d < bd) { bd = d; bs = total + u * L; cos = Math.abs((dx * ox + dy * oy) / (L * oL)); }
+            if (d < bd) { bd = d; bs = total + u * L; cos = Math.abs((dx * ox + dy * oy) / (L * oL)); seg = i; }
           }
           total += L;
         }
@@ -252,8 +280,15 @@ for (const [k, set] of need) {
         if (bd > 40 && !wide) continue; // 40 m より先は、広い道だけ（取り付け道路が元のデータより新しいとき）
         // 近さを基本に、向きの違い・道の格の違いを足し、同じ名前なら引く
         const score = bd + (cos < 0.8 ? 25 : 0) + (major && !wide ? (ct.near ? 25 : 70) : 0) - (sameName ? 15 : 0);
+        // 高速から出てくる車・高速へ入る車が、折り返さないと使えない相手は後回しにする（DEC-049）
+        let back = 0;
+        if (flow) {
+          const end = bs <= 25 || total - bs <= 25 ? (bs <= total - bs ? e.l.from : e.l.to) : null, sd = surfaceDirs(e, seg, end, touch);
+          for (const h of flow.in) if (!sd.out.some((q) => Math.cos(q - h) >= HAIRPIN)) back += BACK;
+          for (const h of flow.out) if (!sd.in.some((q) => Math.cos(q - h) >= HAIRPIN)) back += BACK;
+        }
         const cur = best.get(ct.k);
-        if (!cur || score < cur.score) best.set(ct.k, { score, link: e.l, t: bs / total, total, bs, d: bd, A: e.A, B: e.B });
+        if (score <= 100 && (!cur || cur.score > 100 || score + back < cur.score + cur.back)) best.set(ct.k, { score, back, link: e.l, t: bs / total, total, bs, d: bd, A: e.A, B: e.B });
       }
     }
   }

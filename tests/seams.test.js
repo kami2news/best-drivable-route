@@ -29,4 +29,7 @@ test('新しい道のつなぎ目: 国道422号 三田坂バイパスが、元�
   const N = D.nodes instanceof Map ? D.nodes : new Map(D.nodes.map((n) => [n.id, n])), near = (id, lat, lon) => Math.hypot(N.get(id).lat - lat, N.get(id).lon - lon) < 2e-5;
   const l = D.links.find((x) => /422号/.test(x.ref ?? '') && [[x.from, x.to], [x.to, x.from]].some(([a, b]) => near(a, 34.79725, 136.13425) && near(b, 34.79767, 136.13161)));
   assert.ok(l && !l.oneway && l.roadClass === 'national' && l.lengthM > 240 && l.lengthM < 290);
+  // トンネルの北の出口（34.81628,136.12195）から、旧道（幅 3〜5.5 m）へ外れずに国道へ戻る
+  const e = D.links.find((x) => /422号/.test(x.ref ?? '') && [[x.from, x.to], [x.to, x.from]].some(([a, b]) => near(a, 34.81628, 136.12195) && near(b, 34.81798, 136.11797)));
+  assert.ok(e && !e.oneway && e.roadClass === 'national' && e.lengthM > 370 && e.lengthM < 430);
 });

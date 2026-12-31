@@ -22,6 +22,7 @@ step seams $N tools/fix-seams.mjs
 step gaps2 $N tools/fix-gaps.mjs
 step new $N tools/find-new-roads.mjs "$PREF"
 step exp2 $N tools/gen-expressway.mjs
+step newjoins $N tools/fix-new-joins.mjs
 step traffic $N tools/gen-traffic.mjs "$CENSUS"
 [ -e "$D-closures.json" ] || echo '{"checkedOn":"2026-12-31","items":[]}' > "$D-closures.json"
 touch "$T/step-all"; echo "[$(date +%T)] $REGION: できました $(du -sh "$D" | cut -f1)"

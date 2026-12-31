@@ -53,7 +53,7 @@ export async function planTripAsync(net, from, to, vehicle, options, opt, onStep
 
 function* tripSteps(net, from, to, vehicle, options, { onExpressway = false, traffic = 'free', vias = [] } = {}) {
   const opts = { ...DEFAULT_OPTIONS, ...options }, key = [vehicle.widthM, vehicle.heightM, vehicle.lengthM, JSON.stringify(options)].join();
-  if (net.coreKey !== key) { markCore(net.area, (l) => checkPassable(l, { ...vehicle }, opts).passable); net.coreKey = key; }
+  if (net.coreKey !== key) { markCore(net.area, (l) => checkPassable(l, vehicle, opts).passable); net.coreKey = key; }
   if ((net.trafficPeriod ?? 'free') !== traffic) { applyTraffic(net.area, net.origin, net.traffic, traffic); net.trafficPeriod = traffic; }
   // 出発地・目的地が、冬期閉鎖で閉まっている道の上か（DEC-034）
   const shut = (p) => {

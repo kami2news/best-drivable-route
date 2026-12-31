@@ -19,6 +19,11 @@ test('動画の区間: 切られた信号待ち（1 つ 7 秒）を足して、�
   assert.equal(judgeLeg(leg({ free: 300, peak: 400 }), C).ok, false); // 短すぎ
 });
 
+test('動画の区間: 信号待ちが残っている動画には 7 秒を足さず、分からない動画は時間に使わない（DEC-053）', () => {
+  assert.equal(judgeLeg(leg({ wait: 'kept' }), C).real, 600);
+  assert.equal(judgeLeg(leg({ wait: 'unknown' }), C), null);
+});
+
 test('動画の区間: 短い区間・点の付け違いで速さがおかしい区間は使わない', () => {
   assert.equal(judgeLeg(leg({ sec: 200 }), C), null);
   assert.equal(judgeLeg(leg({ m: 12000 }), C), null); // 時速 72 km

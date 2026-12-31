@@ -137,17 +137,20 @@ export function rdclToArea(segments, { name, origin, date, source = '国土地�
 
 /** つながっている部分ごとに分け、いちばん大きい部分だけを残す（タイルの端で切れた小片を落とす） */
 export function largestComponent(area) {
-  const adj = new Map(area.nodes.map((n) => [n.id, []]));
-  for (const l of area.links) { adj.get(l.from).push(l.to); adj.get(l.to).push(l.from); }
-  const comp = new Map();
-  let best = null, bestSize = 0;
-  for (const n of area.nodes) {
-    if (comp.has(n.id)) continue;
-    const stack = [n.id], members = [];
-    comp.set(n.id, n.id);
-    while (stack.length) { const c = stack.pop(); members.push(c); for (const d of adj.get(c)) if (!comp.has(d)) { comp.set(d, n.id); stack.push(d); } }
-    if (members.length > bestSize) { bestSize = members.length; best = n.id; }
+  // 節に番号を付け、数の配列でつながりを調べる（文字列の表と集合では、35 万区間で 1 秒かかる。DEC-051）
+  const N = area.nodes.length, idx = new Map();
+  for (let i = 0; i < N; i++) idx.set(area.nodes[i].id, i);
+  const up = new Int32Array(N), size = new Int32Array(N).fill(1);
+  for (let i = 0; i < N; i++) up[i] = i;
+  const root = (i) => { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i]; } return i; };
+  for (const l of area.links) {
+    let a = root(idx.get(l.from)), b = root(idx.get(l.to));
+    if (a === b) continue;
+    if (size[a] < size[b]) [a, b] = [b, a];
+    up[b] = a; size[a] += size[b];
   }
-  const keep = new Set(area.nodes.filter((n) => comp.get(n.id) === best).map((n) => n.id));
-  return { ...area, nodes: area.nodes.filter((n) => keep.has(n.id)), links: area.links.filter((l) => keep.has(l.from)) };
+  let best = -1; // 同じ大きさなら、先に出てくる節のほう
+  for (let i = 0; i < N; i++) { const r = root(i); if (best < 0 || size[r] > size[best]) best = r; }
+  if (best >= 0 && size[best] === N) return { ...area, nodes: [...area.nodes], links: [...area.links] };
+  return { ...area, nodes: area.nodes.filter((_, i) => root(i) === best), links: area.links.filter((l) => root(idx.get(l.from)) === best) };
 }

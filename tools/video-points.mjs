@@ -9,7 +9,9 @@ import { ID, DIR, EVAL } from './region.mjs';
 
 const [muniFile, nameFile] = process.argv.slice(2), MDIR = `${DIR}/m/`;
 const KX = 90600, KY = 111000, dist = (a, b) => Math.hypot((a[0] - b[0]) * KX, (a[1] - b[1]) * KY);
-const rows = fs.readFileSync(EVAL.videos, 'utf8').split('\n').filter((l) => l && l[0] !== '#').map((l) => { const [id, author, road, rest] = l.split('|'); return { id, author, road, pts: rest.split(';').filter((x) => x !== 'm').map((x) => x.split(',')), muni: rest.startsWith('m;') }; });
+/** 信号待ちが残っている（w: kept）か、分からない（x: unknown）動画の印 */
+const waitOf = (rest) => (/(^|;)w(;|$)/.test(rest) ? 'kept' : /(^|;)x(;|$)/.test(rest) ? 'unknown' : null);
+const rows = fs.readFileSync(EVAL.videos, 'utf8').split('\n').filter((l) => l && l[0] !== '#').map((l) => { const [id, author, road, rest] = l.split('|'); return { id, author, road, ...(waitOf(rest) ? { wait: waitOf(rest) } : {}), pts: rest.split(';').filter((x) => !/^[mwx]$/.test(x)).map((x) => x.split(',')), muni: rest.startsWith('m;') }; });
 const refs = new Map(), edges = new Map(), used = new Set(rows.flatMap((r) => [r.road, ...(r.road[0] === 'h' || r.muni ? [] : r.pts.map((p) => p[1]))]));
 const byName = [...used].filter((k) => k[0] === '@').map((k) => [k, new RegExp(k.slice(1))]);
 const keysOf = (l) => [...[...`${l.ref ?? ''}`.matchAll(/(国道|[都道府県]道)(\d+)号/g)].map((m) => (m[1] === '国道' ? 'n' : 'p') + m[2]), ...byName.filter(([, re]) => re.test((l.name ?? '').normalize('NFKC'))).map(([k]) => k)];
@@ -44,9 +46,10 @@ for (const v of rows) {
   if (v.road[0] === 'h') { out.push({ id: v.id, author: v.author, road: v.road, pts: v.pts.map(([t, n]) => ({ t: +t, name: n, at: icOf(n).map((p) => p.map((x) => +x.toFixed(6))) })).filter((p) => p.at.length) }); continue; }
   const R = [...(refs.get(v.road)?.values() ?? [])];
   const cand = v.pts.map((p, i) => {
-    // 市区町村に「入った」所: 関東の外（DEC-039）では、一覧の 1 つ前の市区町村との境だけを使う（出る側の境と取り違えないように）
-    const prev = ID !== 'shutoken' && i > 0 ? v.pts[i - 1][1] : null;
-    if (v.muni) return cluster([...(edges.get(v.road)?.values() ?? [])].flatMap(([a, b]) => { const x = inMuni(p[1], a), y = inMuni(p[1], b); return x === y || (prev && !inMuni(prev, x ? b : a)) ? [] : [x ? a : b]; }));
+    // 市区町村に「入った」所: 一覧の 1 つ前の市区町村との境だけを使う（出る側の境と取り違えないように）。
+    // 一覧の最初は、前がないので「次の市区町村との境ではない所」にする。動画の始まり（2 分以内）は境ではなく出発地なので使わない
+    const prev = i > 0 ? v.pts[i - 1][1] : null, next = i === 0 ? v.pts[1]?.[1] : null;
+    if (v.muni) return !prev && +p[0] < 120 ? [] : cluster([...(edges.get(v.road)?.values() ?? [])].flatMap(([a, b]) => { const x = inMuni(p[1], a), y = inMuni(p[1], b), o = x ? b : a; return x === y || (prev && !inMuni(prev, o)) || (next && inMuni(next, o)) ? [] : [x ? a : b]; }));
     const [, k, m] = p;
     if (k[0] === 'i') { const ic = icOf(k.slice(1)); if (!ic.length) return []; const b = R.reduce((a, q) => (Math.min(...ic.map((i) => dist(i, q))) < Math.min(...ic.map((i) => dist(i, a))) ? q : a)); return Math.min(...ic.map((i) => dist(i, b))) < 800 ? [b] : []; }
     if (k[0] === 'x') { const near = gridOf(names.filter((e) => e.tags.highway === 'traffic_signals' && e.tags.name.normalize('NFKC').startsWith(k.slice(1).normalize('NFKC'))).map((e) => [e.lon, e.lat])); return cluster(R.filter((q) => near(q, 60).length && (!m || inMuni(m, q)))); }
@@ -65,7 +68,7 @@ for (const v of rows) {
   const pts = [];
   for (let x = end && [end[1], end[2]]; x; x = best[x[0]][x[1]].prev) pts.unshift({ t: T[x[0]], name: v.muni ? v.pts[x[0]][1] : v.pts[x[0]].slice(1).join(' '), at: [cand[x[0]][x[1]]] });
   miss.ok += pts.length; miss.none += cand.filter((c) => !c.length).length; miss.order += cand.filter((c) => c.length).length - pts.length;
-  out.push({ id: v.id, author: v.author, road: v.road, pts });
+  out.push({ id: v.id, author: v.author, road: v.road, ...(v.wait ? { wait: v.wait } : {}), pts });
   console.log(v.id, v.author, v.road, `${pts.length}/${v.pts.length}`, cand.map((c) => c.length).join(''));
 }
 console.log(miss);

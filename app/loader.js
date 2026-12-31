@@ -484,23 +484,47 @@ export async function fetchMapChunk(base, dir, key, z, fetchFn = fetch.bind(glob
  * passable（区間 → 通れるか）を渡すと、その車の幅・設定で通れる道だけで見る（DEC-033。幅 1.6 m の路地の奥などを選ばない）
  */
 export function markCore(area, passable = null) {
-  const out = new Map(), inn = new Map(), add = (m, a, b) => { const x = m.get(a); if (x) x.push(b); else m.set(a, [b]); };
-  for (const l of area.links) {
+  // 節に番号を付け、数の配列で調べる（DEC-051）
+  const { nodes, links } = area, N = nodes.length, idx = new Map();
+  for (let i = 0; i < N; i++) idx.set(nodes[i].id, i);
+  const A = new Int32Array(links.length * 2), B = new Int32Array(links.length * 2);
+  let m = 0;
+  for (const l of links) {
     if (l.restrictions?.noEntry || l.closure || (passable && !passable(l))) continue;
-    add(out, l.from, l.to); add(inn, l.to, l.from);
-    if (!l.oneway) { add(out, l.to, l.from); add(inn, l.from, l.to); }
+    const a = idx.get(l.from), b = idx.get(l.to);
+    if (a === undefined || b === undefined) continue;
+    A[m] = a; B[m++] = b;
+    if (!l.oneway) { A[m] = b; B[m++] = a; }
   }
-  const reach = (m, s) => { const S = new Set([s]), q = [s]; while (q.length) for (const b of m.get(q.pop()) || []) if (!S.has(b)) { S.add(b); q.push(b); } return S; };
-  const seeds = area.nodes.filter((n) => !n.hw && (out.get(n.id)?.length ?? 0) >= 3);
-  let core = new Set();
-  for (let i = 0; i < 8 && core.size < area.nodes.length * 0.5 && seeds.length; i++) {
-    const s = seeds[Math.floor((seeds.length * (i + 0.5)) / 8)].id;
-    if (core.has(s)) continue;
-    const F = reach(out, s), B = reach(inn, s), both = new Set([...F].filter((x) => B.has(x)));
-    if (both.size > core.size) core = both;
+  /** 節 → 行き先の一覧（head[i] から head[i+1] まで） */
+  const table = (from, to) => {
+    const head = new Int32Array(N + 1), list = new Int32Array(m);
+    for (let k = 0; k < m; k++) head[from[k] + 1]++;
+    for (let i = 0; i < N; i++) head[i + 1] += head[i];
+    const at = head.slice();
+    for (let k = 0; k < m; k++) list[at[from[k]]++] = to[k];
+    return { head, list };
+  };
+  const out = table(A, B), inn = table(B, A), stack = new Int32Array(N);
+  const reach = ({ head, list }, s) => {
+    const seen = new Uint8Array(N);
+    let n = 1; stack[0] = s; seen[s] = 1;
+    while (n) { const c = stack[--n]; for (let k = head[c]; k < head[c + 1]; k++) if (!seen[list[k]]) { seen[list[k]] = 1; stack[n++] = list[k]; } }
+    return seen;
+  };
+  const seeds = [];
+  for (let i = 0; i < N; i++) if (!nodes[i].hw && out.head[i + 1] - out.head[i] >= 3) seeds.push(i);
+  let core = new Uint8Array(N), size = 0;
+  for (let i = 0; i < 8 && size < N * 0.5 && seeds.length; i++) {
+    const s = seeds[Math.floor((seeds.length * (i + 0.5)) / 8)];
+    if (core[s]) continue;
+    const F = reach(out, s), R = reach(inn, s);
+    let n = 0;
+    for (let k = 0; k < N; k++) { F[k] &= R[k]; n += F[k]; }
+    if (n > size) { core = F; size = n; }
   }
-  for (const n of area.nodes) n.core = core.has(n.id);
-  return core.size;
+  for (let i = 0; i < N; i++) nodes[i].core = core[i] === 1;
+  return size;
 }
 
 /**

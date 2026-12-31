@@ -1,5 +1,5 @@
 // 車載動画の区間ごとに、見積もりの時間・経路の一致を比べる（DEC-037）。
-// 使い方: node --max-old-space-size=6500 tools/video-check.mjs [--shard 0/2] [--only 動画 ID] [--out x.json]
+// 使い方: node --max-old-space-size=6500 tools/video-check.mjs [--shard 0/2] [--only 動画 ID,…] [--out x.json]
 // 動画が通った道だけの道路網（その道から 60 m 以内）で道なりの経路を作り、空いている・昼間・朝夕の時間を出す。あわせて、アプリが自分で選ぶ速い経路が同じ道を通るかも見る
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -14,7 +14,7 @@ import { linkTimeS } from '../engine/scoring.js';
 import { DIR, F, EVAL } from './region.mjs';
 
 const arg = (k, d = null) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
-const [si, sn] = arg('--shard', '0/1').split('/').map(Number), only = arg('--only');
+const [si, sn] = arg('--shard', '0/1').split('/').map(Number), only = arg('--only')?.split(',');
 const index = JSON.parse(fs.readFileSync(`${DIR}/index.json`)), gz = (f) => JSON.parse(zlib.gunzipSync(fs.readFileSync(f)));
 const hw = gz(F('expressway.json.gz')), traffic = gz(F('traffic.json.gz'));
 const n2 = 2 ** index.mainZ, tile = (lon, lat) => { const r = (lat * Math.PI) / 180; return [Math.floor(((lon + 180) / 360) * n2), Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n2)]; };
@@ -49,7 +49,7 @@ const near = (nodes, at, r, k) => { const [x, y] = xy(at); return nodes.map((n) 
 
 const rows = [];
 const { videos } = JSON.parse(fs.readFileSync(EVAL.points));
-for (const v of videos.filter((v, i) => (only ? v.id === only : i % sn === si))) {
+for (const v of videos.filter((v, i) => (only ? only.includes(v.id) : i % sn === si))) {
   if (v.pts.length < 2) continue;
   const isHw = v.road[0] === 'h', test = testOf(v.road), base = load(v.pts.flatMap((p) => p.at.slice(0, isHw ? 1 : 9)));
   // 高速は IC の名前が県外にもあるので、その高速の線から 1.2 km 以内の点だけ使う
@@ -98,7 +98,7 @@ for (const v of videos.filter((v, i) => (only ? v.id === only : i % sn === si)))
   const all = { ...base, links: [...new Set(legs.flatMap((l) => l.links ?? []))] };
   for (const period of ['day', 'peak']) { applyTraffic(all, index.origin, traffic, period); for (const l of legs) if (l.links) l[period] = Math.round(l.free + l.links.reduce((s, x) => s + (x.trafficS ?? 0), 0)); }
   applyTraffic(all, index.origin, traffic, 'free');
-  for (const l of legs) delete l.links;
+  for (const l of legs) { delete l.links; if (v.wait) l.wait = v.wait; }
   rows.push({ id: v.id, author: v.author, road: v.road, legs });
   const ok = legs.filter((l) => !l.fail), T = (k) => ok.reduce((s, l) => s + l[k], 0);
   console.log(v.id, v.author, v.road, `区間 ${ok.length}（失敗 ${legs.length - ok.length}）`, `${(T('m') / 1000).toFixed(0)} km 動画 ${(T('sec') / 60).toFixed(0)} 分`, `空 ${(T('free') / T('sec')).toFixed(2)} 昼 ${(T('day') / T('sec')).toFixed(2)} 朝夕 ${(T('peak') / T('sec')).toFixed(2)}`, `同じ道 ${(ok.reduce((s, l) => s + (l.same ?? 1) * l.m, 0) / T('m')).toFixed(2)}`);

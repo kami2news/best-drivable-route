@@ -88,6 +88,7 @@ export function resolveWidthByClass(link, clsId, params = PARAMS) {
     note: `幅員 ${min} m${capped ? `（建物のすき間 ${upper} m で抑えた）` : ''}` };
 }
 
+const widthMemo = new WeakMap();
 /**
  * 車両に対して幅員を解決する。狭路の判定は車両の区分（判定幅）で行う。
  * リンクに DB から読んだ区分別の値（classLevels）があり、係数の版が同じならそれを使う。
@@ -96,7 +97,13 @@ export function resolveWidth(link, vehicle, params = PARAMS) {
   const clsId = classOfWidth(vehicle.widthM).id;
   const stored = link.classLevels;
   if (stored && stored.version === params.version && stored[clsId]) return stored[clsId];
-  return resolveWidthByClass(link, clsId, params);
+  if (params !== PARAMS) return resolveWidthByClass(link, clsId, params);
+  // 1 回の経路計算で同じ区間を何度も見るので、もとの値が変わらないあいだは覚えておく（DEC-051）
+  const m = widthMemo.get(link);
+  if (m && m.cls === clsId && m.widths === link.widths && m.range === link.widthRange && m.bounds === link.widthBounds && m.eff === link.effectiveWidthM && m.oneway === link.oneway && m.road === link.roadClass) return m.value;
+  const value = resolveWidthByClass(link, clsId, params);
+  widthMemo.set(link, { cls: clsId, widths: link.widths, range: link.widthRange, bounds: link.widthBounds, eff: link.effectiveWidthM, oneway: link.oneway, road: link.roadClass, value });
+  return value;
 }
 
 /** 全長の区分の補正（係数に lengthClass がなければ補正なし） */
@@ -203,16 +210,11 @@ export function checkPassable(link, vehicle, options, params = PARAMS) {
   return { passable: reasons.length === 0, reasons, notes };
 }
 
-/** Road Score: リンクの運転負荷（点）と内訳 */
-export function roadLoad(link, vehicle, options = {}, params = PARAMS) {
-  const p = params.road;
-  const km = link.lengthM / 1000;
-  const w = resolveWidth(link, vehicle, params);
-  const policy = params.narrow.policy[options.narrowPolicy || 'standard'];
-  const conf = confidenceOf(link, w, { ...options, params });
-  const widthPer = (w.level >= 5 ? params.narrow.penaltyPerKm[4] * 2 : params.narrow.penaltyPerKm[w.level]) * policy.factor;
-  const parts = {
-    width: widthPer,
+/** Road Score の内訳（1 km あたりの点） */
+function roadParts(link, w, conf, options, params) {
+  const p = params.road, policy = params.narrow.policy[options.narrowPolicy || 'standard'];
+  return {
+    width: (w.level >= 5 ? params.narrow.penaltyPerKm[4] * 2 : params.narrow.penaltyPerKm[w.level]) * policy.factor,
     residential: link.residential ? p.residentialPerKm : 0,
     curve: Number.isFinite(link.curveRadiusM)
       ? p.curve.weight * clamp01((p.curve.gentleRadiusM - link.curveRadiusM) / (p.curve.gentleRadiusM - p.curve.tightRadiusM)) : 0,
@@ -221,13 +223,27 @@ export function roadLoad(link, vehicle, options = {}, params = PARAMS) {
     visibility: p.visibilityPerKm[link.visibility] ?? 0,
     confidence: p.confidencePerKm[conf],
   };
-  const perKm = Math.min(Object.values(parts).reduce((a, b) => a + b, 0), p.capPerKm);
+}
+const perKmOf = (x, params) => Math.min(x.width + x.residential + x.curve + x.grade + x.visibility + x.confidence, params.road.capPerKm);
+
+/** Road Score の点だけ（roadLoad の points と同じ値）。探索は全部の区間を見るので、内訳を作らない */
+export function roadPoints(link, vehicle, options = {}, params = PARAMS) {
+  const w = resolveWidth(link, vehicle, params);
+  return perKmOf(roadParts(link, w, confidenceOf(link, w, options.params === params ? options : { ...options, params }), options, params), params) * (link.lengthM / 1000);
+}
+
+/** Road Score: リンクの運転負荷（点）と内訳 */
+export function roadLoad(link, vehicle, options = {}, params = PARAMS) {
+  const km = link.lengthM / 1000;
+  const w = resolveWidth(link, vehicle, params);
+  const conf = confidenceOf(link, w, { ...options, params });
+  const parts = roadParts(link, w, conf, options, params), perKm = perKmOf(parts, params);
   const unknown = [];
   if (!Number.isFinite(link.curveRadiusM)) unknown.push('曲率');
   if (!Number.isFinite(link.gradePct)) unknown.push('勾配');
   return {
     points: perKm * km, perKm, level: w.level, confidence: conf, width: w, unknown,
-    parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, v * km])),
+    parts: { width: parts.width * km, residential: parts.residential * km, curve: parts.curve * km, grade: parts.grade * km, visibility: parts.visibility * km, confidence: parts.confidence * km },
   };
 }
 

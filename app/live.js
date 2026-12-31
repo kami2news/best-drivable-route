@@ -245,8 +245,7 @@ async function ensureNetwork(points, wide = false) {
   net.graph = new RoadGraph(net.area);
   net.points = points;
   state.net = net;
-  drawRegulations();
-  return net;
+  return net; // 規制と狭い道の線は、経路を出したあとに描く（drawRegulationsLater）
 }
 
 function loadInWorker(points, onProgress) {
@@ -268,7 +267,13 @@ const linkCoords = (net, link, dir = 'f') => {
   return dir === 'f' ? pts : pts.reverse();
 };
 
+/** 読んだ範囲の全部の道を見るので時間がかかる。経路の計算と表示を先に済ませてから描く（DEC-051） */
+function drawRegulationsLater() {
+  if (!state.net || state.regsNet === state.net) return;
+  setTimeout(() => { if (state.regsNet !== state.net) drawRegulations(); }, 60);
+}
 function drawRegulations() {
+  state.regsNet = state.net;
   const net = state.net;
   if (!net) { nm.setRegulations([]); nm.setNarrow([]); return; }
   const v = vehicle(), regs = [], narrow = [];
@@ -353,7 +358,7 @@ async function findRoutes() {
     stale = e instanceof Stale;
     if (!stale) state.error = String(e.message || e);
   } finally {
-    if (!stale) { state.loading = null; drawRoutes(); render(); if (toTop) { toTop = false; document.getElementById('panel').scrollTop = 0; if (state.result?.ok && focusHeld()) focusOn('#lead-title'); } }
+    if (!stale) { state.loading = null; drawRoutes(); drawRegulationsLater(); render(); if (toTop) { toTop = false; document.getElementById('panel').scrollTop = 0; if (state.result?.ok && focusHeld()) focusOn('#lead-title'); } }
   }
 }
 
@@ -609,6 +614,7 @@ async function autoReroute() {
     speech.say('ルートを探し直しました');
     startNav(pick, { quiet: true });
     drawRoutes();
+    drawRegulationsLater();
   } catch (e) {
     if (e instanceof Stale) return;
     if (state.nav) { state.nav.rerouting = false; state.nav.offSince = Date.now(); state.nav.rerouteError = String(e.message || e); renderDrive(); }

@@ -3,7 +3,7 @@
 import { reportNote } from './reports.js';
 import { PARAMS } from './params.js';
 import { classifyTurn, hairpinCostS, MANEUVER_LABEL } from './graph.js';
-import { checkPassable, timeRuleActive, roadLoad, intersectionLoad, linkTimeS, turnDelayS, tollCostYen, tollEntryYen, routeTollYen, starsOf } from './scoring.js';
+import { checkPassable, timeRuleActive, roadLoad, roadPoints, intersectionLoad, linkTimeS, turnDelayS, tollCostYen, tollEntryYen, routeTollYen, starsOf } from './scoring.js';
 
 export const DEFAULT_OPTIONS = Object.freeze({ useExpressway: true, tollPolicy: 'standard', narrowPolicy: 'standard', hasEtc: true });
 
@@ -40,7 +40,7 @@ function lambdas(profile, params, options) {
 /** 探索の準備: 条件に応じた通行可否と、リンクごとの負荷をまとめて求める */
 export function prepare(graph, vehicle, options = DEFAULT_OPTIONS, params = PARAMS, stops = []) {
   const opts = { ...DEFAULT_OPTIONS, ...options, stay: options.stay ? new Set(options.stay) : undefined, endpoints: new Set(stops.flat()) };
-  const pass = new Map(), load = new Map(), blocked = [], notes = [], reportNotes = new Map(), arcBlocked = new Set();
+  const pass = new Map(), memo = new Map(), blocked = [], notes = [], reportNotes = new Map(), arcBlocked = new Set();
   for (const link of graph.links.values()) {
     const c = checkPassable(link, vehicle, opts, params);
     pass.set(link.id, c.passable);
@@ -48,12 +48,13 @@ export function prepare(graph, vehicle, options = DEFAULT_OPTIONS, params = PARA
     if (rn) reportNotes.set(link.id, rn);
     if (!c.passable) blocked.push(...c.reasons.map((r) => ({ ...r, linkId: link.id })));
     notes.push(...c.notes);
-    load.set(link.id, roadLoad(link, vehicle, opts, params));
     // 時間帯の一方通行: 出発時刻に効いているなら、許されない向きの弧を使わない
     for (const rule of link.timeRules || []) {
       if (rule.kind === 'oneway' && timeRuleActive(rule, opts.departAt)) arcBlocked.add(`${link.id}:${rule.allowed === 'f' ? 'r' : 'f'}`);
     }
   }
+  // 負荷の内訳は、経路に入った区間を見るときに求める（全部の区間ぶんを作ると、広い範囲で遅い。DEC-051）
+  const load = { get: (id) => { let x = memo.get(id); if (!x) memo.set(id, x = roadLoad(graph.links.get(id), vehicle, opts, params)); return x; } };
   return { graph, vehicle, options: opts, params, pass, arcBlocked, load, blocked, notes, reportNotes };
 }
 
@@ -131,12 +132,23 @@ class GoalTable {
   /** 弧 a の先からゴールまでの見積もり。まだ決めていない所は、決めた範囲の外なので半径を返す */
   from(a) { const n = this.rev.to[a.i]; return this.done[n] ? this.d[n] : this.radius; }
 }
+/** 弧ごとの時間・負荷・料金。候補（おすすめ・早い・楽・有料道路回避）ごとに重みだけ変えて使う */
+function costParts(ctx) {
+  if (ctx.parts) return ctx.parts;
+  const n = ctx.graph.arcCount, opts = { ...ctx.options, params: ctx.params }, t = new Float64Array(n), l = new Float64Array(n), y = new Float64Array(n), ok = new Uint8Array(n), toll = new Uint8Array(n);
+  for (const as of ctx.graph.out.values()) for (const a of as) {
+    if (!ctx.pass.get(a.link.id) || (ctx.arcBlocked?.size && ctx.arcBlocked.has(a.id))) continue;
+    ok[a.i] = 1; if (a.link.tollRoad) toll[a.i] = 1;
+    t[a.i] = linkTimeS(a.link); l[a.i] = roadPoints(a.link, ctx.vehicle, opts, ctx.params); y[a.i] = tollCostYen(a.link, ctx.options, ctx.params);
+  }
+  return (ctx.parts = { t, l, y, ok, toll });
+}
 function goalTable(ctx, toId, lam, tag) {
   const t = (ctx.goals ??= new Map()), pk = `${lam.lambdaLoad}|${lam.lambdaYen}|${tag}`;
   let p = t.get(pk);
   if (!p) {
-    const own = new Float64Array(ctx.graph.arcCount).fill(Infinity);
-    for (const as of ctx.graph.out.values()) for (const a of as) if (ctx.pass.get(a.link.id) && !ctx.arcBlocked?.has(a.id)) own[a.i] = arcCost(ctx, a, lam);
+    const c = costParts(ctx), n = ctx.graph.arcCount, own = new Float64Array(n);
+    for (let i = 0; i < n; i++) own[i] = c.ok[i] && !(ctx.avoidToll && c.toll[i]) ? c.t[i] + lam.lambdaLoad * c.l[i] + lam.lambdaYen * c.y[i] : Infinity;
     t.set(pk, p = { own, to: new Map() });
   }
   if (!p.to.has(toId)) p.to.set(toId, new GoalTable(ctx, toId, p.own));
@@ -380,10 +392,9 @@ export function* planSteps(graph, stopsIn, vehicle, options = DEFAULT_OPTIONS, p
   }
   // 有料道路回避（v0.9 §15「必要に応じて」）: おすすめが有料区間を使うときだけ、有料区間を使わない候補を足す
   if (found.find((c) => c.id === 'recommended')?.tollYen > 0 && options.tollPolicy !== 'never') {
-    const pass = new Map(ctx.pass);
-    for (const l of graph.links.values()) if (l.tollRoad) pass.set(l.id, false);
+    const pass = { get: (id) => !graph.links.get(id).tollRoad && ctx.pass.get(id) };
     total += stops.length - 1;
-    const arcs = yield* run({ ...ctx, pass }, params.profiles.recommended, 'noToll');
+    const arcs = yield* run({ ...ctx, pass, avoidToll: true }, params.profiles.recommended, 'noToll');
     if (arcs) {
       const s = summarize(ctx, arcs, stops);
       const sig = arcs.map((a) => a.id).join('>');

@@ -12,10 +12,10 @@ const key = (l) => l.at.map((p) => p.map((x) => (+x).toFixed(4)).join(',')).join
 
 /** 動画の 1 区間を、時間の基準に当てる。使えない区間は null（短い・点の付け違いで速さがおかしい） */
 export function judgeLeg(l, c = C) {
-  if (l.fail || l.sec < c.video.minLegS) return null;
+  if (l.fail || l.sec < c.video.minLegS || l.wait === 'unknown') return null; // 信号待ちが残っているか分からない動画は、時間には使わない
   const kmh = (l.m / l.sec) * 3.6;
   if (kmh < c.video.minKmh || (kmh < c.video.slowKmh && l.sig / (l.m / 1000) < c.video.slowSigPerKm) || kmh > (l.limit || 50) + c.video.maxOverLimitKmh) return null;
-  const real = l.sec + c.video.waitPerSignalS * l.sig; // 切られた信号待ちを戻した、実際の時間の見込み
+  const real = l.sec + (l.wait === 'kept' ? 0 : c.video.waitPerSignalS * l.sig); // 切られた信号待ちを戻した、実際の時間の見込み
   return { real, free: l.free / real, day: l.day / real, peak: l.peak / real, ok: l.free / real <= c.time.freeMax && l.peak / real >= c.time.peakMin };
 }
 
@@ -27,7 +27,7 @@ export function judgeVideo(legs, c = C) {
   J.forEach((j, i) => {
     const k = J[i + 1];
     if (!j || !k || j.ok || k.ok || (j.free > c.time.freeMax) === (k.free > c.time.freeMax)) return;
-    const a = legs[i], b = legs[i + 1], m = judgeLeg({ sec: a.sec + b.sec, m: a.m + b.m, sig: a.sig + b.sig, free: a.free + b.free, day: a.day + b.day, peak: a.peak + b.peak, limit: Math.max(a.limit, b.limit) }, c);
+    const a = legs[i], b = legs[i + 1], m = judgeLeg({ wait: a.wait, sec: a.sec + b.sec, m: a.m + b.m, sig: a.sig + b.sig, free: a.free + b.free, day: a.day + b.day, peak: a.peak + b.peak, limit: Math.max(a.limit, b.limit) }, c);
     if (m?.ok) { j.ok = k.ok = true; j.paired = k.paired = true; }
   });
   return J;

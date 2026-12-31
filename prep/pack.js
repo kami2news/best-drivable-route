@@ -25,6 +25,13 @@ function column(rows, k) {
   }
   return c;
 }
+const copy = (v) => { // JSON の値だけの写し（structuredClone は小さい物が何十万個もあると遅い）
+  if (v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map(copy);
+  const o = {};
+  for (const k in v) o[k] = copy(v[k]);
+  return o;
+};
 function readColumn(c, k, rows) {
   const n = c.at ? c.at.length : rows.length;
   let row = 0;
@@ -32,7 +39,7 @@ function readColumn(c, k, rows) {
     row = c.at ? row + c.at[j] : j;
     const v = c.d ? c.d[c.i[j]] : 'c' in c ? c.c : c.v[j];
     // 書き換えられても他の区間に響かないよう、入れ物は 1 つずつ作る
-    rows[row][k] = v !== null && typeof v === 'object' ? structuredClone(v) : v;
+    rows[row][k] = v !== null && typeof v === 'object' ? copy(v) : v;
   }
 }
 

@@ -2,11 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import { despike, checkWidths, widthSpeedCap, curveSpeed, crossingDelay, sanitizeLink, sanitizeNetwork } from '../prep/sanity.js';
 import { applyTraffic, expresswayKey, periodAt, trafficKeys } from '../prep/traffic.js';
 import { loadRegionChunks } from '../app/loader.js';
 import { applyClosures, closedOn } from '../prep/closures.js';
 import { removeGone } from '../app/loader.js';
+import { REGIONS } from '../app/regions.js';
 import { planTrip } from '../app/trip.js';
 import { RoadGraph, DEFAULT_VEHICLE } from '../engine/index.js';
 import { linkTimeS } from '../engine/scoring.js';
@@ -152,10 +154,15 @@ test('今はない道（DEC-047）: 表にある区間だけを道路網から�
   assert.equal(removeGone(links, null), 0);
 });
 
-test('今はない道の表: 番号が重ならず、関東の範囲にある', () => {
-  const t = JSON.parse(fs.readFileSync(new URL('../data/regions/shutoken-gone.json', import.meta.url)));
-  assert.ok(t.ids.length > 150 && new Set(t.ids.map((v) => v[0])).size === t.ids.length);
-  assert.ok(t.ids.every(([, x, y]) => x > 138.3 && x < 141.2 && y > 34.6 && y < 37.2));
+test('今はない道の表: 6 都市圏にあり、番号が重ならず範囲の中で、高速の出入口がつながる道を含まない（DEC-047・052）', () => {
+  const read = (f) => fs.readFileSync(new URL(`../data/regions/${f}`, import.meta.url));
+  for (const r of REGIONS) {
+    const t = JSON.parse(read(`${r.id}-gone.json`)), hw = JSON.parse(zlib.gunzipSync(read(`${r.id}-expressway.json.gz`))), [w, s, e, n] = JSON.parse(read(`${r.id}/index.json`)).bbox;
+    assert.ok(t.ids.length > 10 && new Set(t.ids.map((v) => v[0])).size === t.ids.length, r.id);
+    assert.ok(t.ids.every(([, x, y]) => x > w - 0.1 && x < e + 0.1 && y > s - 0.1 && y < n + 0.1), r.id);
+    // 表は高速の差し替えより先に当てる。「ID~番号」は効かず、splits の道を外すと出入口が切れる
+    assert.deepEqual(t.ids.filter(([id]) => id.includes('~') || id in hw.splits), [], r.id);
+  }
 });
 
 test('最高速度: 一般道の 90 km/h 以上は、近くの高速の規制の取り違えとみて捨てる（国道296号、DEC-056）', () => {

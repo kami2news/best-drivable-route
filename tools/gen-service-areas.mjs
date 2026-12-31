@@ -1,5 +1,7 @@
 // サービスエリア・パーキングエリアの名前と位置を、国土地理院ベクトルタイルの注記（2943 = SA、2944 = PA）から集める（DEC-042）
-// 使い方: node tools/gen-service-areas.mjs → data/regions/japan-sapa.json
+// 使い方: node tools/gen-service-areas.mjs <敷地の JSON> → data/regions/japan-sapa.json
+//   敷地の JSON: OpenStreetMap（Overpass）の「nwr[highway~"^(services|rest_area)$"](範囲);out tags geom;」の elements（DEC-044）。
+//   入口・出口の端がこの敷地の中（80 m 以内）にあるものだけを使う。近くのインターの出入口を取り違えないため
 // 中身: [[経度, 緯度, 名前, 路線名, [[入口の経度, 緯度, 出口の経度, 緯度], …]], …]。入口と出口は、同じ向きの本線から入って戻れる組だけ（上りで入って下りへ出る経路を作らないため）
 import fs from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -49,10 +51,40 @@ const toMain = (id, links, end) => {
 /** 本線を先へ 5 km たどって着く節 */
 const ahead = (ids) => { const seen = new Map([...ids].map((i) => [i, 0])), q = [...ids]; while (q.length) { const k = q.shift(); for (const l of outL.get(k) ?? []) { const m = seen.get(k) + l.lengthM; if (m > 5000 || (seen.get(l.to) ?? Infinity) <= m) continue; seen.set(l.to, m); q.push(l.to); } } return seen; };
 const dist = (lon, lat, n) => Math.hypot((n.lon - lon) * 111320 * Math.cos((lat * Math.PI) / 180), (n.lat - lat) * 111320);
-const stat = { both: 0, one: 0, none: [] };
+// SA・PA の敷地（OpenStreetMap）
+const sites = JSON.parse(fs.readFileSync(process.argv[2])).map((e) => {
+  const rings = e.type === 'way' ? [e.geometry] : e.type === 'relation' ? (e.members ?? []).filter((m) => m.geometry).map((m) => m.geometry) : [[{ lon: e.lon, lat: e.lat }]];
+  const pts = rings.flat(); if (!pts.length) return null;
+  return { name: String(e.tags?.name ?? '').normalize('NFKC').replace(/サービスエリア/g, 'SA').replace(/パーキングエリア/g, 'PA').replace(/\s/g, ''), rings: rings.map((g) => g.map((q) => [q.lon, q.lat])), point: e.type === 'node', lon: pts.reduce((x, q) => x + q.lon, 0) / pts.length, lat: pts.reduce((x, q) => x + q.lat, 0) / pts.length };
+}).filter(Boolean);
+/** 敷地までの距離（中なら 0） */
+const toSite = (s, n) => {
+  const K = 111320 * Math.cos((n.lat * Math.PI) / 180), M = 111320; let best = Infinity, inside = false;
+  for (const g of s.rings) for (let i = 0; i < g.length; i++) {
+    const a = g[i], b = g[(i + 1) % g.length], ax = (a[0] - n.lon) * K, ay = (a[1] - n.lat) * M, bx = (b[0] - n.lon) * K, by = (b[1] - n.lat) * M, l2 = (bx - ax) ** 2 + (by - ay) ** 2;
+    const t = l2 ? Math.max(0, Math.min(1, -(ax * (bx - ax) + ay * (by - ay)) / l2)) : 0; best = Math.min(best, Math.hypot(ax + t * (bx - ax), ay + t * (by - ay)));
+    if (g.length > 2 && (ay > 0) !== (by > 0) && 0 < ((bx - ax) * -ay) / (by - ay) + ax) inside = !inside;
+  }
+  return inside ? 0 : best;
+};
+const stat = { both: 0, one: 0, none: [], noSite: [] };
 const rows = out.map(([lon, lat, name]) => {
+  // この SA・PA の敷地: 名前が合うもの（上り・下りで離れることがあるので 3 km まで）。なければ、いちばん近い名前なしの敷地（400 m まで）
+  const stem = name.replace(/(SA|PA)$/, ''), around = sites.map((x) => ({ x, d: dist(lon, lat, x) })).filter((o) => o.d < 3000);
+  let mine = around.filter((o) => o.x.name.includes(stem) && !out.some((q) => q[2] !== name && q[2].length > name.length && q[2].includes(stem) && o.x.name.includes(q[2].replace(/(SA|PA)$/, '')))).map((o) => o.x);
+  if (!mine.length) mine = around.filter((o) => !o.x.name && o.d < 400).map((o) => o.x);
+  if (!mine.length) stat.noSite.push(name);
   const near = [];
-  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const t of grid.get(`${Math.floor(lon * 50) + i},${Math.floor(lat * 50) + j}`) ?? []) { const d = dist(lon, lat, t.n); if (d < 900) near.push({ ...t, d }); }
+  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (const t of grid.get(`${Math.floor(lon * 50) + i},${Math.floor(lat * 50) + j}`) ?? []) { const d = Math.min(...mine.map((x) => toSite(x, t.n) - (x.point ? 170 : 0)), Infinity); if (d < 80) near.push({ ...t, d }); }
+  // スマート IC のある所では、構内から本線までの連絡路が料金所の前後で切れている。切れ目（40 m まで）を越えた先の、本線につながる端を使う
+  for (const t of near) for (let hop = 0; hop < 2 && !toMain(t.n.id, t.role === 'in' ? inn : outL, t.role === 'in' ? 'from' : 'to').size; hop++) {
+    const links = t.role === 'in' ? inn : outL, end = t.role === 'in' ? 'from' : 'to', q = [t.n.id], seen = new Set(q);
+    while (q.length) for (const l of links.get(q.shift()) ?? []) if (!seen.has(l[end])) { seen.add(l[end]); q.push(l[end]); }
+    const ends = [...seen].filter((k) => !(links.get(k)?.length)).map((k) => D.nodes.get(k)); let best = null, bd = 40;
+    for (const e of ends) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const o of grid.get(`${Math.floor(e.lon * 50) + i},${Math.floor(e.lat * 50) + j}`) ?? []) if (o.role === t.role) { const d = dist(e.lon, e.lat, o.n); if (d < bd) { bd = d; best = o.n; } }
+    if (!best) break;
+    t.n = best;
+  }
   const sides = [], used = new Set();
   const turnBack = name === '海ほたるPA'; // 構内で折り返せる
   for (const i of near.filter((t) => t.role === 'in').sort((a, b) => a.d - b.d)) {
@@ -73,3 +105,4 @@ for (let i = 0; i < rows.length; i++) for (let j = rows.length - 1; j > i; j--) 
 }
 fs.writeFileSync('data/regions/japan-sapa.json', JSON.stringify(rows));
 console.log(`${out.length} か所のうち ${out.length - stat.none.length} か所を使う（まとめて ${rows.length}）。両側 ${stat.both}・片側 ${stat.one}・つながらない ${stat.none.length}: ${stat.none.join('、')}`);
+console.log(`敷地の形がない ${stat.noSite.length}: ${stat.noSite.join('、')}`);

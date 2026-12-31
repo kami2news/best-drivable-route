@@ -450,7 +450,7 @@ function updateInset(nav) {
   if (n.kind === 'turn' && follow && st.toNext < 120 && nav.insetDone !== n.at) {
     const nd = state.net.graph.node(n.nodeId), y = nm.map.project([nd.lon, nd.lat]).y;
     const top = document.getElementById('banner').getBoundingClientRect().bottom - nm.map.getContainer().getBoundingClientRect().top;
-    if (y > top + 44 || st.toNext < 40) nav.insetDone = n.at; // 名前の板が収まる高さ
+    if (y > top + 44 || st.toNext < 70) nav.insetDone = n.at; // 名前の板が収まる高さ。低い画面でも 70 m で閉じる
   }
   const want = n.kind === 'turn' && follow && st.toNext < 300 && nav.offSince == null && nav.insetDone !== n.at;
   if (!want) { if (nav.insetFor != null) { inset.hide(); nav.insetFor = null; } return; }

@@ -110,11 +110,13 @@ function crossing({ me = 'residential', cross = 'prefectural', points = null, ru
 test('一時停止の見分け: 点の向きと道の大小から、自分側か横道かを決める', () => {
   const h = (o) => { const { mine, voice, hidden } = crossing(o); return [mine, voice, hidden]; };
   assert.deepEqual(h({}), [true, true, false]); // 狭い道から県道へ: 自分側とみなし、声で伝える
-  assert.deepEqual(h({ me: 'prefectural', cross: 'residential' }), [false, false, true]); // 県道を直進: 横道のもの
+  assert.deepEqual(h({ me: 'prefectural', cross: 'residential' }), [null, false, false]); // 道の大小だけ（点なし）では消さない
+  assert.deepEqual(h({ me: 'prefectural', cross: 'residential', points: [[0, 6]] }), [false, false, true]); // 県道を直進し、点が横道にある: 消す
+  assert.deepEqual(h({ me: 'prefectural', cross: 'residential', points: [[0, 6], [-4, 3]] })[2], false); // 自分側かもしれない点が 1 つでもあれば残す
   assert.deepEqual(h({ me: 'residential', cross: 'residential' }), [null, false, false]); // 分からないときは画面に残す
   assert.deepEqual(h({ me: 'residential', cross: 'residential', points: [[-6, 0]] }), [true, false, false]); // 自分側だが、見落としにくい
   assert.deepEqual(h({ me: 'residential', cross: 'residential', points: [[-6, 0]], runM: 600 }), [true, true, false]); // 長く止まらずに来た後
-  assert.deepEqual(h({ me: 'residential', cross: 'residential', points: [[0, 6], [0, -6]] }), [false, false, true]);
+  assert.deepEqual(h({ me: 'residential', cross: 'residential', points: [[0, 6], [0, -6]] }), [false, false, false]); // 同じ大きさの道では、横道のものらしくても画面に残す
   assert.deepEqual(h({ points: [[0, 6]] }), [true, true, false]); // 点が横道でも、こちらが細い道なら消さない
   assert.deepEqual(h({ me: 'prefectural', cross: 'residential', points: [[-6, 0]] }), [true, false, false]); // 点が自分側なら、広い道でも出す
 });

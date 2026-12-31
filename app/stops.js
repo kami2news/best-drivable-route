@@ -29,12 +29,47 @@ export async function loadStops(base, line, fetchFn = fetch.bind(globalThis)) {
 }
 
 const angle = (a, b) => { const d = Math.abs(a - b) % (2 * Math.PI); return d > Math.PI ? 2 * Math.PI - d : d; };
+const strength = (l) => ({ rank: RANK[l.roadClass] ?? 0, w: resolveWidth(l, { widthM: 1.7, heightM: 1.6, lengthM: 4.5 }).widthM ?? 0 });
+// a が b よりはっきり広い道か（格が上、または同じ格で幅が 1.3 倍以上）
+const wider = (a, b) => a.rank > b.rank || (a.rank === b.rank && a.w > b.w * 1.3 && b.w > 0);
+
+/** 点を、近くの交差点から引けるようにまとめる */
+export function indexPoints(points) {
+  const m = new Map();
+  for (const p of points ?? []) { const k = `${Math.round(p[0] * 2000)},${Math.round(p[1] * 2000)}`; (m.get(k) ?? m.set(k, []).get(k)).push(p); }
+  return m;
+}
+
+/**
+ * 1 つの交差点に、ある道から入るときの見分け。
+ *  - 自分側: 点が入ってくる道の側にある、または、出る先・横切る道のほうが広い
+ *  - 横道のもの: 横道の側にはっきり点があり、自分側かもしれない点がひとつもなく、こちらの道が細くないとき
+ *  - 画面から消す（hidden）のは、そのうち、県道以上を走っていて横の道がみな格下のときだけ（DEC-043）。
+ *    OpenStreetMap の一時停止 4,809 か所と突き合わせて、止まる側を誤って消すのは 3 か所（tools/stop-check.mjs）
+ * @param legs [[link, 交差点から見た向き（ラジアン）], …]
+ */
+export function judgeStop(node, legs, inn, out, near, { mLon, turning = false }) {
+  let hit = 0, sure = 0, vague = 0;
+  const gx = Math.round(node.lon * 2000), gy = Math.round(node.lat * 2000), mine = legs.find(([l]) => l === inn)?.[1];
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const p of near.get(`${gx + a},${gy + b}`) ?? []) {
+    const dx = (p[0] - node.lon) * mLon, dy = (p[1] - node.lat) * 111320, d = Math.hypot(dx, dy);
+    if (d > 18) continue;
+    const t = Math.atan2(dy, dx), [best, e] = legs.map(([l, u]) => [l, angle(u, t)]).sort((x, y) => x[1] - y[1])[0];
+    if (d >= 1.5 && best === inn && e <= 0.6) hit++;
+    else if (d >= 1.5 && e <= 0.6 && angle(mine ?? t, t) > 0.8) sure++;
+    else if (d < 1.5 || angle(mine ?? t, t) < 1.2) vague++; // どの道のものか決められず、自分側かもしれない
+  }
+  const me = strength(inn), cross = legs.map(([l]) => l).filter((l) => l !== inn && (turning || l !== out)).map(strength), lesser = cross.some((c) => wider(c, me)),
+    main = me.rank >= 4 && cross.length > 0 && cross.every((c) => me.rank > c.rank);
+  const other = !hit && !lesser && sure > 0 && !vague;
+  return { mine: hit || lesser ? true : other ? false : null, wider: lesser, hidden: other && main };
+}
 
 /**
  * model.hazards の一時停止に、次の印を付ける:
- *   mine: true = 自分側・false = 横道のもの・null = 分からない ／ wider: 出る先・横切る道のほうが広い
- *   voice: 声で伝える ／ hidden: 画面にも出さない（横道のもので、こちらの道が細くない）
- * @param points loadStops の結果。null なら道の大小だけで見分ける
+ *   mine: true = 自分側・false = 横道のものらしい・null = 分からない ／ wider: 出る先・横切る道のほうが広い
+ *   voice: 声で伝える ／ hidden: 画面にも出さない（judgeStop の説明）
+ * @param points loadStops の結果。null なら道の大小だけで見る（画面からは何も消さない）
  * @param coordsOf (link, dir) => [[経度, 緯度], …]
  */
 export function classifyStops(model, graph, coordsOf, points = null) {
@@ -42,11 +77,7 @@ export function classifyStops(model, graph, coordsOf, points = null) {
   if (!stops.length) return model;
   const want = new Map(stops.map((h) => [h.nodeId, []])), { mLon } = model;
   for (const l of graph.links.values()) { want.get(l.from)?.push([l, 'f']); want.get(l.to)?.push([l, 'r']); }
-  const near = new Map();
-  for (const p of points ?? []) { const k = `${Math.round(p[0] * 2000)},${Math.round(p[1] * 2000)}`; (near.get(k) ?? near.set(k, []).get(k)).push(p); }
-  const strength = (l) => ({ rank: RANK[l.roadClass] ?? 0, w: resolveWidth(l, { widthM: 1.7, heightM: 1.6, lengthM: 4.5 }).widthM ?? 0 });
-  // a が b よりはっきり広い道か（格が上、または同じ格で幅が 1.3 倍以上）
-  const wider = (a, b) => a.rank > b.rank || (a.rank === b.rank && a.w > b.w * 1.3 && b.w > 0);
+  const near = indexPoints(points);
   let lastHalt = 0; // 最後に止まるか曲がった所
   const halts = [...model.nodesAlong.filter((n) => n.signal).map((n) => n.at), ...model.steps.filter((s) => s.kind === 'turn' && s.maneuver !== 'straight').map((s) => s.at)].sort((a, b) => a - b);
   let hi = 0;
@@ -60,22 +91,9 @@ export function classifyStops(model, graph, coordsOf, points = null) {
       return Math.atan2((q[1] - node.lat) * 111320, (q[0] - node.lon) * mLon);
     };
     const dirs = legs.map(([l, dir]) => [l, bear(l, dir)]);
-    let hit = 0, miss = 0, sure = 0; // sure = 横道のものと、はっきり言える点
-    const gx = Math.round(node.lon * 2000), gy = Math.round(node.lat * 2000);
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const p of near.get(`${gx + a},${gy + b}`) ?? []) {
-      const dx = (p[0] - node.lon) * mLon, dy = (p[1] - node.lat) * 111320, d = Math.hypot(dx, dy);
-      if (d < 1.5 || d > 18) continue;
-      const t = Math.atan2(dy, dx), order = dirs.map(([l, u]) => [l, angle(u, t)]).sort((x, y) => x[1] - y[1]), [best, e] = order[0];
-      if (e > 0.6) continue;
-      if (best === inn) hit++; else { miss++; if (e < 0.4 && (order.find(([l]) => l === inn)?.[1] ?? 0) > 0.8) sure++; }
-    }
-    const me = strength(inn), turning = model.steps.some((s) => s.kind === 'turn' && Math.abs(s.at - h.at0) < 1 && Math.abs(s.angle ?? 0) >= 45);
-    const cross = legs.map(([l]) => l).filter((l) => l !== inn && (turning || l !== out)).map(strength);
-    const lesser = cross.some((c) => wider(c, me)), main = cross.length > 0 && cross.every((c) => wider(me, c));
-    h.mine = hit || lesser ? true : main || sure ? false : null;
-    h.wider = lesser;
-    h.hidden = h.mine === false;
-    h.voice = h.mine === true && (lesser || h.at0 - lastHalt >= LONG_RUN_M);
+    const turning = model.steps.some((x) => x.kind === 'turn' && Math.abs(x.at - h.at0) < 1 && Math.abs(x.angle ?? 0) >= 45);
+    Object.assign(h, judgeStop(node, dirs, inn, out, near, { mLon, turning }));
+    h.voice = h.mine === true && (h.wider || h.at0 - lastHalt >= LONG_RUN_M);
     if (h.mine) lastHalt = Math.max(lastHalt, h.at0);
   }
   return model;

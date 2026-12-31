@@ -191,7 +191,7 @@ function describeSection(s) {
   if (s.lanes.size) { const ls = [...s.lanes].sort((a, b) => a - b); facts.push(ls.length > 1 ? `${ls[0]}〜${ls.at(-1)} 車線` : `${ls[0]} 車線`); }
   if (s.speedLimits.size) { const v = [...s.speedLimits].sort((a, b) => a - b); facts.push(v.length > 1 ? `${v[0]}〜${v.at(-1)} km/h` : `${v[0]} km/h`); }
   if (s.tollM > s.lengthM / 2) facts.push('有料');
-  if (s.maxLevel >= 3) cautions.push({ tone: 'danger', text: `${LEVEL_TEXT[s.maxLevel]}の所あり（${Math.round(s.narrowM / 10) * 10} m）` });
+  if (s.maxLevel >= 3) cautions.push({ tone: 'danger', text: `${LEVEL_TEXT[s.maxLevel]}所あり（${Math.round(s.narrowM / 10) * 10} m）` });
   else if (s.maxLevel === 2) cautions.push({ tone: 'warning', text: 'やや狭い所あり' });
   if (s.unknownWidthM > s.lengthM / 2) cautions.push({ tone: 'info', text: '道幅のデータが少ない' });
   if (s.onewayM > 0) cautions.push({ tone: 'info', text: '一方通行' });

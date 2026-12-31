@@ -27,6 +27,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
   const map = new ml.Map({
     container, style: navStyle({ dark, anno }), center, zoom, minZoom: 5, maxZoom: 19.5, maxPitch: 60,
     attributionControl: false, dragRotate: true, pitchWithRotate: true, hash: false,
+    locale: { 'Map.Title': '地図', 'NavigationControl.ZoomIn': '拡大', 'NavigationControl.ZoomOut': '縮小', 'NavigationControl.ResetBearing': '北を上に戻す', 'Popup.Close': '閉じる', 'Marker.Title': '現在地', 'AttributionControl.ToggleAttribution': '出典を開く・閉じる', 'AttributionControl.MapFeedback': '地図の誤りを知らせる' },
   });
   attachSigns(map);
   map.addControl(new ml.NavigationControl({ visualizePitch: true }), 'top-right');
@@ -58,6 +59,8 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
         paint: { 'line-color': color, 'line-width': ['interpolate', ['linear'], ['zoom'], 13, 2, 18, 6], 'line-dasharray': dash } });
     // ---- 標識（DEC-038）。経路の線より上に出す（経路の線は、この後で道路名の下に差し込む）
     const N = dark ? '@n' : '';
+    add({ id: 'closed-sign', type: 'symbol', source: 'regs', minzoom: 14.5, filter: ['==', ['get', 'kind'], 'closed-sign'],
+      layout: { 'icon-image': `jp-closed${N}`, 'icon-size': ['interpolate', ['linear'], ['zoom'], 14.5, 0.55, 18, 0.95], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
     add({ id: 'oneway', type: 'symbol', source: 'regs', minzoom: 15.5, filter: ['==', ['get', 'kind'], 'oneway'],
       layout: { 'symbol-placement': 'line', 'symbol-spacing': 170, 'icon-image': `jp-oneway${N}`, 'icon-size': ['interpolate', ['linear'], ['zoom'], 15.5, 0.62, 18, 1], 'icon-rotation-alignment': 'map', 'icon-keep-upright': false, 'icon-padding': 6 } });
     // ---- 独自の描き込み（DEC-021）: 信号・一時停止・最高速度・交差点名
@@ -140,7 +143,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
         ['all', ['in', ['get', 'subclass'], ['literal', ['convenience', 'supermarket']]], ['literal', kinds.includes('grocery')]]]);
     }
     // 走行中の名前と番号は、経路の上と曲がる先だけ（DEC-040）。周りの道の名前・町名・駅・店の名前は消す
-    for (const id of ['label-quarter', 'water-name', 'road-name', 'station', 'poi-info', 'road-shield-near', 'd-speed']) vis(id, !driving);
+    for (const id of ['label-quarter', 'water-name', 'road-name', 'station', 'poi-info', 'road-shield-near', 'd-speed', 'closed-sign']) vis(id, !driving);
     for (const id of ['drive-road', 'drive-sign']) vis(id, driving);
     vis('ic-name', !driving || mode.highway); // IC・JCT・SA・PA の名前は、高速を走っているときだけ
     vis('oneway', !(driving && mode.highway)); // 高速の本線はどこも一方通行なので出さない
@@ -158,6 +161,10 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
   document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
 
   map.on('click', (ev) => onClick?.([ev.lngLat.lng, ev.lngLat.lat], ev));
+  map.getCanvas().setAttribute('aria-describedby', 'map-help');
+  let safe = {};
+  // 指やマウスを使わずに、地図の真ん中の場所を選ぶ（DEC-045）
+  map.getCanvas().addEventListener('keydown', (ev) => { if (ev.key !== 'Enter' || ev.repeat) return; ev.preventDefault(); const c = map.getCenter(); onClick?.([c.lng, c.lat], ev); });
   map.on('click', 'alts', (ev) => { const id = ev.features?.[0]?.properties?.id; if (id) api.onAltClick?.(id); });
   for (const t of ['dragstart', 'rotatestart', 'pitchstart']) map.on(t, (ev) => { if (ev.originalEvent) onUserMove?.(); });
 
@@ -174,6 +181,8 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
   const api = {
     map,
     get dark() { return dark; },
+    /** いまの地図の線の色（凡例を地図と同じ色にするため） */
+    get colors() { return dark ? COLORS.night : COLORS.day; },
     setDark(v) { if (v === dark) return; dark = v; map.setStyle(navStyle({ dark, anno }), { diff: false }); },
     setPins(from, to, vias = []) { set('pins', { type: 'FeatureCollection', features: [from && point(from, { kind: 'from' }), ...vias.map((v, i) => point(v, { kind: 'via', no: String(i + 1) })), to && point(to, { kind: 'to' })].filter(Boolean) }); },
     setDetail(feats) { set('detail', { type: 'FeatureCollection', features: mergeJunctions(feats) }); },
@@ -185,7 +194,19 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
       hideBaseRoads = feats.length > 0;
       applyBaseRoads();
     },
-    setRegulations(feats) { set('regs', { type: 'FeatureCollection', features: feats.map((f) => line(f.coords, { kind: f.kind, tip: f.tip })) }); },
+    setRegulations(feats) {
+      // 通行止めの標識は、区間の真ん中に 1 つ（短い区間は線に沿って置けない）。ほかの記号に負けて消えないよう必ず出し、60 m 以内に並ぶ分は 1 つにする
+      const mid = (c) => (c.length % 2 ? c[(c.length - 1) / 2] : [0, 1].map((k) => (c[c.length / 2 - 1][k] + c[c.length / 2][k]) / 2));
+      const signs = [], cells = new Map(); // 1 マス約 60 m
+      for (const f of feats) {
+        if (f.kind !== 'closed' || f.coords.length < 2) continue;
+        const c = mid(f.coords), i = Math.floor(c[0] / 66e-5), j = Math.floor(c[1] / 54e-5), near = [-1, 0, 1].some((a) => [-1, 0, 1].some((b) => (cells.get(`${i + a},${j + b}`) ?? []).some((s) => Math.hypot((s[0] - c[0]) * 91000, (s[1] - c[1]) * 111000) < 60)));
+        if (near) continue;
+        signs.push(c); cells.set(`${i},${j}`, [...(cells.get(`${i},${j}`) ?? []), c]);
+      }
+      set('regs', { type: 'FeatureCollection', features: [...feats.map((f) => line(f.coords, { kind: f.kind, tip: f.tip })),
+        ...signs.map((c) => point(c, { kind: 'closed-sign' }))] });
+    },
     /** 押した道路を目立たせる（null で消す） */
     setPicked(coords) { set('pick', coords ? { type: 'FeatureCollection', features: [line(coords)] } : EMPTY); },
     setNarrow(feats) { set('narrow', { type: 'FeatureCollection', features: feats.map((f) => line(f.coords, { lv: f.lv })) }); },
@@ -196,16 +217,23 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     fit(coords, pad = 48) {
       if (!coords.length) return;
       const b = coords.reduce((bb, c) => bb.extend(c), new ml.LngLatBounds(coords[0], coords[0]));
-      map.fitBounds(b, { padding: pad, maxZoom: 17, bearing: 0, pitch: 0, duration: 600 });
+      // 走行中は、上に重なる帯を除いた所に収める。地図がすでに持っている余白は足し算になるので引く
+      const cur = map.getPadding(), side = (k) => Math.max(0, pad + (safe[k] ?? 0) - (cur[k] ?? 0));
+      map.fitBounds(b, { padding: { top: side('top'), bottom: side('bottom'), left: side('left'), right: side('right') }, maxZoom: 17, bearing: 0, pitch: 0, duration: 600 });
     },
     popup(at, el, { maxWidth = '260px', onClose, anchor } = {}) { popup?.remove(); popup = new ml.Popup({ closeButton: true, maxWidth, ...(anchor ? { anchor } : {}) }).setLngLat(at).setDOMContent(el).addTo(map); if (onClose) popup.on('close', onClose); },
-    closePopup() { popup?.remove(); popup = null; },
+    closePopup() { const had = !!popup?.isOpen(); popup?.remove(); popup = null; return had; }, // 閉じるものがあったか
+    /** 帯が重なって見えない幅（上下左右の px）。現在地や経路を、見えている所に置くため */
+    setSafe(v) { safe = v; },
     /** 現在地（向き付き）。follow なら進行方向を上にして追う */
     setMe(pos, bearing, follow, zoom = 17) {
       if (!pos) { me?.remove(); me = null; return; }
-      if (!me) { const el = document.createElement('div'); el.className = 'me-arrow'; me = new ml.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat(pos).addTo(map); }
+      if (!me) { const el = document.createElement('div'); el.className = 'me-arrow'; el.setAttribute('role', 'img'); me = new ml.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat(pos).addTo(map); }
       me.setLngLat(pos).setRotation(bearing ?? 0);
-      if (follow) map.easeTo({ center: pos, bearing: mode.north ? 0 : (bearing ?? map.getBearing()), pitch: mode.north ? 0 : 25, zoom, padding: { top: Math.round(map.getContainer().clientHeight * 0.25), bottom: 0, left: 0, right: 0 }, duration: 600 });
+      if (!follow) return;
+      // 車は、上下の帯を除いた「見えている所」の、下から 3 割ほどに置く（帯の下に隠れないように）
+      const h = map.getContainer().clientHeight, t = safe.top ?? 0, bt = safe.bottom ?? 0, y = t + (h - t - bt) * 0.7;
+      map.easeTo({ center: pos, bearing: mode.north ? 0 : (bearing ?? map.getBearing()), pitch: mode.north ? 0 : 25, zoom, padding: { top: Math.max(0, Math.round(2 * y - h + bt)), bottom: Math.round(bt), left: safe.left ?? 0, right: 0 }, duration: 600 });
     },
     /** 走行中は、経路の外の「狭い道」の色を消す（経路上の狭い道は注意として出す） */
     setNarrowVisible(v) { narrowOn = v; if (map.getLayer('narrow')) map.setLayoutProperty('narrow', 'visibility', v ? 'visible' : 'none'); },

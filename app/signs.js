@@ -55,6 +55,11 @@ export function signImage(id) {
     g.beginPath(); g.roundRect(1, 1, 28, 11, 2); g.fillStyle = C.blue; g.fill(); g.strokeStyle = C.line; g.lineWidth = 1.3; g.stroke();
     g.fillStyle = C.text; g.beginPath(); g.moveTo(5, 5.1); g.lineTo(17, 5.1); g.lineTo(17, 2.8); g.lineTo(25.5, 6.5); g.lineTo(17, 10.2); g.lineTo(17, 7.9); g.lineTo(5, 7.9); g.closePath(); g.fill();
   });
+  // 通行止め（白地に赤い輪と斜めの線）。色だけでは時間帯規制と見分けにくい人がいるので、形でも示す（DEC-045）
+  if (name === 'jp-closed') return canvasImage(24, 24, (g) => {
+    g.beginPath(); g.arc(12, 12, 11.4, 0, Math.PI * 2); g.fillStyle = C.plate; g.fill();
+    g.strokeStyle = C.red; g.lineWidth = 2.6; g.beginPath(); g.arc(12, 12, 9.3, 0, Math.PI * 2); g.moveTo(5.8, 5.8); g.lineTo(18.2, 18.2); g.moveTo(18.2, 5.8); g.lineTo(5.8, 18.2); g.stroke();
+  });
   if (name === 'jp-stop') return canvasImage(32, 28, (g) => {
     const tri = (o) => { g.beginPath(); g.moveTo(1 + o * 1.75, 1 + o); g.lineTo(31 - o * 1.75, 1 + o); g.lineTo(16, 27 - o * 2); g.closePath(); };
     g.lineJoin = 'round'; tri(0); g.fillStyle = C.plate; g.fill(); tri(1.6); g.fillStyle = C.red; g.fill();

@@ -241,7 +241,7 @@ export function driveState(model, along) {
 
 /** 注意の文 */
 export function hazardText(h) {
-  const where = h.inM < 20 ? 'ここから' : `${Math.round(h.inM / 10) * 10} m 先`;
+  const where = h.inM < 20 ? 'ここから' : h.inM >= 995 ? `${(h.inM / 1000).toFixed(1)} km 先` : `${Math.round(h.inM / 10) * 10} m 先`;
   if (h.kind === 'narrow') return `${where} 狭い道 ${Math.round(h.at1 - h.at0)} m${Number.isFinite(h.minW) ? `（幅 ${h.minW.toFixed(1)} m）` : ''}`;
   if (h.kind === 'stop') return `${where} 一時停止`;
   if (h.kind === 'crossing') return `${where} 踏切`;

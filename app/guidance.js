@@ -74,6 +74,9 @@ export function buildDriveSteps(graph, route, coordsOf) {
   const named = (l) => (GENERIC_ROAD.test(l.name || '') ? '' : l.name);
   const steps = [{ kind: 'start', maneuver: 'straight', nodeId: route.arcs[0].from, roadName: route.arcs[0].link.name, distanceM: 0 }];
   let since = 0, signals = 0;
+  // 道路中心線のずれでできた短い横道（jog、tools/mark-jogs.mjs）を、同じ番号の道から同じ番号の道へ通り抜ける所（DEC-059）。k は横道の番目
+  const refNos = (l) => `${l.ref ?? ''}`.match(/(国道|[都道府県]道)\d+号/g) ?? [];
+  const jogAt = (k) => k > 0 && k < route.arcs.length - 1 && !!route.arcs[k].link.jog && refNos(route.arcs[k - 1].link).some((q) => refNos(route.arcs[k + 1].link).includes(q));
   route.arcs.forEach((arc, i) => {
     if (i > 0) {
       const prev = route.arcs[i - 1], N = arc.from, node = graph.node(N);
@@ -118,6 +121,11 @@ export function buildDriveSteps(graph, route, coordsOf) {
             roadName: arc.link.name, toRoad: toRoad(), toRef: (route.arcs.slice(i).find((y) => !y.link.ramp) ?? arc).link.ref ?? null, toClass: (route.arcs.slice(i).find((y) => !y.link.ramp) ?? arc).link.roadClass ?? null, distanceM: since, angle: Math.round(d) });
           since = 0; signals = 0;
         }
+        since += arc.link.lengthM;
+        return;
+      }
+      if (!isVia && (jogAt(i) || jogAt(i - 1))) { // 実際にはまっすぐな道。信号は、横道の両端で 1 つと数える
+        if (node.signal && !(jogAt(i - 1) && graph.node(prev.from).signal)) signals++;
         since += arc.link.lengthM;
         return;
       }

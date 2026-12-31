@@ -43,3 +43,20 @@ test('新しい道のつなぎ目: 国道422号 三田坂バイパスが、元�
     assert.ok(Math.abs(180 - d) < 30, `${id} の折れ ${Math.abs(180 - d)} 度`);
   }
 });
+
+test('まっすぐな道の途中の短い横道: 県道35号 古賀市で「左折、すぐ右折」と言わない（DEC-059）', async () => {
+  const { loadRegionChunks, toLonLat } = await import('../app/loader.js'), { planTrip } = await import('../app/trip.js'), { buildDriveSteps } = await import('../app/guidance.js'), { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS } = await import('../engine/index.js');
+  const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+  const pts = [{ lon: 130.48707, lat: 33.69142 }, { lon: 130.48387, lat: 33.71063 }], net = await loadRegionChunks(pts, { fetchFn, base: root });
+  net.graph = new RoadGraph(net.area);
+  const g = net.graph, coordsOf = (l, dir) => { const a = g.node(l.from), b = g.node(l.to), p = [[a.lon, a.lat], ...(l.shape || []).map((v) => toLonLat(net.origin ?? net.area.origin, v)), [b.lon, b.lat]]; return dir === 'r' ? p.reverse() : p; };
+  for (const [a, b] of [pts, [...pts].reverse()]) {
+    const { res } = planTrip(net, a, b, DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' }), c = res.candidates.find((x) => x.id === 'recommended');
+    const k = c.arcs.findIndex((x) => x.link.jog);
+    assert.ok(k > 0, '印の付いた横道を通る');
+    assert.deepEqual(buildDriveSteps(g, c, coordsOf).map((st) => st.kind), ['start', 'arrive']);
+    // 印がなければ、曲がる案内が 2 つ出る。別の番号の道へ抜けるときも、これまでどおり案内する
+    const plain = { ...c, arcs: c.arcs.map((x, i) => (i === k + 1 ? { ...x, link: { ...x.link, ref: '県道999号' } } : x)) };
+    assert.equal(buildDriveSteps(g, plain, coordsOf).filter((st) => st.kind === 'turn').length, 2);
+  }
+});

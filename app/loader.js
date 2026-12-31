@@ -403,7 +403,7 @@ export async function loadNetwork(points, opt = {}) {
 const chunkIndexCache = new Map();
 const tileKey = (z, lon, lat) => { const r = (lat * Math.PI) / 180; return [Math.floor(((lon + 180) / 360) * 2 ** z), Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z)]; };
 
-async function gunzipJson(res) {
+export async function gunzipJson(res) {
   return JSON.parse(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text());
 }
 

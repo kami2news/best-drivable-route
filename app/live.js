@@ -16,6 +16,7 @@ import { createNavMap } from './navmap.js';
 import { attachMapDetail } from './mapdetail.js';
 import { loadSearchIndex, searchIndex } from './search.js';
 import { loadServiceAreas, areaItems, isAreaLabel } from './serviceareas.js';
+import { loadExits, nameExits } from './exits.js';
 import { buildDriveModel, snapToRoute, driveState, shortText, subText, nextVoice, hazardText } from './guidance.js';
 import { loadStops, classifyStops } from './stops.js';
 import { setHtml, focusOn } from './dom.js';
@@ -450,6 +451,10 @@ function startNav(route = state.result?.candidates.find((x) => x.id === state.se
     classifyStops(model, net.graph, (link, dir) => linkCoords(net, link, dir), pts);
     detailCtl.pause(routeDetail(model, net));
   }).catch((e) => console.warn('一時停止の向きを読めませんでした', e));
+  // IC・JCT の名前と方面（DEC-055）。高速を使わない経路では読まない
+  if (model.steps.some((x) => x.lines)) loadExits(BASE).then((ex) => {
+    if (state.nav?.model === model && nameExits(model.steps, ex)) renderDrive();
+  }).catch((e) => console.warn('IC・JCT の名前を読めませんでした', e));
   inset.hide();
   nm.map.resize();
   if (!quiet) speech.say(`${route.label}の経路で案内を開始します。次は ${spokenDist(model.steps[1]?.at ?? 0)}先、${shortText(model.steps[1] ?? model.steps[0])}です`);

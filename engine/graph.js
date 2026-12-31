@@ -155,6 +155,10 @@ export function isHairpin(graph, a, b) {
   if (Math.abs(classifyTurn(graph, a, b).angleDeg) <= (hwA && hwB ? HAIRPIN_DEG.highway : (hwA || hwB) && !graph.node(a.to).signal ? HAIRPIN_DEG.ramp : HAIRPIN_DEG.signal)) return false;
   return (ha && hasNaturalExit(graph, a)) || (hb && hasNaturalEntry(graph, b));
 }
+/** 走れない折り返しに足す重さ（秒）。禁止にはしない: 線の粗さや抜けで、そこしか通れない所が経路なしになるため。一般道どうしは、大回りよりは先で折り返すほうが早いので軽くする */
+export function hairpinCostS(graph, a, b) {
+  return !isHairpin(graph, a, b) ? 0 : isHighway(a.link) || isHighway(b.link) ? 900 : 300;
+}
 /** 弧 a の先に、折り返さずに進める道があるか */
 function hasNaturalExit(graph, a) {
   return (a.exit ??= graph.out.get(a.to).some((b) => b.link !== a.link && Math.abs(classifyTurn(graph, a, b).angleDeg) <= HAIRPIN_DEG.natural));

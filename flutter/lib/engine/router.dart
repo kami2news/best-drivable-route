@@ -105,10 +105,8 @@ double _arcCost(Ctx c, Arc a, ({double lambdaLoad, double lambdaYen}) lam) => li
 
 double _turnCost(Ctx c, Arc a, Arc b, ({double lambdaLoad, double lambdaYen}) lam) {
   final turn = classifyTurn(c.graph, a, b);
-  return turnDelayS(c.graph, a, turn, c.params) + lam.lambdaLoad * intersectionLoad(c.graph, a, b, turn, c.vehicle, c.params).points + (lam.lambdaYen > 0 ? lam.lambdaYen * tollEntryYen(a.link, b.link, c.options, c.params) : 0) + (isHairpin(c.graph, a, b) ? _hairpinCostS : 0); // 走れない折り返しは重くする。禁止にはしない（DEC-049）
+  return turnDelayS(c.graph, a, turn, c.params) + lam.lambdaLoad * intersectionLoad(c.graph, a, b, turn, c.vehicle, c.params).points + (lam.lambdaYen > 0 ? lam.lambdaYen * tollEntryYen(a.link, b.link, c.options, c.params) : 0) + hairpinCostS(c.graph, a, b); // 走れない折り返しは重くする（DEC-049）
 }
-
-const _hairpinCostS = 900.0;
 
 /// 1 区間の探索（A*）。startArc があれば、その弧で到着した状態から出発する（経由地の接続用）
 List<Arc>? search(Ctx c, String fromId, String toId, ({double lambdaLoad, double lambdaYen}) lam, {Arc? startArc, bool useHeuristic = true}) {

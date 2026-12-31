@@ -2,7 +2,7 @@
 // 交差点の曲がり方を評価するため、弧（有向リンク）を状態にしたダイクストラ法で探索する。
 import { reportNote } from './reports.js';
 import { PARAMS } from './params.js';
-import { classifyTurn, isHairpin, MANEUVER_LABEL } from './graph.js';
+import { classifyTurn, hairpinCostS, MANEUVER_LABEL } from './graph.js';
 import { checkPassable, timeRuleActive, roadLoad, intersectionLoad, linkTimeS, turnDelayS, tollCostYen, tollEntryYen, routeTollYen, starsOf } from './scoring.js';
 
 export const DEFAULT_OPTIONS = Object.freeze({ useExpressway: true, tollPolicy: 'standard', narrowPolicy: 'standard', hasEtc: true });
@@ -69,10 +69,9 @@ function turnCost(ctx, a, b, lam) {
   const t = turnDelayS(ctx.graph, a, turn, ctx.params);
   const l = intersectionLoad(ctx.graph, a, b, turn, ctx.vehicle, ctx.params).points;
   const y = lam.lambdaYen ? tollEntryYen(a.link, b.link, ctx.options, ctx.params) : 0;
-  // 走れない折り返しは、15 分ぶんの重さにしてほかの道を選ばせる。禁止にはしない（線の粗さや抜けで、そこしか通れない所が経路なしになるため。DEC-049）
-  return t + lam.lambdaLoad * l + lam.lambdaYen * y + (isHairpin(ctx.graph, a, b) ? HAIRPIN_COST_S : 0);
+  // 走れない折り返しは重くして、ほかの道を選ばせる（DEC-049）
+  return t + lam.lambdaLoad * l + lam.lambdaYen * y + hairpinCostS(ctx.graph, a, b);
 }
-const HAIRPIN_COST_S = 900;
 
 /** 数だけの優先度つきの列（物を作らないので、広い道路網でも後片付けで止まらない） */
 class NumHeap {

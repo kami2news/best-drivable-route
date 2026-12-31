@@ -295,6 +295,13 @@ bool isHairpin(RoadGraph g, Arc a, Arc b) {
   return (ha && _hasNaturalExit(g, a)) || (hb && _hasNaturalEntry(g, b));
 }
 
+/// 走れない折り返しに足す重さ（秒）。禁止にはしない（engine/graph.js の hairpinCostS と同じ）
+double hairpinCostS(RoadGraph g, Arc a, Arc b) => !isHairpin(g, a, b)
+    ? 0
+    : _isHighway(a.link) || _isHighway(b.link)
+    ? 900
+    : 300;
+
 const _naturalDeg = 110;
 bool _hasNaturalExit(RoadGraph g, Arc a) =>
     a.naturalExit ??= g.out[a.to]!.any((b) => !identical(b.link, a.link) && classifyTurn(g, a, b).angleDeg.abs() <= _naturalDeg);

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadRegionChunks, nearestNode, toLonLat } from '../app/loader.js';
 import { RoadGraph, planRoutes, DEFAULT_VEHICLE } from '../engine/index.js';
-import { buildDriveModel, snapToRoute, driveState, shortText, subText, voiceFor, hazardVoice, nextVoice, hazardText } from '../app/guidance.js';
+import { buildDriveModel, snapToRoute, driveState, shortText, subText, voiceFor, hazardVoice, nextVoice, hazardText, uturnAt } from '../app/guidance.js';
 import { loadStops, classifyStops } from '../app/stops.js';
 
 const fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
@@ -125,4 +125,25 @@ test('一時停止の点のファイルを読み、経路の近くの区画だ�
   const pts = await loadStops(new URL('../', import.meta.url).href, [[139.5455, 35.4745], [139.5323, 35.4633]], fetchFn);
   assert.ok(pts.length > 100);
   assert.ok(pts.every(([x, y]) => x >= 139.5 && x < 139.6 && y >= 35.4 && y < 35.5));
+});
+
+test('U ターン（DEC-050）: 上下線の間で折り返す所は「右折」と言わず、離れていく道や大回りは U ターンと言わない', () => {
+  const path = (pts) => { const l = []; for (const [x, y] of pts) { const p = l.at(-1); l.push({ x, y, s: p ? p.s + Math.hypot(x - p.x, y - p.y) : 0 }); } return l; };
+  const back = path([[0, 100], [0, 0], [-12, -10], [-24, 0], [-24, 100]]); // 南へ下り、先で合わさって北へ戻る
+  assert.equal(uturnAt(back, back[2].s, -1), 'uturn-right');
+  assert.equal(uturnAt(path([[0, 100], [0, 0], [-100, 0]]), 100, -1), null); // ふつうの右折
+  assert.equal(uturnAt(path([[0, 100], [0, 0], [-60, 0], [-60, 100]]), 100, -1), null); // 街区を回る
+  assert.equal(uturnAt(path([[0, 100], [0, 0], [-55, 90]]), 100, -1), null); // 鋭い分かれ道
+});
+
+test('U ターン（DEC-050）: 東京ビッグサイト前から八重洲へは、最初の折り返しを「U ターン」と案内する', async () => {
+  const pts = [{ lat: 35.632009, lon: 139.795522 }, { lat: 35.677372, lon: 139.766097 }];
+  const r = await loadRegionChunks(pts, { fetchFn, base: new URL('../', import.meta.url).href });
+  const g = new RoadGraph(r.area);
+  const [a, b] = pts.map((p) => nearestNode(r.area, r.origin, p).node);
+  const coordsOf = (link, dir) => { const A = g.node(link.from), B = g.node(link.to); const p = [[A.lon, A.lat], ...(link.shape || []).map((xy) => toLonLat(r.origin, xy)), [B.lon, B.lat]]; return dir === 'f' ? p : p.reverse(); };
+  const model = buildDriveModel(g, planRoutes(g, [a.id, b.id], DEFAULT_VEHICLE).candidates[0], null, coordsOf, DEFAULT_VEHICLE);
+  const first = model.steps.find((s) => s.kind === 'turn');
+  assert.equal(first.maneuver, 'uturn-right');
+  assert.match(shortText(first), /U ターン/);
 });

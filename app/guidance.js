@@ -8,8 +8,8 @@ import { timeRuleActive } from '../engine/scoring.js';
 import { classifyStops } from './stops.js';
 
 const GENERIC_ROAD = /^(市道|道路|県道|国道)$/;
-const ACT_SHORT = { straight: '直進', 'slight-left': '左方向', 'slight-right': '右方向', left: '左折', right: '右折', 'sharp-left': '大きく左折', 'sharp-right': '大きく右折' };
-const ACT_VOICE = { straight: 'まっすぐです', 'slight-left': '左方向です', 'slight-right': '右方向です', left: '左です', right: '右です', 'sharp-left': '大きく左です', 'sharp-right': '大きく右です' };
+const ACT_SHORT = { straight: '直進', 'slight-left': '左方向', 'slight-right': '右方向', left: '左折', right: '右折', 'sharp-left': '大きく左折', 'sharp-right': '大きく右折', 'uturn-left': 'U ターン', 'uturn-right': 'U ターン' };
+const ACT_VOICE = { straight: 'まっすぐです', 'slight-left': '左方向です', 'slight-right': '右方向です', left: '左です', right: '右です', 'sharp-left': '大きく左です', 'sharp-right': '大きく右です', 'uturn-left': '左へ U ターンです', 'uturn-right': '右へ U ターンです' };
 
 // ---------------------------------------------------------------- 案内地点を決める
 // エンジンの buildGuidance は交差点の両端を結んだ向きで曲がり方を決めるため、曲がった道で「左方向」が出すぎる。
@@ -25,7 +25,7 @@ const bearingOf = (pts, mLon) => { const [a, b] = [pts[0], pts.at(-1)]; return M
 const turnDeg = (bin, bout) => { let d = bin - bout; while (d > 180) d -= 360; while (d <= -180) d += 360; return d; }; // 正が左
 function headPts(pts, mLon, m = 20) { const out = [pts[0]]; let acc = 0; for (let i = 1; i < pts.length && acc < m; i++) { acc += Math.hypot((pts[i][0] - pts[i - 1][0]) * mLon, (pts[i][1] - pts[i - 1][1]) * 111320); out.push(pts[i]); } return out; }
 const maneuverOf = (d) => { const a = Math.abs(d), side = d > 0 ? 'left' : 'right'; return a < 20 ? 'straight' : a < 50 ? `slight-${side}` : a < 140 ? side : `sharp-${side}`; };
-const ACT = { straight: '直進', 'slight-left': '左方向', 'slight-right': '右方向', left: '左折', right: '右折', 'sharp-left': '大きく左折', 'sharp-right': '大きく右折' };
+const ACT = { straight: '直進', 'slight-left': '左方向', 'slight-right': '右方向', left: '左折', right: '右折', 'sharp-left': '大きく左折', 'sharp-right': '大きく右折', 'uturn-left': 'U ターン', 'uturn-right': 'U ターン' };
 
 const ROAD_RANK = { expressway: 6, motorway: 6, national: 5, major_local: 4, prefectural: 4, municipal: 3, residential: 1, alley: 0 };
 const isHighway = (l) => l.roadClass === 'expressway' || l.roadClass === 'motorway';
@@ -36,6 +36,35 @@ function aheadPts(graph, arc, coordsOf, mLon, m, next) {
   const len = (p) => { let s = 0; for (let i = 1; i < p.length; i++) s += Math.hypot((p[i][0] - p[i - 1][0]) * mLon, (p[i][1] - p[i - 1][1]) * 111320); return s; };
   for (let k = 0; k < 6 && len(pts) < m; k++) { a = next(a); if (!a) break; pts = pts.concat(coordsOf(a.link, a.from === a.link.from ? 'f' : 'r').slice(1)); }
   return headPts(pts, mLon, m);
+}
+
+/** U ターンとみなす向きの変わり方（度）と、折り返す前後の間隔の上限（m） */
+const UTURN = { deg: 150, spanM: 35, gapM: 30 };
+/**
+ * 来た方向へ戻る折り返しか（DEC-050）。上下線の分かれ目を回り込む所は、交差点では 100° ほどでも、すぐ手前か先の曲がりと合わせると逆を向く。
+ * 案内地点（at）の前後 35 m までの形で、向きが 150° 以上同じ側へ変わり、行きと帰りの道が 30 m 以内に並ぶときに 'uturn-left'・'uturn-right' を返す。
+ * lo・hi は、となりの案内地点の位置（ほかの曲がりを数えないため、そこより外は見ない）
+ */
+export function uturnAt(line, at, side, lo = -Infinity, hi = Infinity) {
+  const pointAt = (s) => {
+    let i = 1;
+    while (i < line.length - 1 && line[i].s < s) i++;
+    const a = line[i - 1], b = line[i], t = Math.max(0, Math.min(1, (s - a.s) / (b.s - a.s || 1)));
+    return [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t];
+  };
+  const end = line.at(-1).s, head = (s, e) => { const p = pointAt(s), q = pointAt(e); return (Math.atan2(q[0] - p[0], q[1] - p[1]) * 180) / Math.PI; };
+  for (const back of [0, 10, 20, UTURN.spanM]) for (const fwd of [0, 10, 20, UTURN.spanM]) {
+    const s = at - back, e = at + fwd;
+    if (s - 15 < Math.max(0, lo) || e + 15 > Math.min(end, hi)) continue;
+    // 途中の点を通って少しずつ測り、左右の取り違え（+170° と −190°）を防ぐ
+    const mid = [head(s - 15, s), ...(back ? [head(at - Math.min(8, back), at)] : []), ...(fwd ? [head(at, at + Math.min(8, fwd))] : []), head(e, e + 15)];
+    let sum = 0;
+    for (let i = 1; i < mid.length; i++) sum += turnDeg(mid[i - 1], mid[i]);
+    const p = pointAt(s - 15), q = pointAt(e + 15);
+    const p2 = pointAt(Math.max(0, s - 55)), q2 = pointAt(Math.min(end, e + 55)); // もう 40 m 先でも並んでいる（鋭い分かれ道なら離れていく）
+    if (Math.abs(sum) >= UTURN.deg && Math.abs(sum) <= 360 - UTURN.deg && Math.sign(sum) === side && Math.hypot(p[0] - q[0], p[1] - q[1]) <= UTURN.gapM && Math.hypot(p2[0] - q2[0], p2[1] - q2[1]) <= UTURN.gapM + 10) return side > 0 ? 'uturn-left' : 'uturn-right';
+  }
+  return null;
 }
 
 export function buildDriveSteps(graph, route, coordsOf) {
@@ -94,7 +123,10 @@ export function buildDriveSteps(graph, route, coordsOf) {
         if (node.name) where = node.name;
         else if (ord && ord <= 3) where = ord === 1 ? '次の信号' : `${ord} つ目の信号`;
         else if (landmark) where = `${landmark.name}の角`;
-        steps.push({ kind: isVia ? 'via' : 'turn', ...(isVia && legNo > 0 ? { viaNo: legNo } : {}), maneuver, nodeId: N, where, landmark, signal: !!node.signal, signalOrdinal: ord,
+        // 山道のつづら折りを U ターンと言わないよう、上下線の分かれた道（一方通行）を通る所だけを見る
+        const same = named(arc.link) && arc.link.name === prev.link.name;
+        const divided = (!!prev.link.oneway || !!arc.link.oneway) && (!same || (graph.out.get(N) || []).some((a) => a.link !== arc.link && a.link !== prev.link && a.link.name === arc.link.name));
+        steps.push({ kind: isVia ? 'via' : 'turn', divided, ...(isVia && legNo > 0 ? { viaNo: legNo } : {}), maneuver, nodeId: N, where, landmark, signal: !!node.signal, signalOrdinal: ord,
           roadName: arc.link.name, toRoad: toRoad(), toRef: (route.arcs.slice(i).find((y) => !y.link.ramp) ?? arc).link.ref ?? null, toClass: (route.arcs.slice(i).find((y) => !y.link.ramp) ?? arc).link.roadClass ?? null, distanceM: since, angle: Math.round(d) });
         since = 0; signals = 0;
       } else if (node.signal) signals++;
@@ -103,6 +135,20 @@ export function buildDriveSteps(graph, route, coordsOf) {
   });
   const last = route.arcs.at(-1);
   steps.push({ kind: 'arrive', maneuver: 'straight', nodeId: last.to, roadName: last.link.name, distanceM: since });
+  // 来た方向へ戻る折り返しは「U ターン」と伝える（DEC-050）
+  const line = [];
+  for (const a of route.arcs) for (const [lon, lat] of coordsOf(a.link, a.from === a.link.from ? 'f' : 'r')) {
+    const x = lon * mLon, y = lat * 111320, p = line.at(-1), m = p ? Math.hypot(x - p.x, y - p.y) : 0;
+    if (!p || m > 0.01) line.push({ x, y, s: p ? p.s + m : 0 });
+  }
+  if (line.length > 1) {
+    let sum = 0;
+    const scale = line.at(-1).s / (steps.reduce((t, st) => t + st.distanceM, 0) || 1), at = steps.map((st) => (sum += st.distanceM) * scale);
+    steps.forEach((st, i) => {
+      if ((st.kind !== 'turn' && st.kind !== 'via') || st.highway || Math.abs(st.angle) < 45 || !st.divided) return;
+      st.maneuver = uturnAt(line, at[i], Math.sign(st.angle), i > 1 ? at[i - 1] : 0, i < steps.length - 2 ? at[i + 1] : Infinity) ?? st.maneuver;
+    });
+  }
   // 近すぎる案内をまとめる
   const out = [];
   for (const st of steps) {

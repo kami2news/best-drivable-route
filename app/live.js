@@ -637,7 +637,7 @@ function endNav() {
 
 // ---------------------------------------------------------------- 画面
 
-const ARROW = { straight: 'arrow-up', 'slight-left': 'arrow-left', left: 'arrow-left', 'sharp-left': 'arrow-left', 'slight-right': 'arrow-right', right: 'arrow-right', 'sharp-right': 'arrow-right' };
+const ARROW = { straight: 'arrow-up', 'slight-left': 'arrow-left', left: 'arrow-left', 'sharp-left': 'arrow-left', 'slight-right': 'arrow-right', right: 'arrow-right', 'sharp-right': 'arrow-right', 'uturn-left': 'arrow-left', 'uturn-right': 'arrow-right' };
 
 /** KM1 のアイコン（B 案）。HTML の先頭に埋め込んだ記号を使う */
 const ki = (name, size = 20) => `<svg class="km1-icon km1-icon--b" width="${size}" height="${size}" viewBox="0 0 20 20" focusable="false" aria-hidden="true"><use href="#km1-i-${name}"/></svg>`;
@@ -936,6 +936,7 @@ let vehOpen = false;
 const ARROW_SVG = (m, size = 64) => {
   const rot = { straight: 0, 'slight-left': -40, left: -90, 'sharp-left': -135, 'slight-right': 40, right: 90, 'sharp-right': 135 }[m] ?? 0;
   if (m === 'arrive') return `<svg width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true"><path d="M18 56V8M18 10h28l-6 9 6 9H18" fill="none" stroke="currentColor" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  if (/^uturn/.test(m)) return `<svg width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true"${m === 'uturn-left' ? ' style="transform:scaleX(-1)"' : ''}><path d="M18 60V24a14 14 0 0 1 28 0V40" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><path d="M46 56L35 40H57Z" fill="currentColor"/></svg>`;
   // 下から来て、交差点（中央）で向きを変える矢印
   const r = (rot * Math.PI) / 180, ex = 32 + Math.sin(r) * 22, ey = 30 - Math.cos(r) * 22;
   const hx = Math.sin(r), hy = -Math.cos(r), px = -hy, py = hx;

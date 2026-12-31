@@ -35,7 +35,7 @@ const PALETTE = {
     wood: '#cfe5bf', grass: '#d9ecc8', park: '#bfe1a8', school: '#f6e3c8', hospital: '#f7d9dc', retail: '#f4dccb', industrial: '#e3dfe8', cemetery: '#d6e2cc', pitch: '#c9e6b5', farm: '#e6ecd0', parking: '#ebe7df',
     bldg3d: '#ebe5d8', bldg3dTall: '#e2dbcc', roadName: '#3a3936', poiText: '#4a4845', placeText: '#5e5a54', stationText: '#16397a',
   },
-  // 夜: 紺の地に、沈めた色の道路。経路線（明るい黄土色）との明暗差を 3:1 以上にする（DEC-035。前は 1.07〜1.44 で経路が道に埋もれていた）
+  // 夜: 紺の地に、沈めた色の道路。経路線（淡い青緑、DEC-046）との明暗差を 3:1 以上にする（DEC-035。前は 1.07〜1.44 で経路が道に埋もれていた）
   night: {
     bg: '#101b2e', water: '#1b3a5e', waterLine: '#25507d', bldg: '#1c2a42', bldgLine: '#2a3b58', rail: '#8b95a8', railBg: '#101b2e',
     highway: '#48745b', highwayCase: '#101b2e', national: '#94573f', nationalCase: '#101b2e', pref: '#806d3c', prefCase: '#101b2e',

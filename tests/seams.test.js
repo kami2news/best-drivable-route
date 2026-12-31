@@ -60,3 +60,20 @@ test('まっすぐな道の途中の短い横道: 県道35号 古賀市で「左
     assert.equal(buildDriveSteps(g, plain, coordsOf).filter((st) => st.kind === 'turn').length, 2);
   }
 });
+
+test('横道を使って本当に曲がる所では、案内を残す（DEC-059 追記）', async () => {
+  const { loadRegionChunks, toLonLat } = await import('../app/loader.js'), { planTrip } = await import('../app/trip.js'), { buildDriveSteps } = await import('../app/guidance.js'), { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS } = await import('../engine/index.js');
+  const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+  for (const [name, a, b, min] of [
+    ['県道296号 安城市のかぎ形の交差点', [137.035634, 34.96025], [137.025146, 34.96115], 2],
+    ['県道264号 仙台市、同じ番号の枝道へ曲がる', [140.85955, 38.28029], [140.85728, 38.2812], 1],
+    ['県道25号 北九州市、反対の車線へ戻る', [130.957028, 33.809751], [130.956938, 33.809445], 1],
+  ]) {
+    const pts = [a, b].map(([lon, lat]) => ({ lon, lat })), net = await loadRegionChunks(pts, { fetchFn, base: root }), g = new RoadGraph(net.area);
+    net.graph = g;
+    const coordsOf = (l, dir) => { const u = g.node(l.from), v = g.node(l.to), p = [[u.lon, u.lat], ...(l.shape || []).map((w) => toLonLat(net.origin ?? net.area.origin, w)), [v.lon, v.lat]]; return dir === 'r' ? p.reverse() : p; };
+    const { res } = planTrip(net, pts[0], pts[1], DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' });
+    const n = buildDriveSteps(g, res.candidates.find((x) => x.id === 'recommended'), coordsOf).filter((st) => st.kind === 'turn').length;
+    assert.ok(n >= min, `${name}: 曲がる案内 ${n}`);
+  }
+});

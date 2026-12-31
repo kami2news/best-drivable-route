@@ -76,7 +76,23 @@ export function buildDriveSteps(graph, route, coordsOf) {
   let since = 0, signals = 0;
   // 道路中心線のずれでできた短い横道（jog、tools/mark-jogs.mjs）を、同じ番号の道から同じ番号の道へ通り抜ける所（DEC-059）。k は横道の番目
   const refNos = (l) => `${l.ref ?? ''}`.match(/(国道|[都道府県]道)\d+号/g) ?? [];
-  const jogAt = (k) => k > 0 && k < route.arcs.length - 1 && !!route.arcs[k].link.jog && refNos(route.arcs[k - 1].link).some((q) => refNos(route.arcs[k + 1].link).includes(q));
+  const jogAt = (k) => k > 0 && k < route.arcs.length - 1 && !!route.arcs[k].link.jog && refNos(route.arcs[k - 1].link).some((q) => refNos(route.arcs[k + 1].link).includes(q)) && goesOn(k);
+  // 実際に通る前後の道の向き（横道から 60〜100 m 先）の差が 35 度以内か。印の横道を使う U ターンや、同じ番号の枝道へ曲がる所では黙らない
+  const jogMemo = new Map();
+  const goesOn = (k) => {
+    if (jogMemo.has(k)) return jogMemo.get(k);
+    const far = (step) => { // 横道の端から step の向きへ、経路の線を 100 m までたどる
+      const p = [];
+      let m = 0;
+      for (let j = k + step; j >= 0 && j < route.arcs.length && m < 100; j += step) { const a = route.arcs[j], fwd = a.from === a.link.from; p.push(...coordsOf(a.link, (step > 0) === fwd ? 'f' : 'r').slice(p.length ? 1 : 0)); m += a.link.lengthM; }
+      const at = (d) => { for (let j = 1; j < p.length; j++) { const u = Math.hypot((p[j][0] - p[j - 1][0]) * mLon, (p[j][1] - p[j - 1][1]) * 111320); if (u >= d && u > 0) return p[j - 1].map((v, c) => v + ((p[j][c] - v) * d) / u); d -= u; } return null; };
+      const a = at(60), b = at(95);
+      return a && b ? [a, b] : null;
+    };
+    const back = far(-1), ahead = far(1), ok = !!back && !!ahead && Math.abs(turnDeg(bearingOf([back[1], back[0]], mLon), bearingOf(ahead, mLon))) <= 35;
+    jogMemo.set(k, ok);
+    return ok;
+  };
   route.arcs.forEach((arc, i) => {
     if (i > 0) {
       const prev = route.arcs[i - 1], N = arc.from, node = graph.node(N);

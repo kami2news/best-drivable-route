@@ -2,15 +2,15 @@
 // tools/fix-kinks.mjs の後に流す。差し替えデータの jogs（区間の ID の並び）を作り直すだけで、区間は変えない
 // 国土地理院の道路中心線が交差点の前後で横へずれていると、12 m ほどの横道をはさんで「左折、すぐ右折」と案内してしまう
 // （例: 福岡県古賀市の県道35号 33.70128,130.48479。空中写真でも OpenStreetMap でも、4 車線のまっすぐな道）。
-// 30 m までの区間の両端で、同じ番号の道に反対向きに 45 度以上折れて続き、前後 60〜100 m の向きの差が 35 度以内で、
-// OpenStreetMap の同じ番号の道がそこをまっすぐ（かぎ形に折れずに）通っているときだけ印を付ける。案内（app/guidance.js）は、印の区間を同じ番号の道で通り抜けるとき、曲がると言わない
+// 15 m までの区間の両端で、同じ番号の道に反対向きに 45 度以上折れて続き、前後 60〜100 m の向きの差が 35 度以内で、
+// OpenStreetMap の同じ番号の道がそこをまっすぐ（かぎ形に折れずに）通っているときだけ印を付ける。迷う所は印を付けず、案内を残す。案内（app/guidance.js）は、印の区間を同じ番号の道で通り抜けるとき、曲がると言わない
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { readChunk } from './chunk-io.mjs';
 import { applyExpressway } from '../prep/expressway.js';
 import { DIR, F } from './region.mjs';
 
-const DRY = process.argv.includes('--dry'), LIM = { nearM: 15, nearDeg: 45, farDeg: 35, jogM: 30, osmM: 25, osmDeg: 35 };
+const DRY = process.argv.includes('--dry'), LIM = { nearM: 15, nearDeg: 45, farDeg: 35, jogM: 15, tinyM: 5, wideM: 13, osmM: 25, osmDeg: 35 };
 const gz = (f) => JSON.parse(zlib.gunzipSync(fs.readFileSync(f)));
 const index = JSON.parse(fs.readFileSync(`${DIR}/index.json`)), OUT = F('expressway.json.gz'), hw = gz(OUT), osm = gz(F('osmroads.json.gz'));
 const [ox, oy] = index.origin, mx = 111320 * Math.cos((oy * Math.PI) / 180), my = 111320, [L0, A0] = osm.meta.base, K = osm.meta.scale;
@@ -79,6 +79,8 @@ for (const l of links.values()) {
       if (a === b || (a.oneway && a.to !== s) || (b.oneway && b.from !== e)) continue;
       const qs = nums(a).filter((q) => nums(b).includes(q));
       if (!qs.length) continue;
+      // 5 m より長い横道は、本当のかぎ形の交差点（県道296号 安城市など）と見分けにくい。前後のどちらかが幅 13 m 以上の広い道で、横道に別の番号が付いていない所だけ
+      if (l.lengthM > LIM.tinyM && (Math.max(a.widthRange?.minM ?? 0, b.widthRange?.minM ?? 0) < LIM.wideM || nums(l).some((q) => !qs.includes(q)))) continue;
       const ea = extend(a, s, qs), eb = extend(b, e, qs);
       if (size(ea) < 80 || size(eb) < 80) continue;
       const t1 = turn(dir(ea, 0, 20) + Math.PI, mid), t2 = turn(mid, dir(eb, 0, 20));

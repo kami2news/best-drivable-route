@@ -95,6 +95,16 @@ export function buildDriveSteps(graph, route, coordsOf) {
         const x = route.arcs.slice(i).find((y) => !y.link.ramp);
         return x ? named(x.link) || (isHighway(x.link) ? '' : '一般道') : '';
       };
+      // 高速の連絡路に入る所: 名前と行き先（exits.js）を探すための線。連絡路の先の分かれ目までに行き先が書かれていることもある
+      const lines = () => {
+        const out = [];
+        for (let k = i, m = 0; k < route.arcs.length && m < 400 && (k === i || route.arcs[k].link.ramp); m += route.arcs[k].link.lengthM, k++) {
+          if (k > i && (graph.out.get(route.arcs[k].from) || []).length > 1) break;
+          const a = route.arcs[k], ptsOf = (z) => coordsOf(z.link, z.from === z.link.from ? 'f' : 'r');
+          out.push({ pts: ptsOf(a), name: a.link.ramp ? null : a.link.name, rivals: (graph.out.get(a.from) || []).filter((z) => z.link !== a.link && isHighway(z.link)).map(ptsOf) });
+        }
+        return out;
+      };
       const exits = () => { const x = route.arcs.slice(i).find((y) => !y.link.ramp); return !x || !isHighway(x.link); };
       if (isHighway(prev.link) && isHighway(arc.link) && !isVia) {
         const forks = (graph.out.get(N) || []).filter((a) => a.link !== arc.link && a.link !== prev.link && isHighway(a.link));
@@ -103,7 +113,7 @@ export function buildDriveSteps(graph, route, coordsOf) {
           const mine = bearingOf(aheadPts(graph, arc, coordsOf, mLon, 120, (a) => route.arcs[route.arcs.indexOf(a) + 1]), mLon);
           const theirs = bearingOf(aheadPts(graph, forks[0], coordsOf, mLon, 120, (a) => (graph.out.get(a.to) || []).find((b) => b.link !== a.link && isHighway(b.link))), mLon);
           const maneuver = turnDeg(theirs, mine) > 0 ? 'slight-left' : 'slight-right';
-          steps.push({ kind: 'turn', maneuver, nodeId: N, where: exits() ? '出口' : node.name || '分岐', landmark: null, signal: false, signalOrdinal: null, highway: true,
+          steps.push({ kind: 'turn', maneuver, nodeId: N, where: exits() ? '出口' : node.name || '分岐', landmark: null, signal: false, signalOrdinal: null, highway: true, lines: lines(),
             roadName: arc.link.name, toRoad: toRoad(), toRef: (route.arcs.slice(i).find((y) => !y.link.ramp) ?? arc).link.ref ?? null, toClass: (route.arcs.slice(i).find((y) => !y.link.ramp) ?? arc).link.roadClass ?? null, distanceM: since, angle: Math.round(d) });
           since = 0; signals = 0;
         }
@@ -126,7 +136,7 @@ export function buildDriveSteps(graph, route, coordsOf) {
         // 山道のつづら折りを U ターンと言わないよう、上下線の分かれた道（一方通行）を通る所だけを見る
         const same = named(arc.link) && arc.link.name === prev.link.name;
         const divided = (!!prev.link.oneway || !!arc.link.oneway) && (!same || (graph.out.get(N) || []).some((a) => a.link !== arc.link && a.link !== prev.link && a.link.name === arc.link.name));
-        steps.push({ kind: isVia ? 'via' : 'turn', divided, ...(isVia && legNo > 0 ? { viaNo: legNo } : {}), maneuver, nodeId: N, where, landmark, signal: !!node.signal, signalOrdinal: ord,
+        steps.push({ kind: isVia ? 'via' : 'turn', ...(arc.link.ramp ? { lines: lines() } : {}), divided, ...(isVia && legNo > 0 ? { viaNo: legNo } : {}), maneuver, nodeId: N, where, landmark, signal: !!node.signal, signalOrdinal: ord,
           roadName: arc.link.name, toRoad: toRoad(), toRef: (route.arcs.slice(i).find((y) => !y.link.ramp) ?? arc).link.ref ?? null, toClass: (route.arcs.slice(i).find((y) => !y.link.ramp) ?? arc).link.roadClass ?? null, distanceM: since, angle: Math.round(d) });
         since = 0; signals = 0;
       } else if (node.signal) signals++;
@@ -160,7 +170,8 @@ export function buildDriveSteps(graph, route, coordsOf) {
   return out;
 }
 
-function stepText(st) {
+/** 案内の文。高速の分岐・出口は、名前（exits.js）が付いたあとにもう一度作る */
+export function stepText(st) {
   if (st.kind === 'start') return `${st.roadName}を進みます`;
   if (st.kind === 'arrive') return '目的地に到着';
   if (st.kind === 'stop') return st.name;
@@ -263,7 +274,8 @@ export function shortText(step) {
 export function subText(step) {
   const parts = [];
   if (step.landmark && !(step.where || '').includes(step.landmark.name)) parts.push(`目印：${step.landmark.name}`);
-  if (step.toRoad) parts.push(`${step.toRoad}へ`);
+  if (step.dest) parts.push(`${step.dest}方面`);
+  if (step.toRoad && !(step.dest && step.toRoad === '一般道')) parts.push(`${step.toRoad}へ`);
   if (step.kind === 'via') parts.push('経由地');
   if (step.kind === 'stop') parts.push('寄る所');
   return parts.join('・');
@@ -302,6 +314,8 @@ export function hazardText(h) {
 //  - 踏切: いつも ／ とても狭い道: いつも ／ 12% 以上の下り坂 ／ 時間帯規制: いま通れない時間に当たるときだけ
 //  - 話している途中で次を重ねない（直前の案内だけは割り込む）
 
+/** 声にするときの読み（IC・JCT などの略を開く） */
+const sayName = (t) => t.replace(/IC/g, 'インター').replace(/JCT/g, 'ジャンクション').replace(/SA(?=$|出口)/, 'サービスエリア').replace(/PA(?=$|出口)/, 'パーキングエリア');
 const roundM = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)}キロ` : `${Math.max(50, Math.round(m / 50) * 50)}メートル`);
 const hazardKey = (h) => `h:${h.kind}:${Math.round(h.at0)}`;
 /** 曲がる所のすぐ手前（または同じ場所）にある、声の対象の一時停止 */
@@ -324,7 +338,7 @@ export function voiceFor(st, spoken, speedKmh = 40, { talking = false } = {}) {
     if (inFar) return mark('far', `およそ${roundM(st.toNext)}先、${n.name}です`);
     return inNear ? mark('near', `まもなく、${n.name}です`) : null;
   }
-  const act = ACT_VOICE[n.maneuver] ?? '', where = n.where ? `${n.where}を` : '';
+  const act = ACT_VOICE[n.maneuver] ?? '', where = n.where ? `${sayName(n.where)}を` : '';
   // 分岐での直進は、近くで 1 回だけ短く言う
   if (n.kind !== 'arrive' && n.maneuver === 'straight') return inNear && st.toNext > 20 ? mark('near', `この先、${where}直進です`) : null;
   const then = n.then ? `。すぐ${ACT_VOICE[n.then.maneuver] ?? ''}` : st.after ? `。その先、${ACT_VOICE[st.after.maneuver] ?? ''}` : '';
@@ -342,7 +356,7 @@ export function voiceFor(st, spoken, speedKmh = 40, { talking = false } = {}) {
     if (halt) spoken.add(hazardKey(halt));
     return mark('near', halt ? `まもなく一時停止です。${where}${act}${then}` : `まもなく、${where}${act}${then}`);
   }
-  if (inFar) return mark('far', n.kind === 'arrive' ? `およそ${roundM(st.toNext)}先、目的地です` : `およそ${roundM(st.toNext)}先、${where}${act}`);
+  if (inFar) return mark('far', n.kind === 'arrive' ? `およそ${roundM(st.toNext)}先、目的地です` : `およそ${roundM(st.toNext)}先、${where}${act}${n.dest ? `。${n.dest}方面です` : ''}`);
   return null;
 }
 

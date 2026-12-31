@@ -157,4 +157,6 @@ test('走れない折り返しは使わない: 本線から逆向きの連絡路
   // ほかに入れる道がなければ、線の向きの粗さとみてふさがない
   const only = new RoadGraph({ nodes, links: [L('in', 'e', 'm', 'municipal', { oneway: true }), L('ramp', 'm', 'r', 'expressway', { oneway: true })] });
   assert.equal(isHairpin(only, arc(only, 'in'), arc(only, 'ramp')), false);
+  // 禁止ではなく重くするだけ: そこしか通れなければ経路は出る（成田・北総で経路なしになった不具合）
+  assert.ok(planRoutes(g, ['e', 'r'], DEFAULT_VEHICLE).ok);
 });

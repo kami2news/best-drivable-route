@@ -105,8 +105,10 @@ double _arcCost(Ctx c, Arc a, ({double lambdaLoad, double lambdaYen}) lam) => li
 
 double _turnCost(Ctx c, Arc a, Arc b, ({double lambdaLoad, double lambdaYen}) lam) {
   final turn = classifyTurn(c.graph, a, b);
-  return turnDelayS(c.graph, a, turn, c.params) + lam.lambdaLoad * intersectionLoad(c.graph, a, b, turn, c.vehicle, c.params).points + (lam.lambdaYen > 0 ? lam.lambdaYen * tollEntryYen(a.link, b.link, c.options, c.params) : 0);
+  return turnDelayS(c.graph, a, turn, c.params) + lam.lambdaLoad * intersectionLoad(c.graph, a, b, turn, c.vehicle, c.params).points + (lam.lambdaYen > 0 ? lam.lambdaYen * tollEntryYen(a.link, b.link, c.options, c.params) : 0) + (isHairpin(c.graph, a, b) ? _hairpinCostS : 0); // 走れない折り返しは重くする。禁止にはしない（DEC-049）
 }
+
+const _hairpinCostS = 900.0;
 
 /// 1 区間の探索（A*）。startArc があれば、その弧で到着した状態から出発する（経由地の接続用）
 List<Arc>? search(Ctx c, String fromId, String toId, ({double lambdaLoad, double lambdaYen}) lam, {Arc? startArc, bool useHeuristic = true}) {
@@ -117,7 +119,7 @@ List<Arc>? search(Ctx c, String fromId, String toId, ({double lambdaLoad, double
   c.expanded = 0;
   for (final arc in g.out[fromId]!) {
     if (c.pass[arc.linkId] != true || c.arcBlocked.contains(arc.id)) continue;
-    if (startArc != null && (identical(arc.link, startArc.link) || isHairpin(g, startArc, arc))) continue; // 経由地で U ターンしない
+    if (startArc != null && identical(arc.link, startArc.link)) continue; // 経由地で U ターンしない
     final c0 = (startArc != null ? _turnCost(c, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, c.options, c.params)) + _arcCost(c, arc, lam);
     if (c0 < (dist[arc.id] ?? double.infinity)) {
       dist[arc.id] = c0;
@@ -139,7 +141,7 @@ List<Arc>? search(Ctx c, String fromId, String toId, ({double lambdaLoad, double
     }
     for (final b in g.out[a.to]!) {
       if (identical(b.link, a.link)) continue; // その場での U ターンは候補にしない
-      if (c.pass[b.linkId] != true || c.arcBlocked.contains(b.id) || isHairpin(g, a, b)) continue;
+      if (c.pass[b.linkId] != true || c.arcBlocked.contains(b.id)) continue;
       final nc = cost + _turnCost(c, a, b, lam) + _arcCost(c, b, lam);
       if (nc < (dist[b.id] ?? double.infinity)) {
         dist[b.id] = nc;

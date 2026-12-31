@@ -2236,8 +2236,10 @@ function turnCost(ctx, a, b, lam) {
   const t = turnDelayS(ctx.graph, a, turn, ctx.params);
   const l = intersectionLoad(ctx.graph, a, b, turn, ctx.vehicle, ctx.params).points;
   const y = lam.lambdaYen ? tollEntryYen(a.link, b.link, ctx.options, ctx.params) : 0;
-  return t + lam.lambdaLoad * l + lam.lambdaYen * y;
+  // 走れない折り返しは、15 分ぶんの重さにしてほかの道を選ばせる。禁止にはしない（線の粗さや抜けで、そこしか通れない所が経路なしになるため。DEC-049）
+  return t + lam.lambdaLoad * l + lam.lambdaYen * y + (isHairpin(ctx.graph, a, b) ? HAIRPIN_COST_S : 0);
 }
+const HAIRPIN_COST_S = 900;
 
 /** 数だけの優先度つきの列（物を作らないので、広い道路網でも後片付けで止まらない） */
 class NumHeap {
@@ -2325,7 +2327,7 @@ function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = true) {
   ctx.expanded = 0;
   for (const arc of graph.out.get(fromId)) {
     if (!usable(arc)) continue;
-    if (startArc && (arc.link === startArc.link || isHairpin(graph, startArc, arc))) continue; // 経由地で U ターンしない
+    if (startArc && arc.link === startArc.link) continue; // 経由地で U ターンしない
     const c = (startArc ? turnCost(ctx, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, ctx.options, ctx.params)) + own(arc);
     if (c < dist[arc.i]) { dist[arc.i] = c; prev[arc.i] = null; heap.push(c + h(arc), arc); }
   }
@@ -2342,7 +2344,7 @@ function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = true) {
     for (const b of graph.out.get(a.to)) {
       if (b.link === a.link) continue; // その場での U ターンは候補にしない
       // 曲がる負荷は 0 以上なので、区間だけで今の値を超えるなら、曲がり方を調べるまでもない
-      if (c + own(b) >= dist[b.i] || !usable(b) || isHairpin(graph, a, b)) continue;
+      if (c + own(b) >= dist[b.i] || !usable(b)) continue;
       const nc = c + turnCost(ctx, a, b, lam) + own(b);
       if (nc < dist[b.i]) { dist[b.i] = nc; prev[b.i] = a; heap.push(nc + h(b), b); }
     }
@@ -2358,7 +2360,7 @@ function searchToGoal(ctx, fromId, toId, lam, startArc, goal) {
   touched.length = 0; heap.clear();
   const relax = (b, c, from) => { if (c < dist[b.i]) { if (dist[b.i] === Infinity) touched.push(b.i); dist[b.i] = c; prev[b.i] = from; heap.push(c + goal.from(b), b.i); } };
   for (const arc of graph.out.get(fromId)) {
-    if (own[arc.i] === Infinity || (startArc && (arc.link === startArc.link || isHairpin(graph, startArc, arc)))) continue;
+    if (own[arc.i] === Infinity || (startArc && arc.link === startArc.link)) continue;
     relax(arc, (startArc ? turnCost(ctx, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, ctx.options, ctx.params)) + own[arc.i], -1);
   }
   while (heap.size) {
@@ -2370,7 +2372,7 @@ function searchToGoal(ctx, fromId, toId, lam, startArc, goal) {
       return path.reverse();
     }
     for (const b of graph.out.get(a.to)) {
-      if (b.link === a.link || c + own[b.i] >= dist[b.i] || own[b.i] === Infinity || isHairpin(graph, a, b)) continue;
+      if (b.link === a.link || c + own[b.i] >= dist[b.i] || own[b.i] === Infinity) continue;
       relax(b, c + turnCost(ctx, a, b, lam) + own[b.i], i);
     }
   }

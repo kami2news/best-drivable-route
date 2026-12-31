@@ -15,7 +15,8 @@ import { roadInfo, routeSections, linkNear, roadTitle } from './roadinfo.js';
 import { createNavMap } from './navmap.js';
 import { attachMapDetail } from './mapdetail.js';
 import { loadSearchIndex, searchIndex } from './search.js';
-import { buildDriveModel, snapToRoute, driveState, shortText, subText, voiceFor, hazardText, hazardVoice } from './guidance.js';
+import { buildDriveModel, snapToRoute, driveState, shortText, subText, nextVoice, hazardText } from './guidance.js';
+import { loadStops, classifyStops } from './stops.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const km = (m) => (m / 1000).toFixed(1);
@@ -104,10 +105,12 @@ async function findRoadAt([lon, lat]) {
 
 const TONE_BADGE = { success: 'success', warning: 'warning', danger: 'danger', info: 'neutral' };
 /** 道路番号の標識。形で国道・県道・高速が分かる。標識にできない番号は文字の札にする（DEC-038） */
-const refBadge = (ref, roadClass) => {
+const refBadge = (ref, roadClass, drive = false) => {
   if (!ref) return '';
   const id = signName(ref, roadClass), img = id && signUrl(id + (nm.dark ? '@n' : ''));
-  return img ? `<img class="road-sign" src="${img.url}" width="${Math.round(img.w * 0.8)}" height="${Math.round(img.h * 0.8)}" alt="${esc(ref)}">` : `<span class="road-ref road-ref--${roadClass === 'expressway' ? 'exp' : 'route'}">${esc(ref)}</span>`;
+  // 走行中は、標識の中の数字も 16 px に届く大きさで（DEC-041。絵の中の数字は 1 桁 16・2 桁 15・3 桁 12.5 px ほど）
+  const k = !drive ? 0.8 : /met-|exp-/.test(id ?? '') ? 1.2 : /-\d{3}/.test(id ?? '') ? 1.28 : 1.07;
+  return img ? `<img class="road-sign" src="${img.url}" width="${Math.round(img.w * k)}" height="${Math.round(img.h * k)}" alt="${esc(ref)}">` : `<span class="road-ref road-ref--${roadClass === 'expressway' ? 'exp' : 'route'}">${esc(ref)}</span>`;
 };
 /** 1 本の道路の情報（地図の吹き出し・走行中の一覧で使う） */
 let roadDetail = null; // 狭い画面で「詳しく見る」を押した道路（パネルの上に出す）
@@ -387,6 +390,9 @@ function select(id) { state.selected = id; nm.setPicked(null); drawRoutes(); ren
 
 const speech = {
   on: store.get('navi-live.voice', true),
+  until: 0,
+  /** 話している最中か（端末が話し終えたことを知らせないときに備え、長さから見た時間でも切る） */
+  get talking() { return this.on && !!globalThis.speechSynthesis?.speaking && Date.now() < this.until; },
   say(text) {
     if (!this.on || !('speechSynthesis' in globalThis) || !text) return;
     const u = new SpeechSynthesisUtterance(text);
@@ -395,6 +401,7 @@ const speech = {
     if (v) u.voice = v;
     speechSynthesis.cancel();
     speechSynthesis.speak(u);
+    this.until = Date.now() + text.length * 180 + 2000;
   },
 };
 let wakeLock = null;
@@ -418,6 +425,12 @@ function startNav(route = state.result?.candidates.find((x) => x.id === state.se
   nm.setDriving(true);
   detailCtl.pause(routeDetail(model, net));
   nm.setDriveLabels(driveLabels(model));
+  // 一時停止の向きのデータ（DEC-041）。読めないときは、道の大小だけで見分けたまま続ける
+  loadStops(BASE, model.line).then((pts) => {
+    if (state.nav?.model !== model) return;
+    classifyStops(model, net.graph, (link, dir) => linkCoords(net, link, dir), pts);
+    detailCtl.pause(routeDetail(model, net));
+  }).catch((e) => console.warn('一時停止の向きを読めませんでした', e));
   inset.hide();
   nm.map.resize();
   if (!quiet) speech.say(`${route.label}で案内を開始します。${shortText(model.steps[1] ?? model.steps[0])}まで ${Math.round(model.steps[1]?.at ?? 0)} メートルです`);
@@ -432,11 +445,11 @@ function startNav(route = state.result?.candidates.find((x) => x.id === state.se
 /** 走行中に地図に出す、経路の上の信号・交差点名・一時停止・踏切・目印 */
 function routeDetail(model, net) {
   const f = (lon, lat, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: [lon, lat] } });
-  const out = [];
+  const out = [], others = new Set(model.hazards.filter((h) => h.kind === 'stop' && h.hidden).map((h) => h.nodeId)); // 横道の一時停止は出さない
   for (const n of model.nodesAlong) {
     const nd = net.graph.node(n.id);
     if (n.signal) out.push(f(nd.lon, nd.lat, { key: `s:${n.id}`, kind: 'signal' }));
-    else if (n.stop) out.push(f(nd.lon, nd.lat, { key: `t:${n.id}`, kind: 'stop' }));
+    else if (n.stop && !others.has(n.id)) out.push(f(nd.lon, nd.lat, { key: `t:${n.id}`, kind: 'stop' }));
     if (n.name) out.push(f(nd.lon, nd.lat, { key: `n:${n.id}`, kind: 'isec', name: n.name }));
   }
   for (const h of model.hazards) if (h.kind === 'crossing') out.push(f(h.lonlat[0], h.lonlat[1], { key: `x:${h.at0}`, kind: 'crossing' }));
@@ -498,7 +511,7 @@ function onPos(p) {
   if (off && !nav.halt) nav.offSince ??= Date.now(); else nav.offSince = null;
   nav.st = driveState(nav.model, nav.along);
   const la = nav.model.linksAlong.find((x) => x.at1 >= nav.along);
-  if (!off && !nav.halt) speech.say(voiceFor(nav.st, nav.spoken, la?.link.speedKmh ?? 40) ?? hazardVoice(nav.st, nav.spoken));
+  if (!off && !nav.halt) speech.say(nextVoice(nav.st, nav.spoken, { speedKmh: la?.link.speedKmh ?? 40, talking: speech.talking, now: hhmm(new Date()) }));
   // GPS が速さを出さないときは位置の変化から求める
   const now = Date.now();
   let mps = p.coords.speed;
@@ -912,7 +925,7 @@ function renderDrive() {
   banner.hidden = false; bar.hidden = false;
   banner.className = 'live__banner km1-card km1-card--accent';
   const off = nav.offSince != null;
-  const sub = subText(n), toSign = n.kind === 'turn' && n.toRef && signName(n.toRef, n.toClass) ? refBadge(n.toRef, n.toClass) : '';
+  const sub = subText(n), toSign = n.kind === 'turn' && n.toRef && signName(n.toRef, n.toClass) ? refBadge(n.toRef, n.toClass, true) : '';
   banner.innerHTML = nav.arrived ? `<div class="turn"><span class="turn__arrow">${ARROW_SVG('arrive', 52)}</span><div><p class="turn__what">目的地に到着しました</p></div></div>`
     : nav.halt ? `<div class="turn turn--halt"><span class="turn__arrow">${ARROW_SVG('arrive', 52)}</span><div><p class="turn__what">${esc(nav.halt.stop.name)}に着きました</p>
         <p class="turn__sub">${clock(nav.halt.leave)} に出る計画です。車が動き出すと、案内に戻ります。</p></div>
@@ -956,9 +969,9 @@ function roadStrip(nav) {
   const nxt = si >= 0 ? nav.sections[si + 1] : null;
   const ref = l.ref && l.ref !== roadTitle(l) ? l.ref : null;
   return `<div class="roadstrip" role="group" aria-label="走っている道路">
-    <p class="roadstrip__now"><b>${esc(roadTitle(l))}</b>${refBadge(ref, l.roadClass)}
+    <p class="roadstrip__now"><b>${esc(roadTitle(l))}</b>${refBadge(ref, l.roadClass, true)}
       ${w.level >= 2 ? `<span class="km1-badge km1-badge--${levelTone(w.level)}">${esc(roadInfo(l, vehicle()).levelText)}</span>` : ''}</p>
-    ${nxt && nxt.at0 - nav.along < 1500 ? `<p class="roadstrip__next">${fmtDist(nxt.at0 - nav.along)} 先から ${esc(nxt.title)}${refBadge(nxt.ref, nxt.roadClass)}${nxt.maxLevel >= 3 ? '・狭い所あり' : ''}</p>` : ''}
+    ${nxt && nxt.at0 - nav.along < 1500 ? `<p class="roadstrip__next">${fmtDist(nxt.at0 - nav.along)} 先から ${esc(nxt.title)}${nxt.maxLevel >= 3 ? '・狭い所あり' : ''}</p>` : ''}
   </div>`;
 }
 
@@ -970,8 +983,8 @@ function stepList() {
       <button type="button" class="km1-btn" data-action="list">${ki('dismiss')}閉じる</button></div></header>
     ${roadDetailHtml()}
     <ol class="steps">${nav.model.steps.filter((x) => !x.merged).map((x) => `<li ${x === nav.st.next ? 'aria-current="step"' : ''} data-done="${x.at <= nav.along}"><span>${esc(shortText(x))}${subText(x) ? `<br><span class="note">${esc(subText(x))}</span>` : ''}</span><span class="d">${fmtDist(Math.max(0, x.at - nav.along))}</span></li>`).join('')}</ol>
-    ${nav.model.hazards.length ? `<section aria-labelledby="sec-hz"><h2 id="sec-hz" class="km1-lsec__head"><span class="km1-lsec__title">この経路の注意</span><span class="km1-lsec__count">${nav.model.hazards.length}&nbsp;件</span></h2>
-      <ul class="steps">${nav.model.hazards.map((h) => `<li><span>${esc(hazardText({ ...h, inM: Math.max(0, h.at0 - nav.along) }))}</span></li>`).join('')}</ul></section>` : ''}
+    ${nav.model.hazards.some((h) => !h.hidden) ? `<section aria-labelledby="sec-hz"><h2 id="sec-hz" class="km1-lsec__head"><span class="km1-lsec__title">この経路の注意</span><span class="km1-lsec__count">${nav.model.hazards.filter((h) => !h.hidden).length}&nbsp;件</span></h2>
+      <ul class="steps">${nav.model.hazards.filter((h) => !h.hidden).map((h) => `<li><span>${esc(hazardText({ ...h, inM: Math.max(0, h.at0 - nav.along) }))}</span></li>`).join('')}</ul></section>` : ''}
     <section aria-labelledby="sec-roads"><h2 id="sec-roads" class="km1-lsec__head"><span class="km1-lsec__title">通る道路</span><span class="km1-lsec__count">${nav.sections.length}&nbsp;区間</span></h2>
       <ol class="secs" role="list">${nav.sections.map((x, i) => sectionRow(x, i, { along: nav.along })).join('')}</ol></section>
   </div>`;

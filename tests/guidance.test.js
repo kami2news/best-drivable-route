@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadRegionChunks, nearestNode, toLonLat } from '../app/loader.js';
 import { RoadGraph, planRoutes, DEFAULT_VEHICLE } from '../engine/index.js';
-import { buildDriveModel, snapToRoute, driveState, shortText, subText, voiceFor, hazardText } from '../app/guidance.js';
+import { buildDriveModel, snapToRoute, driveState, shortText, subText, voiceFor, hazardVoice, nextVoice, hazardText } from '../app/guidance.js';
+import { loadStops, classifyStops } from '../app/stops.js';
 
 const fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
 async function setup() {
@@ -51,10 +52,72 @@ test('状態: 次の案内・残り距離・読み上げは 1 回ずつ', async 
   for (const h of model.hazards.slice(0, 3)) assert.ok(hazardText({ ...h, inM: 120 }).includes('120 m 先'));
 });
 
-test('踏切・一時停止の注意: 経路の上に当てはめ、150 m 手前で 1 回だけ読む', async () => {
-  const { hazardVoice } = await import('../app/guidance.js');
-  const st = { ahead: [{ kind: 'crossing', at0: 1000, inM: 120 }, { kind: 'stop', at0: 1300, inM: 420 }] };
+const NEXT = { kind: 'turn', maneuver: 'left', where: '' };
+const st = (ahead, toNext = 2000, o = {}) => ({ idx: 1, next: NEXT, after: null, toNext, ahead, ...o });
+
+test('注意の声: 踏切はいつも、一時停止は見落としやすい所だけ。1 回ずつ', () => {
   const spoken = new Set();
-  assert.equal(hazardVoice(st, spoken), 'この先、踏切です');
-  assert.equal(hazardVoice(st, spoken), null); // 2 回目は読まない（一時停止はまだ遠い）
+  const a = st([{ kind: 'crossing', at0: 1000, inM: 80 }, { kind: 'stop', at0: 1300, inM: 380, voice: true }]);
+  assert.equal(hazardVoice(a, spoken), 'この先、踏切です');
+  assert.equal(hazardVoice(a, spoken), null);
+  assert.equal(hazardVoice(st([{ kind: 'stop', at0: 1300, inM: 80, voice: true }]), spoken), 'この先、一時停止です');
+  assert.equal(hazardVoice(st([{ kind: 'stop', at0: 1600, inM: 80, voice: false }]), spoken), null);
+  assert.equal(hazardVoice(st([{ kind: 'crossing', at0: 2000, inM: 80 }]), spoken, { talking: true }), null); // 話している間は待ち、
+  assert.equal(hazardVoice(st([{ kind: 'crossing', at0: 2000, inM: 60 }]), spoken), 'この先、踏切です'); // 空いたら言う
+});
+
+test('曲がる所の一時停止は、曲がる案内と 1 つにまとめる', () => {
+  const spoken = new Set(), stop = { kind: 'stop', at0: 1000, voice: true };
+  assert.equal(nextVoice(st([{ ...stop, inM: 120 }], 122), spoken), null); // 先に「一時停止」だけを言わない
+  assert.equal(nextVoice(st([{ ...stop, inM: 88 }], 90), spoken), 'まもなく一時停止です。左です');
+  assert.equal(nextVoice(st([{ ...stop, inM: 70 }], 72), spoken), null);
+});
+
+test('直前の案内は短く、言ったばかりなら言わない', () => {
+  const far = new Set(), near = new Set();
+  assert.equal(voiceFor(st([], 95), far), 'まもなく、左です');
+  assert.equal(voiceFor(st([], 28), far), '左です');
+  assert.equal(voiceFor(st([], 60), near), 'まもなく、左です');
+  assert.equal(voiceFor(st([], 28), near), null);
+  assert.equal(voiceFor(st([], 25), new Set()), '左です'); // 近くで言えなかったときは、直前で言う
+});
+
+test('時間帯規制は、いま通れない時間だけ声にする。上り坂と、続く同じ注意は言わない', () => {
+  const rule = { kind: 'timed', at0: 500, at1: 600, inM: 60, dir: 'f', rules: [{ kind: 'closed', windows: [{ from: '0700', to: '0900' }] }] };
+  assert.equal(hazardVoice(st([rule]), new Set(), { now: '12:00' }), null);
+  assert.match(hazardVoice(st([rule]), new Set(), { now: '08:00' }), /今の時間は通れない/);
+  const spoken = new Set(), hill = (at0, pct) => st([{ kind: 'steep', at0, at1: at0 + 60, inM: 60, pct }]);
+  assert.equal(hazardVoice(hill(100, 14), spoken), null);
+  assert.match(hazardVoice(hill(300, -14), spoken), /下り坂/);
+  assert.equal(hazardVoice(hill(800, -14), spoken), null);
+  assert.match(hazardVoice(hill(3000, -14), spoken), /下り坂/);
+});
+
+// 交差点 N に西から東へ入る。南北の道と交わる
+function crossing({ me = 'residential', cross = 'prefectural', points = null, runM = 100 } = {}) {
+  const lat = 35, mLon = 111320 * Math.cos((lat * Math.PI) / 180), at = (x, y) => ({ lon: 139 + x / mLon, lat: lat + y / 111320 });
+  const nodes = [['W', -runM, 0], ['N', 0, 0], ['E', 100, 0], ['S', 0, -100], ['U', 0, 100]].map(([id, x, y]) => ({ id, x, y, ...at(x, y) }));
+  const L = (id, from, to, roadClass) => ({ id, from, to, roadClass, lengthM: 100, speedKmh: 30, name: '' });
+  const g = new RoadGraph({ nodes, links: [L('a', 'W', 'N', me), L('b', 'N', 'E', me), L('c', 'S', 'N', cross), L('d', 'N', 'U', cross)] });
+  const coordsOf = (l, dir) => { const p = [l.from, l.to].map((n) => [g.node(n).lon, g.node(n).lat]); return dir === 'f' ? p : p.reverse(); };
+  const model = { mLon, linksAlong: [{ link: g.links.get('a'), at0: 0, at1: runM }, { link: g.links.get('b'), at0: runM, at1: runM + 100 }], nodesAlong: [], steps: [], hazards: [{ kind: 'stop', at0: runM, at1: runM, nodeId: 'N' }] };
+  return classifyStops(model, g, coordsOf, points?.map(([x, y]) => { const p = at(x, y); return [p.lon, p.lat]; })).hazards[0];
+}
+
+test('一時停止の見分け: 点の向きと道の大小から、自分側か横道かを決める', () => {
+  const h = (o) => { const { mine, voice, hidden } = crossing(o); return [mine, voice, hidden]; };
+  assert.deepEqual(h({}), [true, true, false]); // 狭い道から県道へ: 自分側とみなし、声で伝える
+  assert.deepEqual(h({ me: 'prefectural', cross: 'residential' }), [false, false, true]); // 県道を直進: 横道のもの
+  assert.deepEqual(h({ me: 'residential', cross: 'residential' }), [null, false, false]); // 分からないときは画面に残す
+  assert.deepEqual(h({ me: 'residential', cross: 'residential', points: [[-6, 0]] }), [true, false, false]); // 自分側だが、見落としにくい
+  assert.deepEqual(h({ me: 'residential', cross: 'residential', points: [[-6, 0]], runM: 600 }), [true, true, false]); // 長く止まらずに来た後
+  assert.deepEqual(h({ me: 'residential', cross: 'residential', points: [[0, 6], [0, -6]] }), [false, false, true]);
+  assert.deepEqual(h({ points: [[0, 6]] }), [true, true, false]); // 点が横道でも、こちらが細い道なら消さない
+  assert.deepEqual(h({ me: 'prefectural', cross: 'residential', points: [[-6, 0]] }), [true, false, false]); // 点が自分側なら、広い道でも出す
+});
+
+test('一時停止の点のファイルを読み、経路の近くの区画だけを使う', async () => {
+  const pts = await loadStops(new URL('../', import.meta.url).href, [[139.5455, 35.4745], [139.5323, 35.4633]], fetchFn);
+  assert.ok(pts.length > 100);
+  assert.ok(pts.every(([x, y]) => x >= 139.5 && x < 139.6 && y >= 35.4 && y < 35.5));
 });

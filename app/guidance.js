@@ -4,6 +4,8 @@
 //  - 読み上げの文と、どの距離で読むかを決める
 import { resolveWidth } from '../engine/scoring.js';
 import { LANDMARK_PRIORITY } from '../engine/router.js';
+import { timeRuleActive } from '../engine/scoring.js';
+import { classifyStops } from './stops.js';
 
 const GENERIC_ROAD = /^(市道|道路|県道|国道)$/;
 const ACT_SHORT = { straight: '直進', 'slight-left': '左方向', 'slight-right': '右方向', left: '左折', right: '右折', 'sharp-left': '大きく左折', 'sharp-right': '大きく右折' };
@@ -158,9 +160,9 @@ export function buildDriveModel(graph, route, steps, coordsOf, vehicle) {
       if (run && la.at0 - run.at1 < 15) { run.at1 = la.at1; run.level = Math.max(run.level, la.level); run.minW = Math.min(run.minW, w.widthM ?? Infinity); }
       else { run = { kind: 'narrow', at0: la.at0, at1: la.at1, level: la.level, minW: w.widthM ?? Infinity }; hazards.push(run); }
     }
-    if (la.link.timeRules?.length) hazards.push({ kind: 'timed', at0: la.at0, at1: la.at1, text: la.link.timeRules.map((r) => r.label).join('、') });
+    if (la.link.timeRules?.length) hazards.push({ kind: 'timed', at0: la.at0, at1: la.at1, text: la.link.timeRules.map((r) => r.label).join('、'), rules: la.link.timeRules, dir: la.dir });
   }
-  for (const n of nodesAlong) if (n.stop && !n.signal) hazards.push({ kind: 'stop', at0: n.at, at1: n.at });
+  for (const n of nodesAlong) if (n.stop && !n.signal) hazards.push({ kind: 'stop', at0: n.at, at1: n.at, nodeId: n.id });
   // 急な坂（勾配 10 % 以上が 40 m 以上。国土地理院の標高から計算。DEC-031）: 続く区間はまとめ、上りか下りかは進む向きで
   let hill = null;
   for (const la of linksAlong) {
@@ -181,7 +183,7 @@ export function buildDriveModel(graph, route, steps, coordsOf, vehicle) {
   // 狭い道の注意は、とても狭い（L4 以上）か、すれ違いにくい道（L3）が 100 m 以上続くときだけ（多すぎると聞き流される）
   for (let k = hazards.length - 1; k >= 0; k--) { const h = hazards[k]; if (h.kind === 'narrow' && h.level < 4 && h.at1 - h.at0 < 100) hazards.splice(k, 1); }
   hazards.sort((a, b) => a.at0 - b.at0);
-  return { line, cumLine, mLon, totalM: at, linksAlong, nodesAlong, steps: stepsAt, hazards, timeS: route.timeS, distanceM: route.distanceM };
+  return classifyStops({ line, cumLine, mLon, totalM: at, linksAlong, nodesAlong, steps: stepsAt, hazards, timeS: route.timeS, distanceM: route.distanceM }, graph, coordsOf);
 }
 
 /** 現在地を経路に当てはめる。戻り値の along は経路の始めから走った距離、offM は経路からの離れ */
@@ -229,7 +231,7 @@ export function driveState(model, along) {
   const toNext = Math.max(0, next.at - along);
   const remainM = Math.max(0, model.totalM - along);
   const la = model.linksAlong.find((x) => x.at1 >= along) ?? model.linksAlong.at(-1);
-  const ahead = model.hazards.filter((h) => h.at1 >= along - 5 && h.at0 - along <= 400).map((h) => ({ ...h, inM: Math.max(0, Math.round(h.at0 - along)) }));
+  const ahead = model.hazards.filter((h) => !h.hidden && h.at1 >= along - 5 && h.at0 - along <= 400).map((h) => ({ ...h, inM: Math.max(0, Math.round(h.at0 - along)) }));
   return {
     idx: i < 0 ? model.steps.length - 1 : i, next, after: after && !next.then && after.kind !== 'arrive' && after.kind !== 'stop' && next.kind !== 'stop' && after.at - next.at < 150 ? after : null, toNext, remainM,
     remainS: model.timeS * (remainM / Math.max(model.totalM, 1)),
@@ -247,50 +249,86 @@ export function hazardText(h) {
   return `${where} 時間帯規制（${h.text}）`;
 }
 
+// ---------------------------------------------------------------- 静かな案内（DEC-041）
+// 声は「聞き逃すと困ること」だけにする。画面には今までどおり出す。
+//  - 曲がる所: 手前・近く・直前の 3 回まで。直前は短く、近くで言ったばかりなら言わない
+//  - 一時停止: 自分側で、見落としやすい所だけ（stops.js の voice）。すぐ先で曲がるなら、曲がる案内と 1 つにまとめる
+//  - 踏切: いつも ／ とても狭い道: いつも ／ 12% 以上の下り坂 ／ 時間帯規制: いま通れない時間に当たるときだけ
+//  - 話している途中で次を重ねない（直前の案内だけは割り込む）
+
+const roundM = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)}キロ` : `${Math.max(50, Math.round(m / 50) * 50)}メートル`);
+const hazardKey = (h) => `h:${h.kind}:${Math.round(h.at0)}`;
+/** 曲がる所のすぐ手前（または同じ場所）にある、声の対象の一時停止 */
+const stopAtTurn = (st) => st.ahead.find((h) => h.kind === 'stop' && h.voice && st.toNext - h.inM > -5 && st.toNext - h.inM < 40);
+
 /**
- * 読み上げ。案内地点ごとに「遠く」「近く」「直前」の 3 回まで。読んだものは spoken に記録して繰り返さない。
+ * 曲がる案内の読み上げ。案内地点ごとに「遠く」「近く」「直前」の 3 回まで。読んだものは spoken に記録して繰り返さない。
  * 遠くで読む距離は道路の速さで変える（速い道ほど早めに）
  */
-export function voiceFor(st, spoken, speedKmh = 40) {
+export function voiceFor(st, spoken, speedKmh = 40, { talking = false } = {}) {
   const k = `${st.idx}`;
   // 高速道路では、車線を変える余裕を見て 2 km 手前・500 m 手前で言う
   const fast = st.next.highway && speedKmh >= 60;
   const far = fast ? 2000 : speedKmh >= 60 ? 700 : 300, near = fast ? 500 : speedKmh >= 60 ? 250 : 100;
-  const n = st.next;
+  const n = st.next, has = (t) => spoken.has(`${k}:${t}`);
+  const mark = (t, text) => { spoken.add(`${k}:${t}`); return text.replace(/、、/g, '、'); };
+  const inFar = st.toNext <= far && st.toNext > near + 50 && !has('far') && !talking;
+  const inNear = st.toNext <= near && !has('near') && (!talking || st.toNext < near * 0.6);
   if (n.kind === 'stop') { // 寄る所: 300 m ほど手前と、着く直前の 2 回
-    if (st.toNext <= far && st.toNext > near + 50 && !spoken.has(k + ':far')) { spoken.add(k + ':far'); return `およそ${roundM(st.toNext)}先、${n.name}です`; }
-    if (st.toNext <= near && !spoken.has(k + ':near')) { spoken.add(k + ':near'); return `まもなく、${n.name}です`; }
-    return null;
+    if (inFar) return mark('far', `およそ${roundM(st.toNext)}先、${n.name}です`);
+    return inNear ? mark('near', `まもなく、${n.name}です`) : null;
   }
-  const act = n.kind === 'arrive' ? 'まもなく目的地です' : (ACT_VOICE[n.maneuver] ?? '');
-  const where = n.where ? `${n.where}を` : '';
-  const then = n.then ? `。すぐ${ACT_VOICE[n.then.maneuver] ?? ''}` : st.after ? `。その先、${ACT_VOICE[st.after.maneuver] ?? ''}` : '';
-  let say = null, tag = null;
+  const act = ACT_VOICE[n.maneuver] ?? '', where = n.where ? `${n.where}を` : '';
   // 分岐での直進は、近くで 1 回だけ短く言う
-  if (n.kind !== 'arrive' && n.maneuver === 'straight') {
-    if (st.toNext <= near && st.toNext > 20 && !spoken.has(k + ':near')) { spoken.add(k + ':near'); return `この先、${where}直進です`; }
-    return null;
+  if (n.kind !== 'arrive' && n.maneuver === 'straight') return inNear && st.toNext > 20 ? mark('near', `この先、${where}直進です`) : null;
+  const then = n.then ? `。すぐ${ACT_VOICE[n.then.maneuver] ?? ''}` : st.after ? `。その先、${ACT_VOICE[st.after.maneuver] ?? ''}` : '';
+  if (st.toNext <= 30 && !has('now')) {
+    if (n.kind === 'arrive') return mark('now', '目的地に到着しました');
+    if (!has('near')) { spoken.add(`${k}:near`); return mark('now', `${where}${act}${then}`); } // 近くで言えなかったとき（曲がった先がすぐ次の角）
+    const said = [...spoken].find((x) => x.startsWith(`${k}:nearAt:`)), at = said ? Number(said.split(':')[2]) : Infinity;
+    if (talking || at - st.toNext < Math.max(40, (speedKmh / 3.6) * 5)) return null; // 言ったばかり
+    return mark('now', act);
   }
-  if (st.toNext <= 30 && !spoken.has(k + ':now')) { tag = 'now'; say = n.kind === 'arrive' ? '目的地に到着しました' : `${where}${act}${then}`; }
-  else if (st.toNext <= near && st.toNext > 30 && !spoken.has(k + ':near')) { tag = 'near'; say = n.kind === 'arrive' ? act : `まもなく、${where}${act}${then}`; }
-  else if (st.toNext <= far && st.toNext > near + 50 && !spoken.has(k + ':far')) { tag = 'far'; say = n.kind === 'arrive' ? `およそ${roundM(st.toNext)}先、目的地です` : `およそ${roundM(st.toNext)}先、${where}${act}`; }
-  if (!say) return null;
-  spoken.add(`${k}:${tag}`);
-  return say.replace(/、、/g, '、');
+  if (inNear && st.toNext > 30) {
+    spoken.add(`${k}:nearAt:${Math.round(st.toNext)}`);
+    if (n.kind === 'arrive') return mark('near', 'まもなく目的地です');
+    const halt = stopAtTurn(st);
+    if (halt) spoken.add(hazardKey(halt));
+    return mark('near', halt ? `まもなく一時停止です。${where}${act}${then}` : `まもなく、${where}${act}${then}`);
+  }
+  if (inFar) return mark('far', n.kind === 'arrive' ? `およそ${roundM(st.toNext)}先、目的地です` : `およそ${roundM(st.toNext)}先、${where}${act}`);
+  return null;
 }
-const roundM = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)}キロ` : `${Math.max(50, Math.round(m / 50) * 50)}メートル`);
 
-/** この先の注意の読み上げ（踏切・一時停止・とても狭い道・時間帯規制・12 % 以上の坂）。150 m 以内に入ったら 1 回だけ */
-export function hazardVoice(st, spoken) {
+/** 時間帯規制が、いま（'HH:MM'）この向きに効いているか */
+const closedNow = (h, now) => (h.rules || []).some((r) => (r.kind === 'closed' || (r.kind === 'oneway' && r.allowed !== h.dir)) && timeRuleActive(r, now));
+
+/** この先の注意の読み上げ。声にするものを選び、近づいたら 1 回だけ */
+export function hazardVoice(st, spoken, { speedKmh = 40, talking = false, now = null } = {}) {
+  if (talking) return null;
+  const reach = Math.min(150, Math.max(70, (speedKmh / 3.6) * 9)); // 9 秒前。遅い道で早く言いすぎない
+  const turnSoon = st.next.kind === 'turn' && st.toNext <= 130 && !spoken.has(`${st.idx}:near`); // 曲がる案内がもうすぐ出る
   for (const h of st.ahead) {
-    const k = `h:${h.kind}:${Math.round(h.at0)}`;
-    if (spoken.has(k) || h.inM > 150 || h.inM < 5) continue;
+    const k = hazardKey(h);
+    if (h.hidden || spoken.has(k) || h.inM > reach || h.inM < 5) continue;
+    let text = null;
+    if (h.kind === 'crossing') text = 'この先、踏切です';
+    else if (h.kind === 'stop') { if (h.voice && !(turnSoon && stopAtTurn(st) === h)) text = 'この先、一時停止です'; }
+    else if (h.kind === 'narrow') { if (h.level >= 4) text = 'この先、とても狭い道です。対向車に注意してください'; }
+    else if (h.kind === 'timed') { if (closedNow(h, now)) text = 'この先、今の時間は通れない規制があります。標識を確かめてください'; }
+    else if (h.kind === 'steep') { if (h.pct <= -12) text = 'この先、急な下り坂です。速度に注意してください'; }
+    if (!text) continue;
     spoken.add(k);
-    if (h.kind === 'crossing') return 'この先、踏切です';
-    if (h.kind === 'stop') return 'この先、一時停止です';
-    if (h.kind === 'narrow') return h.level >= 4 ? 'この先、とても狭い道です。対向車に注意してください' : 'この先、狭い道が続きます';
-    if (h.kind === 'timed') return 'この先、時間帯で規制のある道です';
-    if (h.kind === 'steep') { if (Math.abs(h.pct) < 12) continue; return h.pct > 0 ? 'この先、急な上り坂です' : 'この先、急な下り坂です。速度に注意してください'; }
+    // 同じ注意は、続けて言わない（狭い道・坂・規制は 1 km、踏切と一時停止はそのつど）
+    if (h.kind !== 'crossing' && h.kind !== 'stop') {
+      const last = [...spoken].filter((x) => x.startsWith(`last:${h.kind}:`)).map((x) => Number(x.split(':')[2])).pop();
+      if (last != null && h.at0 - last < 1000) { spoken.delete(`last:${h.kind}:${last}`); spoken.add(`last:${h.kind}:${Math.round(h.at1)}`); continue; }
+      spoken.add(`last:${h.kind}:${Math.round(h.at1)}`);
+    }
+    return text;
   }
   return null;
 }
+
+/** いま話すこと（なければ null）。曲がる案内を先に、空いていれば注意を */
+export const nextVoice = (st, spoken, { speedKmh = 40, talking = false, now = null } = {}) => voiceFor(st, spoken, speedKmh, { talking }) ?? hazardVoice(st, spoken, { speedKmh, talking, now });

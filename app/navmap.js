@@ -144,6 +144,9 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     for (const id of ['drive-road', 'drive-sign']) vis(id, driving);
     vis('ic-name', !driving || mode.highway); // IC・JCT・SA・PA の名前は、高速を走っているときだけ
     vis('oneway', !(driving && mode.highway)); // 高速の本線はどこも一方通行なので出さない
+    // 細い道（幅 5.5 m 未満）は、走行中に縮めたら消す（自工会の指針: 1/5,000 より広い範囲では、細い道を原則出さない。16 = 約 1/6,000）
+    for (const src of ['', 'n']) for (const [kind, min] of [['normal', src ? 13 : 12.5], ['narrow', 14.5]]) for (const c of ['', '-case'])
+      if (map.getLayer(`${src}road-${kind}${c}`)) map.setLayerZoomRange(`${src}road-${kind}${c}`, driving ? 16 : min, 24);
     // 縮めて見渡すとき（14 未満）は、大きな地名と主な番号を残す
     if (map.getLayer('road-shield')) map.setLayerZoomRange('road-shield', 9, driving ? 14 : 24);
     for (const [id, k, day, drive] of DRIVE_LAYOUT) if (map.getLayer(id)) map.setLayoutProperty(id, k, driving ? drive : day);

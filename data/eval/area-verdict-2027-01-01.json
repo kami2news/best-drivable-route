@@ -1,5 +1,5 @@
 {
- "note": "エリア判定（2027-01-01、DEC-054）。動画 52 本を足し、22 区間の参照の距離（OSRM）を入れ、関東の国道の切れ目 9 か所をつないだあとの結果。tools/area-verdict.mjs。関東の外は、切れ目と国道171号の修正を道路データに入れる前",
+ "note": "エリア判定（2027-01-01、DEC-054）。動画 52 本を足し、22 区間の参照の距離（OSRM）を入れ、関東の国道の切れ目 9 か所をつないだあとの結果。tools/area-verdict.mjs。関東の外は、切れ目と国道171号の修正を道路データに入れる前。津・伊賀・松阪と大津・湖南は、国道422号のバイパスをつなぎ（DEC-057・058）、投稿者 e の動画 2 本を足したあとの結果",
  "areas": [
   {
    "region": "shutoken",
@@ -889,16 +889,17 @@
    "route": true,
    "gap": true,
    "time": false,
-   "evidence": false,
+   "evidence": true,
    "pairs": 6,
    "badPairs": [],
-   "legs": 2,
-   "legsOk": 1,
-   "km": 16,
-   "authors": "BU",
+   "legs": 6,
+   "legsOk": 4,
+   "km": 40,
+   "authors": "BUe",
    "gaps": [],
    "badLegs": [
-    "n422 n25 伊賀市→n163 伊賀市 空 0.67・朝夕 0.71"
+    "n422 n25 伊賀市→n163 伊賀市 空 0.67・朝夕 0.71",
+    "n422 n25 伊賀市→n163 伊賀市 空 0.83・朝夕 0.88"
    ]
   },
   {
@@ -1110,10 +1111,10 @@
    "evidence": true,
    "pairs": 6,
    "badPairs": [],
-   "legs": 11,
-   "legsOk": 10,
-   "km": 176,
-   "authors": "ABUV",
+   "legs": 12,
+   "legsOk": 11,
+   "km": 184,
+   "authors": "ABUVe",
    "gaps": [],
    "badLegs": [
     "n307 n1 甲賀市→n477 日野町 空 1.30・朝夕 1.43"

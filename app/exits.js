@@ -54,6 +54,17 @@ function offLine(pts, p) {
   return off;
 }
 
+/**
+ * 分岐の行き先を選ぶ。分かれ目の直前の短い連絡路には、先で分かれるもう一方の道の行き先が付いていることがある（高針JCT の「伊勢湾岸道」は 12 m の区間）。
+ * 入った所に書かれた行き先を使い、それが 50 m より短い区間か、少し先の区間のものなら、次の分かれ目で進む道の行き先と食い違うときは、そちらにする
+ */
+function pickDest(lines, exits) {
+  const found = lines.map((l) => ({ l, text: exits.destOf(l) })).filter((f) => f.text), a = found.find((f) => !f.l.split), b = found.find((f) => f.l.split);
+  if (!a) return null;
+  const weak = a.l !== lines[0] || a.l.m < 50, shares = b && a.text.split('・').some((t) => b.text.split('・').includes(t));
+  return weak && b && !shares ? b.text : a.text;
+}
+
 /** 案内に名前と行き先を付ける。付けた数を返す */
 export function nameExits(steps, exits) {
   let n = 0;
@@ -61,7 +72,7 @@ export function nameExits(steps, exits) {
     if (!st.lines?.length) continue;
     const name = st.highway ? exits.nameAt(...st.lines[0].pts[0]) : null;
     if (name) st.where = st.where === '出口' && !/(出口|JCT|SA|PA|TB)$/.test(name) ? `${name}出口` : name;
-    st.dest = st.lines.map((l) => exits.destOf(l)).find(Boolean) ?? null;
+    st.dest = pickDest(st.lines, exits);
     if (name || st.dest) n++;
   }
   for (const st of steps) if (st.text) st.text = stepText(st);

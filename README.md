@@ -74,7 +74,7 @@ python3 tools/smoke.py dist/navi-prototype.html shots/   # 画面の通し確認
 1. `tools/metro-area.mjs`（範囲を決める）→ `tools/gen-metro-osm.mjs --add`・`tools/gen-metro-osm-roads.mjs --add`（OpenStreetMap）→ `tools/gen-jartic.py`（規制）
 2. `tools/build-metro.mjs --add --no-db`（区画を作る）→ `tools/enrich-roads.mjs --touched`（道路の情報と標高）
 3. `tools/fix-oneway.mjs` → `tools/fix-joins.mjs`（一方通行とつながりの誤りを直す。それぞれ約 10 分。必ずこの順）
-   - 続けて `tools/fix-seams.mjs`（国道・県道の数 m の切れ目をつなぐ、DEC-054）
+   - 続けて `tools/fix-seams.mjs`（国道・県道の数 m の切れ目をつなぐ、DEC-054）。`gen-expressway.mjs` を流したあとは `tools/fix-new-joins.mjs`（新しい道のつなぎ目、DEC-057）と `tools/fix-kinks.mjs`（つなぎ目の折れ、DEC-058）、`tools/mark-jogs.mjs`（まっすぐな道の途中の短い横道の印、DEC-059）
 4. `tools/find-new-roads.mjs`（2015 年より後の一般道）→ `tools/gen-expressway.mjs` → `tools/gen-traffic.mjs` → `tools/gen-metro-search.mjs`
 5. `tools/gen-closures.mjs`（冬期閉鎖。**毎年 10〜11 月に県の発表を見て、道具の中の表を書き換えて流す**）
 

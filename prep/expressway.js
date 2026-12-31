@@ -24,6 +24,7 @@ export function laneWidthRange(lanes, ramp) {
  * 圧縮形を区間の形に戻す。bbox（[西, 南, 東, 北]）にかかる区間だけを返す。tag は区間の ID に入れる都市圏の印、use は使う区間を番号で選ぶ関数（DEC-039）。
  * 高速道路の節の ID は、都市圏が違っても同じ場所なら同じになるよう、経緯度（1e-5 度）から付け直す
  * 形式: { meta:{base,scale,origin}, strings:[], nodes:[[id, x, y, 1（国土地理院の道路網の交差点のとき）]], links:[[from, to, kind, name, ref, speed, speedGiven, lanes, tollSys, structure, [dx,dy…]]],
+ *         jogs:[同じ番号のまっすぐな道のあいだの、短い横道の ID],
  *         drop:[差し替えで消す区間の ID], free:[無料になった区間の ID], keep:[高速の分類だが一般道として残す区間の ID], fix:{高架の下の一般道の ID: [名前, 路線番号, 両方向に戻すとき 1]}, splits:{区間の ID: [[位置（0〜1）, 節の番号]]} }
  */
 export function decodeExpressway(json, bbox = null, tag = '', use = null) {
@@ -123,5 +124,7 @@ export function applyExpressway(nodes, links, json, bbox = null, tag = '') {
     for (const p of splitLink(l, nodes.get(l.from), nodes.get(l.to), at)) links.set(p.id, p);
     split++;
   }
+  // 道路中心線のずれでできた短い横道（DEC-059）。同じ番号の道で通り抜けるとき、案内で曲がると言わない
+  for (const id of json.jogs || []) { const l = links.get(id); if (l) links.set(id, { ...l, jog: true }); }
   return { dropped, added: dec.links.length, split };
 }

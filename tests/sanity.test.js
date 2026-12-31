@@ -164,3 +164,11 @@ test('今はない道の表: 6 都市圏にあり、番号が重ならず範囲�
     assert.deepEqual(t.ids.filter(([id]) => id.includes('~') || id in hw.splits), [], r.id);
   }
 });
+
+test('最高速度: 一般道の 90 km/h 以上は、近くの高速の規制の取り違えとみて捨てる（国道296号、DEC-056）', () => {
+  const L = (o) => ({ id: 'x', from: 'a', to: 'b', lengthM: 133, roadClass: 'national', speedKmh: 60, speedLimitKmh: 120, widths: [], ...o });
+  const a = sanitizeLink(L({}));
+  assert.equal(a.speedLimitKmh, undefined); assert.equal(a.speedKmh, 50);
+  assert.equal(sanitizeLink(L({ speedLimitKmh: 80 })).speedLimitKmh, 80);
+  assert.equal(sanitizeLink(L({ roadClass: 'expressway', speedKmh: 100 })).speedLimitKmh, 120);
+});

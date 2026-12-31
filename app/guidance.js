@@ -39,10 +39,10 @@ function aheadPts(graph, arc, coordsOf, mLon, m, next) {
 }
 
 /** U ターンとみなす向きの変わり方（度）と、折り返す前後の間隔の上限（m） */
-const UTURN = { deg: 150, spanM: 35, gapM: 30 };
+const UTURN = { deg: 150, spanM: 35, gapM: 34 };
 /**
  * 来た方向へ戻る折り返しか（DEC-050）。上下線の分かれ目を回り込む所は、交差点では 100° ほどでも、すぐ手前か先の曲がりと合わせると逆を向く。
- * 案内地点（at）の前後 35 m までの形で、向きが 150° 以上同じ側へ変わり、行きと帰りの道が 30 m 以内に並ぶときに 'uturn-left'・'uturn-right' を返す。
+ * 案内地点（at）の前後 35 m までの形で、向きが 150° 以上同じ側へ変わり、行きと帰りの道が 34 m 以内に並ぶときに 'uturn-left'・'uturn-right' を返す。
  * lo・hi は、となりの案内地点の位置（ほかの曲がりを数えないため、そこより外は見ない）
  */
 export function uturnAt(line, at, side, lo = -Infinity, hi = Infinity) {
@@ -74,6 +74,25 @@ export function buildDriveSteps(graph, route, coordsOf) {
   const named = (l) => (GENERIC_ROAD.test(l.name || '') ? '' : l.name);
   const steps = [{ kind: 'start', maneuver: 'straight', nodeId: route.arcs[0].from, roadName: route.arcs[0].link.name, distanceM: 0 }];
   let since = 0, signals = 0;
+  // 道路中心線のずれでできた短い横道（jog、tools/mark-jogs.mjs）を、同じ番号の道から同じ番号の道へ通り抜ける所（DEC-059）。k は横道の番目
+  const refNos = (l) => `${l.ref ?? ''}`.match(/(国道|[都道府県]道)\d+号/g) ?? [];
+  const jogAt = (k) => k > 0 && k < route.arcs.length - 1 && !!route.arcs[k].link.jog && refNos(route.arcs[k - 1].link).some((q) => refNos(route.arcs[k + 1].link).includes(q)) && goesOn(k);
+  // 実際に通る前後の道の向き（横道から 60〜100 m 先）の差が 35 度以内か。印の横道を使う U ターンや、同じ番号の枝道へ曲がる所では黙らない
+  const jogMemo = new Map();
+  const goesOn = (k) => {
+    if (jogMemo.has(k)) return jogMemo.get(k);
+    const far = (step) => { // 横道の端から step の向きへ、経路の線を 100 m までたどる
+      const p = [];
+      let m = 0;
+      for (let j = k + step; j >= 0 && j < route.arcs.length && m < 100; j += step) { const a = route.arcs[j], fwd = a.from === a.link.from; p.push(...coordsOf(a.link, (step > 0) === fwd ? 'f' : 'r').slice(p.length ? 1 : 0)); m += a.link.lengthM; }
+      const at = (d) => { for (let j = 1; j < p.length; j++) { const u = Math.hypot((p[j][0] - p[j - 1][0]) * mLon, (p[j][1] - p[j - 1][1]) * 111320); if (u >= d && u > 0) return p[j - 1].map((v, c) => v + ((p[j][c] - v) * d) / u); d -= u; } return null; };
+      const a = at(60), b = at(95);
+      return a && b ? [a, b] : null;
+    };
+    const back = far(-1), ahead = far(1), ok = !!back && !!ahead && Math.abs(turnDeg(bearingOf([back[1], back[0]], mLon), bearingOf(ahead, mLon))) <= 35;
+    jogMemo.set(k, ok);
+    return ok;
+  };
   route.arcs.forEach((arc, i) => {
     if (i > 0) {
       const prev = route.arcs[i - 1], N = arc.from, node = graph.node(N);
@@ -95,13 +114,14 @@ export function buildDriveSteps(graph, route, coordsOf) {
         const x = route.arcs.slice(i).find((y) => !y.link.ramp);
         return x ? named(x.link) || (isHighway(x.link) ? '' : '一般道') : '';
       };
-      // 高速の連絡路に入る所: 名前と行き先（exits.js）を探すための線。連絡路の先の分かれ目までに行き先が書かれていることもある
+      // 高速の連絡路に入る所: 名前と行き先（exits.js）を探すための線。連絡路の先に行き先が書かれていることもある。
+      // split は、この連絡路に入ったあとで通る分かれ目の数（その先の行き先は、手前のものと食い違わないかを見るのに使う）
       const lines = () => {
-        const out = [];
-        for (let k = i, m = 0; k < route.arcs.length && m < 400 && (k === i || route.arcs[k].link.ramp); m += route.arcs[k].link.lengthM, k++) {
-          if (k > i && (graph.out.get(route.arcs[k].from) || []).length > 1) break;
-          const a = route.arcs[k], ptsOf = (z) => coordsOf(z.link, z.from === z.link.from ? 'f' : 'r');
-          out.push({ pts: ptsOf(a), name: a.link.ramp ? null : a.link.name, rivals: (graph.out.get(a.from) || []).filter((z) => z.link !== a.link && isHighway(z.link)).map(ptsOf) });
+        const out = [], ptsOf = (z) => coordsOf(z.link, z.from === z.link.from ? 'f' : 'r');
+        for (let k = i, m = 0, split = 0; k < route.arcs.length && m < 400 && split < 2 && (k === i || route.arcs[k].link.ramp); m += route.arcs[k].link.lengthM, k++) {
+          const a = route.arcs[k], outs = graph.out.get(a.from) || [];
+          if (k > i && outs.length > 1) split++;
+          if (split < 2) out.push({ pts: ptsOf(a), name: a.link.ramp ? null : a.link.name, m: a.link.lengthM, split, rivals: outs.filter((z) => z.link !== a.link && isHighway(z.link)).map(ptsOf) });
         }
         return out;
       };
@@ -117,6 +137,11 @@ export function buildDriveSteps(graph, route, coordsOf) {
             roadName: arc.link.name, toRoad: toRoad(), toRef: (route.arcs.slice(i).find((y) => !y.link.ramp) ?? arc).link.ref ?? null, toClass: (route.arcs.slice(i).find((y) => !y.link.ramp) ?? arc).link.roadClass ?? null, distanceM: since, angle: Math.round(d) });
           since = 0; signals = 0;
         }
+        since += arc.link.lengthM;
+        return;
+      }
+      if (!isVia && (jogAt(i) || jogAt(i - 1))) { // 実際にはまっすぐな道。信号は、横道の両端で 1 つと数える
+        if (node.signal && !(jogAt(i - 1) && graph.node(prev.from).signal)) signals++;
         since += arc.link.lengthM;
         return;
       }

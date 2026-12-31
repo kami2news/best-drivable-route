@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { decodeExpressway } from '../prep/expressway.js';
 import { findSeams, dressAs } from '../tools/fix-seams.mjs';
 
 const R = (id, from, to, o = {}) => ({ id, from, to, lengthM: 100, roadClass: 'national', ref: '国道296号', name: '国道296号', widthRange: { minM: 5.5, label: '5.5m-13m未満' }, ...o });
@@ -19,4 +22,59 @@ test('番号が違う道・15 m より長い市道・幹線で近くに行き着
 });
 test('上りと下りの一方通行の端が並んでいるだけの所はつながない', () => {
   assert.equal(seams([R('a', 'A', 'B', { oneway: true }), S('s', 'B', 'C'), R('b', 'D', 'C', { oneway: true })]).length, 0);
+});
+
+test('新しい道のつなぎ目: 国道422号 三田坂バイパスが、元の国道422号とつながっている（DEC-057）', () => {
+  const D = decodeExpressway(JSON.parse(gunzipSync(fs.readFileSync(new URL('../data/regions/nagoya-expressway.json.gz', import.meta.url)))));
+  const N = D.nodes instanceof Map ? D.nodes : new Map(D.nodes.map((n) => [n.id, n])), near = (id, lat, lon) => Math.hypot(N.get(id).lat - lat, N.get(id).lon - lon) < 2e-5;
+  const l = D.links.find((x) => /422号/.test(x.ref ?? '') && [[x.from, x.to], [x.to, x.from]].some(([a, b]) => near(a, 34.79725, 136.13425) && near(b, 34.79767, 136.13161)));
+  assert.ok(l && !l.oneway && l.roadClass === 'national' && l.lengthM > 240 && l.lengthM < 290);
+  // トンネルの北の出口から、旧道（幅 3〜5.5 m）へ外れずに国道へ戻る。つなぐ位置は旧道の交差点ではなく、国道の線の上（DEC-058）
+  const e = D.links.find((x) => /422号/.test(x.ref ?? '') && [x.from, x.to].some((id) => near(id, 34.81798, 136.11797)));
+  assert.ok(e && !e.oneway && e.roadClass === 'national' && e.lengthM > 330 && e.lengthM < 430);
+  assert.ok(![e.from, e.to].some((id) => near(id, 34.81628, 136.12195)));
+  // まっすぐ進む所で「左折」と言わない: つなぎ目の両側 15 m の向きの差が 30 度以内
+  const pts = (l, id) => { const p = [l.from, ...l.shape, l.to].map((v) => (Array.isArray(v) ? v : [N.get(v).x, N.get(v).y])); return l.from === id ? p : p.reverse(); };
+  const dir = (p) => { let d = 15; for (let i = 1; i < p.length; i++) { const m = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); if (m >= d) return Math.atan2(p[i - 1][1] + ((p[i][1] - p[i - 1][1]) * d) / m - p[0][1], p[i - 1][0] + ((p[i][0] - p[i - 1][0]) * d) / m - p[0][0]); d -= m; } return NaN; };
+  for (const id of [near(e.from, 34.81798, 136.11797) ? e.to : e.from, near(l.from, 34.79767, 136.13161) ? l.from : l.to]) {
+    const two = D.links.filter((x) => /422号/.test(x.ref ?? '') && (x.from === id || x.to === id));
+    assert.equal(two.length, 2);
+    const [a, b] = two.map((x) => dir(pts(x, id))), d = (Math.abs(a - b) * 180) / Math.PI;
+    assert.ok(Math.abs(180 - d) < 30, `${id} の折れ ${Math.abs(180 - d)} 度`);
+  }
+});
+
+test('まっすぐな道の途中の短い横道: 県道35号 古賀市で「左折、すぐ右折」と言わない（DEC-059）', async () => {
+  const { loadRegionChunks, toLonLat } = await import('../app/loader.js'), { planTrip } = await import('../app/trip.js'), { buildDriveSteps } = await import('../app/guidance.js'), { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS } = await import('../engine/index.js');
+  const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+  const pts = [{ lon: 130.48707, lat: 33.69142 }, { lon: 130.48387, lat: 33.71063 }], net = await loadRegionChunks(pts, { fetchFn, base: root });
+  net.graph = new RoadGraph(net.area);
+  const g = net.graph, coordsOf = (l, dir) => { const a = g.node(l.from), b = g.node(l.to), p = [[a.lon, a.lat], ...(l.shape || []).map((v) => toLonLat(net.origin ?? net.area.origin, v)), [b.lon, b.lat]]; return dir === 'r' ? p.reverse() : p; };
+  for (const [a, b] of [pts, [...pts].reverse()]) {
+    const { res } = planTrip(net, a, b, DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' }), c = res.candidates.find((x) => x.id === 'recommended');
+    const k = c.arcs.findIndex((x) => x.link.jog);
+    assert.ok(k > 0, '印の付いた横道を通る');
+    assert.deepEqual(buildDriveSteps(g, c, coordsOf).map((st) => st.kind), ['start', 'arrive']);
+    // 印がなければ、曲がる案内が 2 つ出る。別の番号の道へ抜けるときも、これまでどおり案内する
+    const plain = { ...c, arcs: c.arcs.map((x, i) => (i === k + 1 ? { ...x, link: { ...x.link, ref: '県道999号' } } : x)) };
+    assert.equal(buildDriveSteps(g, plain, coordsOf).filter((st) => st.kind === 'turn').length, 2);
+  }
+});
+
+test('横道を使って本当に曲がる所では、案内を残す（DEC-059 追記）', async () => {
+  const { loadRegionChunks, toLonLat } = await import('../app/loader.js'), { planTrip } = await import('../app/trip.js'), { buildDriveSteps } = await import('../app/guidance.js'), { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS } = await import('../engine/index.js');
+  const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+  for (const [name, a, b, min] of [
+    ['県道296号 安城市のかぎ形の交差点', [137.035634, 34.96025], [137.025146, 34.96115], 2],
+    ['県道264号 仙台市、同じ番号の枝道へ曲がる', [140.85955, 38.28029], [140.85728, 38.2812], 1],
+    ['県道25号 北九州市、反対の車線へ戻る', [130.957028, 33.809751], [130.956938, 33.809445], 1],
+  ]) {
+    const pts = [a, b].map(([lon, lat]) => ({ lon, lat })), net = await loadRegionChunks(pts, { fetchFn, base: root }), g = new RoadGraph(net.area);
+    net.graph = g;
+    const coordsOf = (l, dir) => { const u = g.node(l.from), v = g.node(l.to), p = [[u.lon, u.lat], ...(l.shape || []).map((w) => toLonLat(net.origin ?? net.area.origin, w)), [v.lon, v.lat]]; return dir === 'r' ? p.reverse() : p; };
+    const { res } = planTrip(net, pts[0], pts[1], DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' });
+    const n = buildDriveSteps(g, res.candidates.find((x) => x.id === 'recommended'), coordsOf).filter((st) => st.kind === 'turn').length;
+    assert.ok(n >= min, `${name}: 曲がる案内 ${n}`);
+    if (/県道25号/.test(name)) assert.ok(buildDriveSteps(g, res.candidates.find((x) => x.id === 'recommended'), coordsOf).some((st) => st.maneuver === 'uturn-right'), '分離帯の広い道の折り返しも U ターンと言う');
+  }
 });

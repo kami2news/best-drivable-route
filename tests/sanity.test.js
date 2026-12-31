@@ -6,6 +6,7 @@ import { despike, checkWidths, widthSpeedCap, curveSpeed, crossingDelay, sanitiz
 import { applyTraffic, expresswayKey, periodAt, trafficKeys } from '../prep/traffic.js';
 import { loadRegionChunks } from '../app/loader.js';
 import { applyClosures, closedOn } from '../prep/closures.js';
+import { removeGone } from '../app/loader.js';
 import { planTrip } from '../app/trip.js';
 import { RoadGraph, DEFAULT_VEHICLE } from '../engine/index.js';
 import { linkTimeS } from '../engine/scoring.js';
@@ -142,4 +143,17 @@ test('名前のない短い通行止め: 両端が同じ番号の県道に続い
   sanitizeNetwork(nodes, ok); sanitizeNetwork(nodes, ng);
   assert.equal(ok.get('2').restrictions.noEntry, undefined);
   assert.equal(ng.get('2').restrictions.noEntry, true);
+});
+
+test('今はない道（DEC-047）: 表にある区間だけを道路網から外す', () => {
+  const links = new Map([['a', { id: 'a' }], ['b', { id: 'b' }]]);
+  assert.equal(removeGone(links, { ids: [['a', 139.5, 35.5], ['ない', 139, 35]] }), 1);
+  assert.deepEqual([...links.keys()], ['b']);
+  assert.equal(removeGone(links, null), 0);
+});
+
+test('今はない道の表: 番号が重ならず、関東の範囲にある', () => {
+  const t = JSON.parse(fs.readFileSync(new URL('../data/regions/shutoken-gone.json', import.meta.url)));
+  assert.ok(t.ids.length > 150 && new Set(t.ids.map((v) => v[0])).size === t.ids.length);
+  assert.ok(t.ids.every(([, x, y]) => x > 138.3 && x < 141.2 && y > 34.6 && y < 37.2));
 });

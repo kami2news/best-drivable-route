@@ -454,13 +454,24 @@ export const loadTraffic = (base, fetchFn = fetch.bind(globalThis), region = REG
 /** 冬期閉鎖の表（DEC-034）。読めなければ null（閉鎖は分からないまま） */
 export const loadClosures = (base, fetchFn = fetch.bind(globalThis), region = REGION) => loadData(base, region, 'closures.json', '冬期閉鎖の表', fetchFn);
 
+/** 今はない道の表がある都市圏（DEC-047）。ほかの都市圏はまだ調べていない */
+const GONE = new Set(['shutoken']);
+const loadGone = (base, fetchFn, region) => (GONE.has(region.id) ? loadData(base, region, 'gone.json', '今はない道の表', fetchFn) : null);
+/** 高速道路ができて途切れた古い道を、道路網から外す。高速の差し替えより先に行う（あとだと区間が分かれて ID が変わる） */
+export function removeGone(links, table) {
+  let n = 0;
+  for (const [id] of table?.ids ?? []) if (links.delete(id)) n++;
+  return n;
+}
+
 /** 区画を 1 つ読み、高速道路を差し替えたもの（地図の表示・道路を押したとき用。元の区画は書き換えない） */
 export async function fetchMapChunk(base, dir, key, z, fetchFn = fetch.bind(globalThis), region = REGION) {
-  const [c, hw, closures] = await Promise.all([fetchChunk(dir, key, fetchFn), loadExpressway(base, fetchFn, region), loadClosures(base, fetchFn, region)]);
-  if (!hw) { const nodes = new Map(c.nodes.map((nd) => [nd.id, nd])), links = new Map(c.links.map((l) => [l.id, l])); sanitizeNetwork(nodes, links); applyClosures(links, closures, new Date()); return { ...c, nodes: [...nodes.values()], links: [...links.values()] }; }
+  const [c, hw, closures, gone] = await Promise.all([fetchChunk(dir, key, fetchFn), loadExpressway(base, fetchFn, region), loadClosures(base, fetchFn, region), loadGone(base, fetchFn, region)]);
+  if (!hw) { const nodes = new Map(c.nodes.map((nd) => [nd.id, nd])), links = new Map(c.links.map((l) => [l.id, l])); removeGone(links, gone); sanitizeNetwork(nodes, links); applyClosures(links, closures, new Date()); return { ...c, nodes: [...nodes.values()], links: [...links.values()] }; }
   const [x, y] = key.split('-').map(Number), n = 2 ** z;
   const lat = (v) => (180 / Math.PI) * Math.atan(Math.sinh(Math.PI * (1 - (2 * v) / n)));
   const nodes = new Map(c.nodes.map((nd) => [nd.id, nd])), links = new Map(c.links.map((l) => [l.id, l]));
+  removeGone(links, gone);
   applyExpressway(nodes, links, hw, [(x / n) * 360 - 180, lat(y + 1), ((x + 1) / n) * 360 - 180, lat(y)], region.tag);
   sanitizeNetwork(nodes, links);
   applyClosures(links, closures, new Date());
@@ -556,7 +567,7 @@ async function loadPart(region, points, { fetchFn, base, say, opt }, far = null)
     if (keys.length > MAX_DETAIL) keys = near();
     mainKeys = corridorKeys(index, points, opt.wide);
   }
-  const hwJob = loadExpressway(base, fetchFn, region), trafficJob = loadTraffic(base, fetchFn, region), closureJob = opt.date ? loadClosures(base, fetchFn, region) : null;
+  const hwJob = loadExpressway(base, fetchFn, region), trafficJob = loadTraffic(base, fetchFn, region), closureJob = opt.date ? loadClosures(base, fetchFn, region) : null, goneJob = loadGone(base, fetchFn, region);
   const nodes = new Map(), links = new Map(), pois = new Map();
   const jobs = [...keys.map((k) => ['c', k]), ...mainKeys.map((k) => ['m', k])];
   await pool(jobs, 6, async ([kind, k]) => {
@@ -567,6 +578,7 @@ async function loadPart(region, points, { fetchFn, base, say, opt }, far = null)
   }, (d, n) => (far ? far.progress(d, n) : say(`道路データを読み込み中（${d}/${n}）`, 0.1 + (0.8 * d) / n)));
   // 高速道路を差し替える（読んだ範囲のぶんだけ。都市圏をまたぐときは、その都市圏の全部）
   const hw = await hwJob;
+  removeGone(links, await goneJob);
   const wide = far ? null : mainKeys.length ? mainKeys.reduce((b, k) => {
     const [x, y] = k.split('-').map(Number), n = 2 ** index.mainZ, lat = (v) => (180 / Math.PI) * Math.atan(Math.sinh(Math.PI * (1 - (2 * v) / n)));
     return [Math.min(b[0], (x / n) * 360 - 180), Math.min(b[1], lat(y + 1)), Math.max(b[2], ((x + 1) / n) * 360 - 180), Math.max(b[3], lat(y))];

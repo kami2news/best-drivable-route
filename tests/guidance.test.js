@@ -79,6 +79,9 @@ test('直前の案内は短く、言ったばかりなら言わない', () => {
   assert.equal(voiceFor(st([], 28), far), '左です');
   assert.equal(voiceFor(st([], 60), near), 'まもなく、左です');
   assert.equal(voiceFor(st([], 28), near), null);
+  const slow = new Set();
+  assert.equal(voiceFor(st([], 240), slow, 80), 'まもなく、左です'); // 速い道から遅い道に移っても、
+  assert.equal(voiceFor(st([], 200), slow, 40), null); // 「およそ200メートル先」と言い直さない
   assert.equal(voiceFor(st([], 25), new Set()), '左です'); // 近くで言えなかったときは、直前で言う
 });
 

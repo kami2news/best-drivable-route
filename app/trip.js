@@ -2,10 +2,12 @@
 //  - その車の幅・設定で行き来できる道の上の交差点を選ぶ（幅 1.6 m の路地の奥などを選んで「経路なし」になるのを防ぐ）
 //  - 海ほたるのような高速道路の施設: 近くに一般道がなく、高速道路の連絡路の端（構内の入口・出口）が近くにあれば、そこまで・そこからの経路にする
 import { checkPassable, DEFAULT_OPTIONS } from '../engine/index.js';
-import { planSteps } from '../engine/router.js';
-import { timeRuleActive } from '../engine/scoring.js';
+import { planSteps, pathSteps, prepare, stopIn, stopOut } from '../engine/router.js';
+import { timeRuleActive, linkTimeS } from '../engine/scoring.js';
+import { PARAMS } from '../engine/params.js';
 import { applyTraffic } from '../prep/traffic.js';
 import { markCore, nearestNode } from './loader.js';
+import { areaOf, areaSides } from './serviceareas.js';
 
 const FACILITY_M = 500; // 施設の構内の入口を探す範囲
 const FAR_M = 350; // 一般道がこれより遠いときだけ、施設とみる
@@ -24,6 +26,9 @@ export function facilityNodes(graph, origin, { lon, lat }, role) {
   }
   return out.sort((a, b) => a.distM - b.distM).slice(0, 3);
 }
+
+/** 1 区間だけの経路（おすすめの重み） */
+function findPathCached(ctx, stops, cache) { const g = pathSteps(ctx, stops, PARAMS.profiles.recommended, { cache }); let r; do r = g.next(); while (!r.done); return r.value; }
 
 /**
  * @param net loadRegionChunks の結果＋ graph
@@ -67,6 +72,8 @@ function* tripSteps(net, from, to, vehicle, options, { onExpressway = false, tra
     return best;
   };
   const pick = (p, role) => {
+    const sides = areaSides(net, areaOf(net.areas, p)); // SA・PA は、すぐ裏に一般道があっても高速道路の側から入る（DEC-042）
+    if (sides.length) return sides.map((s) => ({ node: role === 'to' ? s.in : s.out, distM: 0, facility: true })).filter((x, i, a) => a.findIndex((y) => y.node === x.node) === i);
     if (closedAt[role]) { const n = gate(closedAt[role], role === 'to' ? from : to); if (n) return [{ node: n, distM: 0 }]; }
     const near = nearestNode(net.area, net.origin, p, { expressway: role === 'from' && onExpressway });
     if (near.distM <= FAR_M) return [near];
@@ -75,6 +82,8 @@ function* tripSteps(net, from, to, vehicle, options, { onExpressway = false, tra
   };
   // 寄る所: 高速道路の施設（海ほたるなど）なら入口と出口の組、それ以外は近い交差点
   const mid = vias.map((v) => {
+    const sides = areaSides(net, areaOf(net.areas, v));
+    if (sides.length) return { pairs: sides.map((s) => ({ stop: [s.in.id, s.out.id], distM: 0 })), facility: true };
     const near = nearestNode(net.area, net.origin, v);
     if (near.distM > FAR_M) {
       const ins = facilityNodes(net.graph, net.origin, v, 'to'), outs = facilityNodes(net.graph, net.origin, v, 'from');
@@ -86,14 +95,38 @@ function* tripSteps(net, from, to, vehicle, options, { onExpressway = false, tra
   // 滞在する所（stayMin が 0 でない）は、着いた向きに関係なく出られる
   const stay = vias.flatMap((v, i) => (v.stayMin === 0 ? [] : mid[i].pairs.map((p) => p.stop).filter((x) => !Array.isArray(x))));
   const cache = legCache(net, vehicle, options, traffic);
-  const combos = mid.reduce((acc, m) => acc.flatMap((c) => m.pairs.map((p) => [...c, p])), [[]]).slice(0, 9);
-  let best = null;
-  for (const a of pick(from, 'from')) for (const b of pick(to, 'to')) for (const c of combos) {
-    const nodes = [a.node.id, ...c.map((p) => p.stop), b.node.id];
-    const res = yield* planSteps(net.graph, nodes, vehicle, { ...options, stay }, undefined, cache);
-    const t = res.ok ? res.candidates[0].timeS : Infinity;
-    if (!best || t < best.t) best = { t, res, snap: { from: a.distM, to: b.distM, vias: c.map((p) => p.distM) }, nodes, facility: !!(a.facility || b.facility), ctx: cache.ctx };
+  // 上り・下りのように候補が複数ある地点は、1 種類の経路だけで区間ごとに比べて先に 1 つに決める（全部の組を計算すると、寄る所が増えるほど何倍も遅くなる）
+  const layers = [pick(from, 'from').map((p) => ({ ...p, stop: p.node.id })), ...mid.map((m) => m.pairs), pick(to, 'to').map((p) => ({ ...p, stop: p.node.id }))];
+  let chosen = layers.map((l) => l[0]);
+  if (layers.some((l) => l.length > 1)) {
+    const all = layers.flatMap((l) => l.map((p) => p.stop)), ctx = prepare(net.graph, vehicle, { ...options, stay }, PARAMS, all), legs = new Map();
+    let rows = layers[0].map((p) => ({ t: 0, path: [p] })), done = 0;
+    const total = layers.reduce((n, l, i) => n + (i ? l.length * layers[i - 1].length : 0), 0);
+    for (const layer of layers.slice(1)) {
+      const next = [];
+      for (const p of layer) {
+        let best = null;
+        for (const r of rows) {
+          const a = stopOut(r.path.at(-1).stop), b = stopIn(p.stop);
+          yield { done: done++, total: total + 9, fresh: true };
+          const arcs = a === b ? [] : findPathCached(ctx, [a, b], legs);
+          if (!arcs) continue;
+          const t = r.t + arcs.reduce((x, y) => x + linkTimeS(y.link), 0);
+          if (!best || t < best.t) best = { t, path: [...r.path, p] };
+        }
+        if (best) next.push(best);
+      }
+      rows = next;
+      if (!rows.length) break;
+    }
+    if (rows.length) chosen = rows.reduce((x, y) => (y.t < x.t ? y : x)).path;
+    // 求めた区間は、このあとの計算でも使う。候補の節は高速道路の構内なので、「出発地・目的地の前だけ通せる狭い道」の条件には関わらない
+    const inside = new Set(layers.filter((l) => l.length > 1).flatMap((l) => l.flatMap((p) => p.stop)));
+    for (const [k, v] of legs) if (!cache.legs.has(k)) cache.legs.set(k, { seg: v.seg, ends: v.ends.filter((e) => !inside.has(e)) });
   }
+  const a = chosen[0], b = chosen.at(-1), nodes = chosen.map((p) => p.stop);
+  const res = yield* planSteps(net.graph, nodes, vehicle, { ...options, stay }, undefined, cache);
+  const best = { t: res.ok ? res.candidates[0].timeS : Infinity, res, snap: { from: a.distM, to: b.distM, vias: chosen.slice(1, -1).map((p) => p.distM) }, nodes, facility: !!(a.facility || b.facility), ctx: cache.ctx };
   return { ...best, closedAt: closedAt.from || closedAt.to ? closedAt : null };
 }
 

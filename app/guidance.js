@@ -272,7 +272,7 @@ export function voiceFor(st, spoken, speedKmh = 40, { talking = false } = {}) {
   const far = fast ? 2000 : speedKmh >= 60 ? 700 : 300, near = fast ? 500 : speedKmh >= 60 ? 250 : 100;
   const n = st.next, has = (t) => spoken.has(`${k}:${t}`);
   const mark = (t, text) => { spoken.add(`${k}:${t}`); return text.replace(/、、/g, '、'); };
-  const inFar = st.toNext <= far && st.toNext > near + 50 && !has('far') && !talking;
+  const inFar = st.toNext <= far && st.toNext > near + 50 && !has('far') && !has('near') && !talking; // 近くを言った後に、道が遅くなって「遠く」の距離に戻っても言わない
   const inNear = st.toNext <= near && !has('near') && (!talking || st.toNext < near * 0.6);
   if (n.kind === 'stop') { // 寄る所: 300 m ほど手前と、着く直前の 2 回
     if (inFar) return mark('far', `およそ${roundM(st.toNext)}先、${n.name}です`);

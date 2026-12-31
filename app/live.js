@@ -15,6 +15,7 @@ import { roadInfo, routeSections, linkNear, roadTitle } from './roadinfo.js';
 import { createNavMap } from './navmap.js';
 import { attachMapDetail } from './mapdetail.js';
 import { loadSearchIndex, searchIndex } from './search.js';
+import { loadServiceAreas, areaItems, isAreaLabel } from './serviceareas.js';
 import { buildDriveModel, snapToRoute, driveState, shortText, subText, nextVoice, hazardText } from './guidance.js';
 import { loadStops, classifyStops } from './stops.js';
 
@@ -317,6 +318,7 @@ async function findRoutes() {
   let stale = false;
   try {
     let net = await ensureNetwork(points);
+    if (points.some((p) => isAreaLabel(p.label))) net.areas = await loadServiceAreas(BASE).catch(() => null);
     if (isStale()) throw new Stale();
     state.loading = { msg: '経路を計算中', ratio: 0.5, eta: null };
     renderProgress();
@@ -326,7 +328,7 @@ async function findRoutes() {
     const go = () => planTripAsync(net, state.from, state.to, vehicle(), options, { traffic, vias: state.vias },
       stepper(isStale, (done, total, eta) => { state.loading = { msg: '経路を計算中', ratio: 0.5 + (0.48 * done) / total, eta }; renderProgress(); }));
     let trip = await go();
-    if (needsWider(net, trip)) { net = await ensureNetwork(points, true); trip = await go(); }
+    if (needsWider(net, trip)) { const areas = net.areas; net = await ensureNetwork(points, true); net.areas = areas; trip = await go(); }
     const { res, snap, facility } = trip;
     state.closed = { at: trip.closedAt?.to ?? trip.closedAt?.from ?? null, between: [...new Set(points.slice(1).flatMap((p, i) => closuresBetween(net, points[i], p)))] };
     state.trafficUsed = net.traffic ? traffic : null;
@@ -535,10 +537,11 @@ function onPos(p) {
  */
 function checkStop(nav, [lon, lat], off) {
   const dist = (a) => Math.hypot((lon - a[0]) * nav.model.mLon, (lat - a[1]) * 111320);
-  if (nav.halt) { if (dist(nav.halt.pos) > 250) leaveStop(); return; }
+  // SA・PA は構内が広いので、着いた・離れたの距離を長く取る
+  if (nav.halt) { if (dist(nav.halt.pos) > (isAreaLabel(nav.halt.stop.name) ? 700 : 250)) leaveStop(); return; }
   const s = nav.stops.find((x) => !x.done);
   if (!s) return;
-  const there = off ? s.stay && s.idx.some((i) => dist(LL(state.vias[i])) < 120) : nav.along >= s.at - 25;
+  const there = off ? s.stay && s.idx.some((i) => dist(LL(state.vias[i])) < (isAreaLabel(state.vias[i].label) ? 500 : 120)) : nav.along >= s.at - 25;
   if (!there) return;
   s.done = true;
   if (!s.stay) return;
@@ -581,6 +584,7 @@ async function autoReroute() {
   try {
     const vias = state.vias.filter((_, i) => !nav.stops.some((x) => x.done && x.idx.includes(i))); // 済んだ所は外す
     const net = await ensureNetwork([{ lon: p.lon, lat: p.lat }, ...vias, state.to]);
+    if ([...vias, state.to].some((q) => isAreaLabel(q.label))) net.areas = await loadServiceAreas(BASE).catch(() => null);
     // 高速道路を走っている間は、高速道路の上から探し直す（下の一般道に付けない）
     const onExpressway = /^(expressway|motorway)$/.test(nav.model?.linksAlong.find((x) => x.at1 >= (nav.along ?? 0))?.link.roadClass ?? '');
     const options = { ...DEFAULT_OPTIONS, ...(state.useTime ? { departAt: hhmm(new Date()) } : {}) };
@@ -650,7 +654,8 @@ const searchUrls = () => {
 function nearPoint() { const c = nm.map.getCenter(); return state.from && state.from.label !== '現在地' ? { lon: c.lng, lat: c.lat } : state.from ?? { lon: c.lng, lat: c.lat }; }
 async function localHits(q) {
   const lists = await Promise.all(searchUrls().map((u) => loadSearchIndex(u).catch(() => [])));
-  const hits = searchIndex(lists.flat(), q, nearPoint(), 30);
+  const areas = await loadServiceAreas(BASE).then(areaItems).catch(() => []);
+  const hits = searchIndex([...lists.flat(), ...areas], q, nearPoint(), 30);
   const seen = new Set();
   return hits.filter((h) => { const key = `${h.name}|${Math.round(h.lon * 500)}|${Math.round(h.lat * 500)}`; return seen.has(key) ? false : seen.add(key); }).slice(0, 12);
 }
@@ -1020,10 +1025,11 @@ async function runSearch(k, q, { gsi = true } = {}) {
   const [local, g] = await Promise.all([localHits(q), gsi ? searchPlaces(q).catch(() => []) : []]);
   if (seq !== searchSeq) return; // 打ち続けているあいだの古い答えは捨てる
   const seen = new Set(local.map((h) => `${h.name}|${Math.round(h.lon * 200)}|${Math.round(h.lat * 200)}`));
-  const addr = g.filter((h) => !seen.has(`${h.name}|${Math.round(h.lon * 200)}|${Math.round(h.lat * 200)}`))
+  const areaNames = new Set(local.filter((h) => isAreaLabel(h.name)).map((h) => h.name)); // 住所検索の「海老名ＳＡ」は、入口の分かる索引のほうを使う
+  const addr = g.filter((h) => !areaNames.has(String(h.name).normalize('NFKC')) && !seen.has(`${h.name}|${Math.round(h.lon * 200)}|${Math.round(h.lat * 200)}`))
     .map((h) => ({ ...h, sub: '住所・地名', distM: Math.round(Math.hypot((h.lon - near.lon) * 91000, (h.lat - near.lat) * 111000)) }))
     .sort((a, b) => a.distM - b.distM);
-  state.hits[k] = [...local, ...addr].map((h) => ({ ...h, in: inRegion(h) })).sort((a, b) => b.in - a.in).slice(0, 20);
+  state.hits[k] = [...local, ...addr].map((h) => ({ ...h, in: inRegion(h) || isAreaLabel(h.name) })).sort((a, b) => b.in - a.in).slice(0, 20);
   renderHits(k);
 }
 panel.addEventListener('submit', (ev) => {
@@ -1143,7 +1149,7 @@ panel.addEventListener('toggle', (ev) => { if (ev.target.dataset?.toggle === 'se
 const hadPlan = location.hash.startsWith('#plan=');
 const linked = location.hash.startsWith('#plan=') ? decodePlan(location.hash.slice(6)) : null;
 if (location.hash.startsWith('#plan=')) history.replaceState(null, '', location.pathname + location.search);
-if (linked && [linked.to, ...linked.vias].every(inRegion)) { Object.assign(state, linked); store.set('navi-live.from', state.from); store.set('navi-live.to', state.to); tourChanged(); } else {
+if (linked && [linked.to, ...linked.vias].every((p) => inRegion(p) || isAreaLabel(p.label))) { Object.assign(state, linked); store.set('navi-live.from', state.from); store.set('navi-live.to', state.to); tourChanged(); } else {
   if (hadPlan) state.error = '計画のリンクを読めませんでした。';
   drawPins();
   render();

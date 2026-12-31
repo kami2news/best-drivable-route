@@ -28,7 +28,8 @@ function label(g, text, x, y, px, color) {
   g.fillText(text, x, y + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
 }
 
-/** 名前（sign-nat-16、sign-pref-12+140、speed-40、oneway。夜は末尾に @n）から絵を描く。知らない名前は null */
+/** 名前（sign-nat-16、sign-pref-12+140、speed-40、jp-oneway。夜は末尾に @n）から絵を描く。
+ * 地図の既製の絵（OpenFreeMap の sprite）に oneway や stop という名前があると、そちらが使われて向きも形も変わるので、jp- を付けて分ける。知らない名前は null */
 export function signImage(id) {
   const [name, night] = id.split('@'), C = night ? NIGHT : DAY;
   let m = /^sign-(nat|pref|exp|met)-([A-Z0-9+]+)$/.exec(name);
@@ -50,11 +51,11 @@ export function signImage(id) {
     g.beginPath(); g.arc(13, 13, 10, 0, Math.PI * 2); g.strokeStyle = C.red; g.lineWidth = 3.2; g.stroke();
     label(g, m[1], 13, 13.2, m[1].length > 2 ? 9.5 : 12, C.ink);
   });
-  if (name === 'oneway') return canvasImage(30, 13, (g) => {
+  if (name === 'jp-oneway') return canvasImage(30, 13, (g) => {
     g.beginPath(); g.roundRect(1, 1, 28, 11, 2); g.fillStyle = C.blue; g.fill(); g.strokeStyle = C.line; g.lineWidth = 1.3; g.stroke();
     g.fillStyle = C.text; g.beginPath(); g.moveTo(5, 5.1); g.lineTo(17, 5.1); g.lineTo(17, 2.8); g.lineTo(25.5, 6.5); g.lineTo(17, 10.2); g.lineTo(17, 7.9); g.lineTo(5, 7.9); g.closePath(); g.fill();
   });
-  if (name === 'stop') return canvasImage(32, 28, (g) => {
+  if (name === 'jp-stop') return canvasImage(32, 28, (g) => {
     const tri = (o) => { g.beginPath(); g.moveTo(1 + o * 1.75, 1 + o); g.lineTo(31 - o * 1.75, 1 + o); g.lineTo(16, 27 - o * 2); g.closePath(); };
     g.lineJoin = 'round'; tri(0); g.fillStyle = C.plate; g.fill(); tri(1.6); g.fillStyle = C.red; g.fill();
     label(g, '止まれ', 16, 8, 6.2, C.text);

@@ -54,25 +54,27 @@ html, body { margin: 0; height: 100%; background: var(--surface); color: var(--i
 .turn__arrow { color: var(--on-brand); }
 .turn__dist { font: 600 40px/52px var(--font-sans-en); font-variant-numeric: tabular-nums; }
 .turn__what { font: 600 20px/28px var(--font-sans); overflow-wrap: anywhere; }
-.turn__sub { font: 400 14px/20px var(--font-sans); }
-.turn__then { align-self: stretch; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: var(--space-xs); padding-left: var(--space-lg); border-left: 1px solid var(--on-brand-subtle); font: 400 12px/18px var(--font-sans); }
+.turn__sub { font: 400 16px/24px var(--font-sans); }
+.turn__then { align-self: stretch; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: var(--space-xs); padding-left: var(--space-lg); border-left: 1px solid var(--on-brand-subtle); font: 400 16px/24px var(--font-sans); }
 
 .live__drivebar { position: absolute; z-index: 800; left: var(--space-sm); right: var(--space-sm); bottom: calc(var(--space-sm) + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: var(--space-xs); }
-@media (min-width: 1024px) { .live__drivebar { right: auto; width: 640px; } }
+@media (min-width: 1024px) { .live__drivebar { right: auto; width: 760px; } }
 .live__drivebar .km1-alert { box-shadow: var(--shadow-8); } /* km1-allow: SHADOW 地図の上に浮く面 */
+/* 走行中に読む文字は 16px 以上（DEC-040） */
+.live__drivebar .km1-alert, .live__drivebar .km1-alert *, .live__drivebar .km1-btn, .live__drivebar .km1-badge { font-size: 16px; line-height: 24px; }
 .bar { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); border: 1px solid var(--stroke); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-16); } /* km1-allow: SHADOW 地図の上に浮く面 */
 .bar__eta { flex: 1; min-width: 0; }
 .bar__eta p { margin: 0; }
 .bar__time { font: 600 20px/28px var(--font-sans-en); font-variant-numeric: tabular-nums; }
-.bar__time small { font: 400 12px/18px var(--font-sans); color: var(--ink-secondary); margin-left: var(--space-xs); }
-.bar__rest { font: 400 12px/18px var(--font-sans); color: var(--ink-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar__time small { font: 400 16px/24px var(--font-sans); color: var(--ink-secondary); margin-left: var(--space-xs); }
+.bar__rest { font: 400 16px/24px var(--font-sans); color: var(--ink-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 最高速度は道路標識の形をそのまま描く（赤い輪の円） */
 .speed-sign { flex: none; display: grid; place-items: center; width: 40px; height: 40px; box-sizing: border-box; border: 4px solid var(--red-600); border-radius: var(--radius-circular); background: var(--gray-100); color: var(--gray-14); font: 600 16px/24px var(--font-sans-en); } /* km1-allow: RADIUS 道路標識の円 */
 @media (max-width: 639px) {
   .turn__dist { font: 600 28px/36px var(--font-sans-en); }
   .turn__what { font: 600 16px/24px var(--font-sans); }
-  .bar .km1-btn__label { display: none; }
 }
+@media (max-width: 767px) { .bar .km1-btn__label { display: none; } }
 
 .live__inset { position: absolute; z-index: 790; right: var(--space-sm); top: 140px; width: 180px; height: 180px; border: 1px solid var(--stroke-strong); border-radius: var(--radius-md); overflow: hidden; box-shadow: var(--shadow-16); } /* km1-allow: SHADOW 地図の上に浮く面 */
 @media (min-width: 1024px) { .live__inset { top: var(--space-sm); width: 260px; height: 260px; } }
@@ -91,6 +93,9 @@ html, body { margin: 0; height: 100%; background: var(--surface); color: var(--i
 .me-arrow { width: 32px; height: 32px; background: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23ffffff'/%3E%3Cpath d='M16 5 L24 25 L16 20 L8 25 Z' fill='%2310218b'/%3E%3C/svg%3E"); }
 /* 出典は、地図が出ている間いつも見えるようにする（国土地理院「出典の記載」。DEC-035）。小さく、夜は暗い地に淡い字 */
 .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { max-width: calc(100vw - 96px); padding: 0 var(--space-xs); font-size: 11px; line-height: 16px; background: rgb(255 255 255 / 0.8); }
+.live--driving .maplibregl-ctrl-bottom-right { left: 0; bottom: env(safe-area-inset-bottom); }
+.live--driving .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { max-width: none; float: none; margin: 0; text-align: center; }
+.live--driving .maplibregl-ctrl-scale { display: none; }
 [data-theme="dark"] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { background: rgb(16 27 46 / 0.8); color: #aeb8c8; }
 [data-theme="dark"] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib a { color: inherit; }
 /* KM1 の単体 HTML の外枠（main.app）の余白を外し、地図を画面いっぱいにする */
@@ -167,9 +172,8 @@ html, body { margin: 0; height: 100%; background: var(--surface); color: var(--i
 /* 走行中: いま走っている道路 */
 .roadstrip { padding: var(--space-xs) var(--space-md); border: 1px solid var(--stroke); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-8); } /* km1-allow: SHADOW 地図の上に浮く面 */
 .roadstrip p { margin: 0; }
-.roadstrip__now { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); font: 400 14px/20px var(--font-sans); }
-.roadstrip__facts { color: var(--ink-secondary); font-size: 12px; }
-.roadstrip__next { font: 400 12px/18px var(--font-sans); color: var(--ink-secondary); }
+.roadstrip__now { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); font: 400 16px/24px var(--font-sans); }
+.roadstrip__next { font: 400 16px/24px var(--font-sans); color: var(--ink-secondary); }
 .road-detail { margin-bottom: var(--space-md); }
 .road-more { align-self: flex-start; }
 
@@ -177,6 +181,7 @@ html, body { margin: 0; height: 100%; background: var(--surface); color: var(--i
 @media (max-width: 560px) {
   .bar { flex-wrap: wrap; }
   .bar .bar__eta { flex: 1 1 calc(100% - 64px); }
+  .bar > .bar__eta:first-child { flex-basis: 100%; }
   .bar .bar__rest { white-space: normal; }
   .bar [data-action="end"] { margin-left: auto; }
 }

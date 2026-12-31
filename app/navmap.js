@@ -2,6 +2,7 @@
 // 画面側（live.js）はこのモジュールの関数だけを使う。座標はすべて [経度, 緯度]。
 import { navStyle, isNight } from './navstyle.js';
 import { attachSigns, mergeJunctions } from './signs.js';
+import { DRIVE_TEXT_PX, DRIVE_SIGN_SCALE } from './drivelabels.js';
 
 const ml = globalThis.maplibregl;
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -22,7 +23,7 @@ const COLORS = {
 export async function createNavMap(container, { center, zoom, region, onClick, onUserMove }) {
   const anno = await (await fetch(new URL('./vendor/gsi/anno-layers.json', import.meta.url))).json();
   let dark = isNight();
-  const data = { real: EMPTY, region: EMPTY, detail: EMPTY, regs: EMPTY, narrow: EMPTY, alts: EMPTY, route: EMPTY, pick: EMPTY, pins: EMPTY, signs: EMPTY };
+  const data = { real: EMPTY, region: EMPTY, detail: EMPTY, regs: EMPTY, narrow: EMPTY, alts: EMPTY, route: EMPTY, pick: EMPTY, pins: EMPTY, signs: EMPTY, drive: EMPTY };
   const map = new ml.Map({
     container, style: navStyle({ dark, anno }), center, zoom, minZoom: 5, maxZoom: 19.5, maxPitch: 60,
     attributionControl: false, dragRotate: true, pitchWithRotate: true, hash: false,
@@ -58,12 +59,12 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     // ---- 標識（DEC-038）。経路の線より上に出す（経路の線は、この後で道路名の下に差し込む）
     const N = dark ? '@n' : '';
     add({ id: 'oneway', type: 'symbol', source: 'regs', minzoom: 15.5, filter: ['==', ['get', 'kind'], 'oneway'],
-      layout: { 'symbol-placement': 'line', 'symbol-spacing': 170, 'icon-image': `oneway${N}`, 'icon-size': ['interpolate', ['linear'], ['zoom'], 15.5, 0.62, 18, 1], 'icon-rotation-alignment': 'map', 'icon-keep-upright': false, 'icon-padding': 6 } });
+      layout: { 'symbol-placement': 'line', 'symbol-spacing': 170, 'icon-image': `jp-oneway${N}`, 'icon-size': ['interpolate', ['linear'], ['zoom'], 15.5, 0.62, 18, 1], 'icon-rotation-alignment': 'map', 'icon-keep-upright': false, 'icon-padding': 6 } });
     // ---- 独自の描き込み（DEC-021）: 信号・一時停止・最高速度・交差点名
     add({ id: 'd-speed', type: 'symbol', source: 'detail', minzoom: 15.5, filter: ['==', ['get', 'kind'], 'speed'],
       layout: { 'icon-image': ['concat', 'speed-', ['to-string', ['get', 'speed']], N], 'icon-size': ['interpolate', ['linear'], ['zoom'], 15.5, 0.8, 18, 1.05], 'icon-padding': 26 } });
     add({ id: 'd-stop', type: 'symbol', source: 'detail', minzoom: 16.8, filter: ['==', ['get', 'kind'], 'stop'],
-      layout: { 'icon-image': `stop${N}`, 'icon-size': ['interpolate', ['linear'], ['zoom'], 16, 0.8, 18, 1.1], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+      layout: { 'icon-image': `jp-stop${N}`, 'icon-size': ['interpolate', ['linear'], ['zoom'], 16, 0.8, 18, 1.1], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
     add({ id: 'd-signal', type: 'symbol', source: 'detail', minzoom: 15, filter: ['in', ['get', 'kind'], ['literal', ['signal', 'signal-est']]],
       layout: { 'icon-image': 'nav-signal', 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.6, 18, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true },
       paint: { 'icon-opacity': ['match', ['get', 'kind'], 'signal-est', 0.45, 1] } });
@@ -91,6 +92,12 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
       layout: { 'icon-image': 'nav-landmark', 'icon-size': 0.9, 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 12,
         'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true, 'icon-allow-overlap': true },
       paint: { 'text-color': dark ? '#ffd27a' : '#7a4a00', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 2 } });
+    // ---- 走行中だけの名前と番号（DEC-040）: 経路の上と曲がる先。文字は 16 px 以上
+    add({ id: 'drive-road', type: 'symbol', source: 'drive', minzoom: 14, filter: ['==', ['get', 'kind'], 'road'],
+      layout: { visibility: 'none', 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': DRIVE_TEXT_PX, 'text-max-width': 20, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.9 },
+      paint: { 'text-color': dark ? '#f0ece0' : '#2b2a28', 'text-halo-color': dark ? '#0b1322' : '#ffffff', 'text-halo-width': 2.4 } });
+    add({ id: 'drive-sign', type: 'symbol', source: 'drive', minzoom: 14, filter: ['all', ['==', ['get', 'kind'], 'sign'], ['any', ['get', 'far'], ['>=', ['zoom'], 15.5]]],
+      layout: { visibility: 'none', 'icon-image': ['concat', 'sign-', ['get', 'sign'], N], 'icon-size': DRIVE_SIGN_SCALE, 'icon-padding': 4, 'symbol-sort-key': ['case', ['get', 'turn'], 0, 1] } });
     add({ id: 'alts-case', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.altCase, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 6, 17, 14] } }, 'road-name');
     add({ id: 'alts', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.alt, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 17, 9] } }, 'road-name');
     add({ id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': C.routeCase, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 8, 17, 18] } }, 'road-name');
@@ -104,12 +111,21 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     add({ id: 'pins-no', type: 'symbol', source: 'pins', filter: ['==', ['get', 'kind'], 'via'],
       layout: { 'text-field': ['get', 'no'], 'text-font': ['Noto Sans Regular'], 'text-size': 15, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#1f1f1f', 'text-halo-color': '#1f1f1f', 'text-halo-width': 0.4 } });
   }
+  // 走行中に大きくする文字と標識: [層, 項目, いつも, 走行中]
+  const ramp = (...a) => ['interpolate', ['linear'], ['zoom'], ...a];
+  const DRIVE_LAYOUT = [
+    ['d-isec', 'text-size', ramp(15, 10.5, 18, 13), DRIVE_TEXT_PX],
+    ['ic-name', 'text-size', ramp(10.5, 10, 14, 12), DRIVE_TEXT_PX],
+    ['d-landmark', 'text-size', 12, DRIVE_TEXT_PX],
+    ['label-suburb', 'text-size', ramp(9, 13, 13, 17), ramp(9, DRIVE_TEXT_PX, 13, 18)],
+    ['road-shield', 'icon-size', ramp(9, 0.72, 13, 0.86, 16, 1), DRIVE_SIGN_SCALE],
+  ];
   let narrowOn = true;
   // 表示の切り替え（走行中・速さ・設定）。地図の配色を変えたあとも同じ状態に戻す
-  const mode = { driving: false, level: 0, poiKinds: ['fuel', 'grocery'], north: false, b3d: false };
+  const mode = { driving: false, highway: false, poiKinds: ['fuel', 'grocery'], north: false, b3d: false };
   const vis = (id, on) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
   function applyMode() {
-    const { driving, level } = mode;
+    const { driving } = mode;
     vis('narrow', narrowOn);
     // 走行中は建物を平面に（立体は画面を見る回数を増やす。docs/map-elements-research.md）
     const flat = driving || !mode.b3d;
@@ -123,11 +139,14 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
       map.setFilter('poi-drive', ['any', ['all', ['==', ['get', 'class'], 'fuel'], ['literal', kinds.includes('fuel')]],
         ['all', ['in', ['get', 'subclass'], ['literal', ['convenience', 'supermarket']]], ['literal', kinds.includes('grocery')]]]);
     }
-    // 速さで減らす: 30 km/h 超で記号・川の名前・最高速度の標識、60 km/h 超で道路名も
-    vis('label-quarter', level < 2);
-    vis('water-name', level < 1);
-    vis('road-name', level < 2);
-    vis('d-speed', !driving);
+    // 走行中の名前と番号は、経路の上と曲がる先だけ（DEC-040）。周りの道の名前・町名・駅・店の名前は消す
+    for (const id of ['label-quarter', 'water-name', 'road-name', 'station', 'poi-info', 'road-shield-near', 'd-speed']) vis(id, !driving);
+    for (const id of ['drive-road', 'drive-sign']) vis(id, driving);
+    vis('ic-name', !driving || mode.highway); // IC・JCT・SA・PA の名前は、高速を走っているときだけ
+    vis('oneway', !(driving && mode.highway)); // 高速の本線はどこも一方通行なので出さない
+    // 縮めて見渡すとき（14 未満）は、大きな地名と主な番号を残す
+    if (map.getLayer('road-shield')) map.setLayerZoomRange('road-shield', 9, driving ? 14 : 24);
+    for (const [id, k, day, drive] of DRIVE_LAYOUT) if (map.getLayer(id)) map.setLayoutProperty(id, k, driving ? drive : day);
   }
   map.on('style.load', () => { addOverlays(); applyMode(); applyBaseRoads(); });
   await new Promise((r) => map.once('load', r));
@@ -188,9 +207,11 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     /** 走行中は、経路の外の「狭い道」の色を消す（経路上の狭い道は注意として出す） */
     setNarrowVisible(v) { narrowOn = v; if (map.getLayer('narrow')) map.setLayoutProperty('narrow', 'visibility', v ? 'visible' : 'none'); },
     /** 走行中の表示に切り替える */
-    setDriving(on) { mode.driving = on; mode.level = 0; applyMode(); },
-    /** 速さに応じた細かさ（0: ゆっくり、1: 30 km/h 超、2: 60 km/h 超） */
-    setSpeedLevel(level) { if (level === mode.level) return; mode.level = level; applyMode(); },
+    setDriving(on) { mode.driving = on; mode.highway = false; applyMode(); },
+    /** 高速道路の上を走っているか（IC などの名前を出すかを決める） */
+    setOnHighway(on) { if (on === mode.highway) return; mode.highway = on; applyMode(); },
+    /** 走行中に出す名前と番号（driveLabels の結果） */
+    setDriveLabels(list) { set('drive', { type: 'FeatureCollection', features: list.map(({ lonlat, at, ...p }) => point(lonlat, p)) }); },
     /** 設定: 施設アイコンの種類（fuel・grocery・parking）、北を上、立体の建物 */
     setOptions(o) { Object.assign(mode, o); applyMode(); },
     /** 交差点の拡大図（小窓）を作る */

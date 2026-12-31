@@ -6,6 +6,7 @@ import { VEHICLE_SPECS, specName, specToVehicle } from '../data/vehicles.js';
 import { LIVE_ATTRIBUTION, loadNetwork, loadRegionChunks, boundsFor, inRegion, toLonLat, searchPlaces, regionIndex, chunkKeysFor, fetchMapChunk, loadRoadSigns } from './loader.js';
 import { REGIONS, nearestRegion, outlineOf, regionById, regionNames, regionsAt, regionsFor } from './regions.js';
 import { signName, signUrl } from './signs.js';
+import { driveLabels } from './drivelabels.js';
 import { unpackSigns } from '../prep/roadsigns.js';
 import { planTripAsync, closuresBetween, needsWider } from './trip.js';
 import { MAX_VIAS, STAY_MIN, tradeoff, legsOf, timetable, darkDrive, bestOrder, stopGroups, parsePlace, encodePlan, decodePlan } from './plan.js';
@@ -416,6 +417,7 @@ function startNav(route = state.result?.candidates.find((x) => x.id === state.se
   nm.setNarrowVisible(false);
   nm.setDriving(true);
   detailCtl.pause(routeDetail(model, net));
+  nm.setDriveLabels(driveLabels(model));
   inset.hide();
   nm.map.resize();
   if (!quiet) speech.say(`${route.label}で案内を開始します。${shortText(model.steps[1] ?? model.steps[0])}まで ${Math.round(model.steps[1]?.at ?? 0)} メートルです`);
@@ -442,10 +444,15 @@ function routeDetail(model, net) {
   return out;
 }
 
-/** 曲がる交差点の拡大図: 300 m 手前から、通り過ぎるまで */
+/** 曲がる交差点の拡大図: 300 m 手前から、地図の上に交差点が見えてくるまで（同じ角を 2 つ見せず、角の名前と番号も隠さない。DEC-040） */
 function updateInset(nav) {
   const st = nav.st, n = st.next;
-  const want = n.kind === 'turn' && st.toNext < 300 && nav.offSince == null;
+  if (n.kind === 'turn' && follow && st.toNext < 120 && nav.insetDone !== n.at) {
+    const nd = state.net.graph.node(n.nodeId), y = nm.map.project([nd.lon, nd.lat]).y;
+    const top = document.getElementById('banner').getBoundingClientRect().bottom - nm.map.getContainer().getBoundingClientRect().top;
+    if (y > top + 44 || st.toNext < 40) nav.insetDone = n.at; // 名前の板が収まる高さ
+  }
+  const want = n.kind === 'turn' && follow && st.toNext < 300 && nav.offSince == null && nav.insetDone !== n.at;
   if (!want) { if (nav.insetFor != null) { inset.hide(); nav.insetFor = null; } return; }
   if (nav.insetFor === n.at) return;
   nav.insetFor = n.at;
@@ -492,12 +499,13 @@ function onPos(p) {
   nav.st = driveState(nav.model, nav.along);
   const la = nav.model.linksAlong.find((x) => x.at1 >= nav.along);
   if (!off && !nav.halt) speech.say(voiceFor(nav.st, nav.spoken, la?.link.speedKmh ?? 40) ?? hazardVoice(nav.st, nav.spoken));
-  // 速さで地図の細かさを変える（30 km/h・60 km/h）。GPS が速さを出さないときは位置の変化から求める
+  // GPS が速さを出さないときは位置の変化から求める
   const now = Date.now();
   let mps = p.coords.speed;
   if (mps == null && nav.prev) { const dt = (now - nav.prev.t) / 1000; if (dt > 0.3) mps = Math.hypot((lon - nav.prev.lon) * nav.model.mLon, (lat - nav.prev.lat) * 111320) / dt; }
   nav.prev = { lon, lat, t: now };
-  if (mps != null) { nav.kmh = mps * 3.6; nm.setSpeedLevel(nav.kmh > 60 ? 2 : nav.kmh > 30 ? 1 : 0); }
+  if (mps != null) nav.kmh = mps * 3.6;
+  nm.setOnHighway(/^(expressway|motorway)$/.test(la?.link.roadClass ?? ''));
   updateInset(nav);
   // 外れて 6 秒続いたら、現在地から自動で探し直す
   if (off && nav.offSince && Date.now() - nav.offSince > 6000 && !nav.rerouting) autoReroute();
@@ -931,25 +939,24 @@ function renderDrive() {
       <button type="button" class="km1-btn km1-btn--subtle" data-action="list" aria-pressed="${nav.showList}">${ki('list')}<span class="km1-btn__label">一覧</span></button>
       <button type="button" class="km1-btn" data-action="end">案内を終了</button>
     </div>`;
+  document.getElementById('inset').style.top = `${banner.offsetTop + banner.offsetHeight + 8}px`; // 拡大図は、いつも案内の帯のすぐ下
+  // 出典は走行中も隠さない（要件 D4）: 下の帯を、出典の行の上に置く
+  const credit = document.querySelector('.maplibregl-ctrl-attrib');
+  if (credit) bar.style.bottom = `calc(${credit.offsetHeight + 4}px + env(safe-area-inset-bottom))`;
   if (nav.showList) document.getElementById('panel').innerHTML = stepList();
 }
 
-/** 走行中: いま走っている道路と、次に入る道路（DEC-031） */
+/** 走行中: いま走っている道路と、次に入る道路（DEC-031）。車線数や幅は一覧で見る（走行中は読む量を減らす。DEC-040） */
 function roadStrip(nav) {
   if (nav.arrived || nav.offSince != null) return '';
   const la = nav.model.linksAlong.find((x) => x.at1 >= nav.along) ?? nav.model.linksAlong.at(-1);
   if (!la) return '';
   const l = la.link, w = resolveWidth(l, vehicle());
-  const facts = [];
-  if (Number.isFinite(l.laneCount)) facts.push(`${l.laneCount} 車線`);
-  if (w.status === 'measured' || w.status === 'conflict') facts.push(`幅 約 ${w.widthM.toFixed(1)} m`);
-  if (l.oneway) facts.push('一方通行');
-  if (Number.isFinite(l.gradePct) && Math.abs(l.gradePct) >= 5) facts.push(`${(la.dir === 'r' ? -l.gradePct : l.gradePct) > 0 ? '上り' : '下り'} ${Math.abs(l.gradePct).toFixed(0)}%`);
   const si = nav.sections.findIndex((x) => nav.along >= x.at0 && nav.along < x.at1);
   const nxt = si >= 0 ? nav.sections[si + 1] : null;
   const ref = l.ref && l.ref !== roadTitle(l) ? l.ref : null;
   return `<div class="roadstrip" role="group" aria-label="走っている道路">
-    <p class="roadstrip__now"><b>${esc(roadTitle(l))}</b>${refBadge(ref, l.roadClass)}<span class="roadstrip__facts">${esc(facts.join('・'))}</span>
+    <p class="roadstrip__now"><b>${esc(roadTitle(l))}</b>${refBadge(ref, l.roadClass)}
       ${w.level >= 2 ? `<span class="km1-badge km1-badge--${levelTone(w.level)}">${esc(roadInfo(l, vehicle()).levelText)}</span>` : ''}</p>
     ${nxt && nxt.at0 - nav.along < 1500 ? `<p class="roadstrip__next">${fmtDist(nxt.at0 - nav.along)} 先から ${esc(nxt.title)}${refBadge(nxt.ref, nxt.roadClass)}${nxt.maxLevel >= 3 ? '・狭い所あり' : ''}</p>` : ''}
   </div>`;
@@ -1081,7 +1088,7 @@ document.addEventListener('click', (ev) => {
   else if (a === 'select') select(btn.dataset.id);
   else if (a === 'opts') { optsOpen = !optsOpen; render(); }
   else if (a === 'voice') { speech.on = !speech.on; store.set('navi-live.voice', speech.on); if (!speech.on) speechSynthesis?.cancel?.(); renderDrive(); }
-  else if (a === 'overview') { follow = false; nm.fit(state.nav.model.line, 60); renderDrive(); }
+  else if (a === 'overview') { follow = false; nm.fit(state.nav.model.line, 60); updateInset(state.nav); renderDrive(); }
   else if (a === 'list') { state.nav.showList = !state.nav.showList; render(); nm.map.resize(); }
   else if (a === 'follow') { follow = true; if (state.nav.pos) nm.setMe([state.nav.pos.lon, state.nav.pos.lat], state.nav.bearing, true); render(); }
   else if (a === 'theme') { nm.setDark(!nm.dark); render(); }

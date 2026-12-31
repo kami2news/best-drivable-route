@@ -95,13 +95,14 @@ export function buildDriveSteps(graph, route, coordsOf) {
         const x = route.arcs.slice(i).find((y) => !y.link.ramp);
         return x ? named(x.link) || (isHighway(x.link) ? '' : '一般道') : '';
       };
-      // 高速の連絡路に入る所: 名前と行き先（exits.js）を探すための線。連絡路の先の分かれ目までに行き先が書かれていることもある
+      // 高速の連絡路に入る所: 名前と行き先（exits.js）を探すための線。連絡路の先に行き先が書かれていることもある。
+      // split は、この連絡路に入ったあとで通る分かれ目の数（その先の行き先は、手前のものと食い違わないかを見るのに使う）
       const lines = () => {
-        const out = [];
-        for (let k = i, m = 0; k < route.arcs.length && m < 400 && (k === i || route.arcs[k].link.ramp); m += route.arcs[k].link.lengthM, k++) {
-          if (k > i && (graph.out.get(route.arcs[k].from) || []).length > 1) break;
-          const a = route.arcs[k], ptsOf = (z) => coordsOf(z.link, z.from === z.link.from ? 'f' : 'r');
-          out.push({ pts: ptsOf(a), name: a.link.ramp ? null : a.link.name, rivals: (graph.out.get(a.from) || []).filter((z) => z.link !== a.link && isHighway(z.link)).map(ptsOf) });
+        const out = [], ptsOf = (z) => coordsOf(z.link, z.from === z.link.from ? 'f' : 'r');
+        for (let k = i, m = 0, split = 0; k < route.arcs.length && m < 400 && split < 2 && (k === i || route.arcs[k].link.ramp); m += route.arcs[k].link.lengthM, k++) {
+          const a = route.arcs[k], outs = graph.out.get(a.from) || [];
+          if (k > i && outs.length > 1) split++;
+          if (split < 2) out.push({ pts: ptsOf(a), name: a.link.ramp ? null : a.link.name, m: a.link.lengthM, split, rivals: outs.filter((z) => z.link !== a.link && isHighway(z.link)).map(ptsOf) });
         }
         return out;
       };

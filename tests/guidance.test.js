@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { loadRegionChunks, nearestNode, toLonLat } from '../app/loader.js';
 import { RoadGraph, planRoutes, DEFAULT_VEHICLE } from '../engine/index.js';
 import { buildDriveModel, snapToRoute, driveState, shortText, subText, voiceFor, hazardVoice, nextVoice, hazardText, uturnAt } from '../app/guidance.js';
-import { loadStops, classifyStops } from '../app/stops.js';
+import { loadStops, classifyStops, judgeStop, indexPoints } from '../app/stops.js';
 
 const fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
 async function setup() {
@@ -146,4 +146,14 @@ test('U ターン（DEC-050）: 東京ビッグサイト前から八重洲へは
   const first = model.steps.find((s) => s.kind === 'turn');
   assert.equal(first.maneuver, 'uturn-right');
   assert.match(shortText(first), /U ターン/);
+});
+
+test('一時停止の見分け: 横の細い道が道路網に入っていない所は、点が道の横にあれば横道のもの。道の向きにあれば残す（DEC-056）', () => {
+  const N = { lon: 140, lat: 35.7 }, mLon = 90400, link = (id, roadClass = 'national') => ({ id, roadClass, widths: [{ valueM: 7 }] });
+  const at = (dx, dy) => indexPoints([[N.lon + dx / mLon, N.lat + dy / 111320]]), inn = link('i'), out = link('o'), legs = [[inn, Math.PI], [out, 0]];
+  assert.equal(judgeStop(N, legs, inn, out, at(1, 14), { mLon }).hidden, true);
+  assert.equal(judgeStop(N, legs, inn, out, at(-10, 2), { mLon }).hidden, false); // 自分が来た側
+  assert.equal(judgeStop(N, legs, inn, out, at(100, 100), { mLon }).hidden, false); // 点が見つからない
+  const m = [[link('i', 'municipal'), Math.PI], [link('o', 'municipal'), 0]];
+  assert.equal(judgeStop(N, m, m[0][0], m[1][0], at(1, 14), { mLon }).hidden, false); // 市道では残す
 });

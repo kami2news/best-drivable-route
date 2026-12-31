@@ -12,6 +12,10 @@
 // 5) 踏切: 待ち時間の見込みを足す（delayS）。1 時間に 40 分以上閉まる「開かずの踏切」の区間は長めにする
 //    鶴ヶ峰駅付近（西谷〜二俣川）: 横浜市の資料で 10 か所中 9 か所が開かずの踏切。地下化は 2033 年度の予定なので、それまでの間
 
+// 6) 最高速度: 一般道の 90 km/h 以上は、上を通る・交差する高速道路の規制の取り違えとみて捨てる（国道296号 成田市の 133 m に 120 km/h が付いていた、DEC-056）。
+//    一般道の指定は 80 km/h まで
+const MAX_SURFACE_KMH = 80;
+
 /** 踏切 1 か所の待ち時間の見込み（秒）。ふだんの踏切は、止まる手間 10 秒＋たまに閉まっている分 */
 const CROSSING_S = 30, LONG_CROSSING_S = 90;
 const LONG_CROSSINGS = [{ name: '相鉄本線 西谷〜二俣川', bbox: [139.5325, 35.4620, 139.5660, 35.4800] }];
@@ -101,9 +105,10 @@ export function sanitizeLink(link) {
   if (link._ok) return link;
   const highway = link.roadClass === 'expressway' || link.roadClass === 'motorway';
   let l = link;
+  if (!highway && link.speedLimitKmh > MAX_SURFACE_KMH) { l = { ...link }; delete l.speedLimitKmh; } // 6)
   if (!highway) {
     const widths = checkWidths(link.widths, link.widthRange);
-    if (widths !== link.widths) { l = { ...link, widths }; delete l.classLevels; }
+    if (widths !== link.widths) { l = { ...l, widths }; delete l.classLevels; }
   }
   const speed = Math.round(curveSpeed(l, highway ? l.speedKmh : Math.min(flowSpeed(l), widthSpeedCap(l))) * 10) / 10;
   if (speed !== l.speedKmh) l = l === link ? { ...link, speedKmh: speed } : Object.assign(l, { speedKmh: speed });

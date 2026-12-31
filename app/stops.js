@@ -46,15 +46,17 @@ export function indexPoints(points) {
  *  - 横道のもの: 横道の側にはっきり点があり、自分側かもしれない点がひとつもなく、こちらの道が細くないとき
  *  - 画面から消す（hidden）のは、そのうち、県道以上を走っていて横の道がみな格下のときだけ（DEC-043）。
  *    OpenStreetMap の一時停止 4,809 か所と突き合わせて、止まる側を誤って消すのは 3 か所（tools/stop-check.mjs）
+ *    横の道が道路網に入っていない所（幹線だけを読んだ区間）は、点が道の向きの横にあるときに消す（DEC-056）
  * @param legs [[link, 交差点から見た向き（ラジアン）], …]
  */
 export function judgeStop(node, legs, inn, out, near, { mLon, turning = false }) {
-  let hit = 0, sure = 0, vague = 0;
+  let hit = 0, sure = 0, vague = 0, aside = 0;
   const gx = Math.round(node.lon * 2000), gy = Math.round(node.lat * 2000), mine = legs.find(([l]) => l === inn)?.[1];
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const p of near.get(`${gx + a},${gy + b}`) ?? []) {
     const dx = (p[0] - node.lon) * mLon, dy = (p[1] - node.lat) * 111320, d = Math.hypot(dx, dy);
     if (d > 18) continue;
     const t = Math.atan2(dy, dx), [best, e] = legs.map(([l, u]) => [l, angle(u, t)]).sort((x, y) => x[1] - y[1])[0];
+    if (d >= 1.5 && e > 0.6) aside++;
     if (d >= 1.5 && best === inn && e <= 0.6) hit++;
     else if (d >= 1.5 && e <= 0.6 && angle(mine ?? t, t) > 0.8) sure++;
     else if (d < 1.5 || angle(mine ?? t, t) < 1.2) vague++; // どの道のものか決められず、自分側かもしれない
@@ -62,7 +64,9 @@ export function judgeStop(node, legs, inn, out, near, { mLon, turning = false })
   const me = strength(inn), cross = legs.map(([l]) => l).filter((l) => l !== inn && (turning || l !== out)).map(strength), lesser = cross.some((c) => wider(c, me)),
     main = me.rank >= 4 && cross.length > 0 && cross.every((c) => me.rank > c.rank);
   const other = !hit && !lesser && sure > 0 && !vague;
-  return { mine: hit || lesser ? true : other ? false : null, wider: lesser, hidden: other && main };
+  // 遠くへの経路の途中では、幹線だけの道路網なので横の細い道が入っていない（DEC-056）。県道以上の道の途中で、点がどちらの向きの側にもなければ、その横道のもの
+  const bare = legs.length === 2 && legs.every(([l]) => strength(l).rank >= 4) && !hit && !vague && aside > 0;
+  return { mine: hit || lesser ? true : other || bare ? false : null, wider: lesser, hidden: (other && main) || bare };
 }
 
 /**

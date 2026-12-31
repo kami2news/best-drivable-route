@@ -29,6 +29,13 @@ test('分かれ始めが近い所は、道の名前で見分ける（竹橋JCT�
   nameExits([a, b], ex);
   assert.equal(a.text, '竹橋JCTを左方向'); assert.equal(a.dest, '北池袋'); assert.equal(b.dest, '霞が関');
 });
+test('分かれ目の直前の短い連絡路に、もう一方の道の方面が付いていても、進む道の方面にする（高針JCT）', () => {
+  const e = indexExits({ base: [138, 34], scale: 1e5, names: ['伊勢湾岸道', '上社'], junctions: [], dest: [[0, 0, 0, 12, 0], [0, 12, 5, 30, 1]] });
+  const near = { pts: [P(0, -90), P(0, 0)], m: 100, split: 0, rivals: [] }, tiny = { pts: [P(0, 0), P(0, 12)], m: 12, split: 0, rivals: [] }, next = { pts: [P(0, 12), P(5, 42)], m: 800, split: 1, rivals: [[P(0, 12), P(-5, 42)]] };
+  const a = step({ where: '分岐', lines: [near, tiny, next] }), b = step({ where: '分岐', lines: [near, tiny, { ...next, pts: [P(0, 12), P(-20, 42)], rivals: [[P(0, 12), P(5, 42)]] }] });
+  nameExits([a, b], e);
+  assert.equal(a.dest, '上社'); assert.equal(b.dest, '伊勢湾岸道');
+});
 test('合うものがなければ、今までの案内のまま', () => {
   const st = step({ lines: [{ pts: [P(900, 0), P(900, 50)], rivals: [] }] });
   assert.equal(nameExits([st], ex), 0); assert.equal(st.text, '出口を左方向');

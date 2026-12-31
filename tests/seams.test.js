@@ -75,5 +75,6 @@ test('横道を使って本当に曲がる所では、案内を残す（DEC-059 
     const { res } = planTrip(net, pts[0], pts[1], DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' });
     const n = buildDriveSteps(g, res.candidates.find((x) => x.id === 'recommended'), coordsOf).filter((st) => st.kind === 'turn').length;
     assert.ok(n >= min, `${name}: 曲がる案内 ${n}`);
+    if (/県道25号/.test(name)) assert.ok(buildDriveSteps(g, res.candidates.find((x) => x.id === 'recommended'), coordsOf).some((st) => st.maneuver === 'uturn-right'), '分離帯の広い道の折り返しも U ターンと言う');
   }
 });

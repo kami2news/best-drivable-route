@@ -39,10 +39,10 @@ function aheadPts(graph, arc, coordsOf, mLon, m, next) {
 }
 
 /** U ターンとみなす向きの変わり方（度）と、折り返す前後の間隔の上限（m） */
-const UTURN = { deg: 150, spanM: 35, gapM: 30 };
+const UTURN = { deg: 150, spanM: 35, gapM: 34 };
 /**
  * 来た方向へ戻る折り返しか（DEC-050）。上下線の分かれ目を回り込む所は、交差点では 100° ほどでも、すぐ手前か先の曲がりと合わせると逆を向く。
- * 案内地点（at）の前後 35 m までの形で、向きが 150° 以上同じ側へ変わり、行きと帰りの道が 30 m 以内に並ぶときに 'uturn-left'・'uturn-right' を返す。
+ * 案内地点（at）の前後 35 m までの形で、向きが 150° 以上同じ側へ変わり、行きと帰りの道が 34 m 以内に並ぶときに 'uturn-left'・'uturn-right' を返す。
  * lo・hi は、となりの案内地点の位置（ほかの曲がりを数えないため、そこより外は見ない）
  */
 export function uturnAt(line, at, side, lo = -Infinity, hi = Infinity) {

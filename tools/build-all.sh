@@ -18,6 +18,7 @@ step joins $N tools/fix-joins.mjs
 # 図郭の境をつなぐと、一方通行のひと続きが延びて向きの食い違いが見つかるので、もう 1 回ずつ
 step oneway2 $N tools/fix-oneway.mjs
 step joins2 $N tools/fix-joins.mjs
+step seams $N tools/fix-seams.mjs
 step gaps2 $N tools/fix-gaps.mjs
 step new $N tools/find-new-roads.mjs "$PREF"
 step exp2 $N tools/gen-expressway.mjs

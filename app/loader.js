@@ -454,8 +454,8 @@ export const loadTraffic = (base, fetchFn = fetch.bind(globalThis), region = REG
 /** 冬期閉鎖の表（DEC-034）。読めなければ null（閉鎖は分からないまま） */
 export const loadClosures = (base, fetchFn = fetch.bind(globalThis), region = REGION) => loadData(base, region, 'closures.json', '冬期閉鎖の表', fetchFn);
 
-/** 今はない道の表がある都市圏（DEC-047）。ほかの都市圏はまだ調べていない */
-const GONE = new Set(['shutoken']);
+/** 今はない道の表がある都市圏（DEC-047・052）。都市圏を足したら tools/gen-gone-roads.* で表を作ってから加える */
+const GONE = new Set(['shutoken', 'sapporo', 'sendai', 'nagoya', 'kansai', 'fukuoka']);
 const loadGone = (base, fetchFn, region) => (GONE.has(region.id) ? loadData(base, region, 'gone.json', '今はない道の表', fetchFn) : null);
 /** 高速道路ができて途切れた古い道を、道路網から外す。高速の差し替えより先に行う（あとだと区間が分かれて ID が変わる） */
 export function removeGone(links, table) {

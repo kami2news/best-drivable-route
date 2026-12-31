@@ -154,8 +154,16 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     if (map.getLayer('road-shield')) map.setLayerZoomRange('road-shield', 9, driving ? 14 : 24);
     for (const [id, k, day, drive] of DRIVE_LAYOUT) if (map.getLayer(id)) map.setLayoutProperty(id, k, driving ? drive : day);
   }
+  let hideBaseRoads = false;
+  const applyBaseRoads = () => {
+    for (const l of map.getStyle()?.layers ?? []) {
+      if (!/^n?road-(highway|national|pref|wide|normal|narrow)(-case)?$/.test(l.id)) continue;
+      map.setPaintProperty(l.id, 'line-opacity', hideBaseRoads ? ['step', ['zoom'], 1, 16, 0] : 1);
+    }
+  };
   map.on('style.load', () => { addOverlays(); applyMode(); applyBaseRoads(); });
-  await new Promise((r) => map.once('load', r));
+  // 'load' は外の地図サーバーのタイルがそろうまで来ない。つながらないと操作画面まで出なくなるので、層の準備ができたら先へ進む（DEC-048）
+  await new Promise((r) => map.once('style.load', r));
   // 出典の表示は、狭い画面で地図を覆うので畳んだ状態から始める
   container.querySelector?.('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
   document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
@@ -169,13 +177,6 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
   for (const t of ['dragstart', 'rotatestart', 'pitchstart']) map.on(t, (ev) => { if (ev.originalEvent) onUserMove?.(); });
 
   const set = (id, d) => { data[id] = d; map.getSource(id)?.setData(d); };
-  let hideBaseRoads = false;
-  const applyBaseRoads = () => {
-    for (const l of map.getStyle()?.layers ?? []) {
-      if (!/^n?road-(highway|national|pref|wide|normal|narrow)(-case)?$/.test(l.id)) continue;
-      map.setPaintProperty(l.id, 'line-opacity', hideBaseRoads ? ['step', ['zoom'], 1, 16, 0] : 1);
-    }
-  };
   let me = null, popup = null;
 
   const api = {
@@ -296,7 +297,7 @@ function createInset(el, styleOf) {
     m?.remove();
     lastDark = dark;
     m = new ml.Map({ container: el, style: navStyle({ dark, anno }), interactive: false, attributionControl: false, center: [139.5, 35.47], zoom: 18, fadeDuration: 0 });
-    ready = new Promise((r) => m.once('load', () => {
+    ready = new Promise((r) => m.once('style.load', () => {
       m.setLayoutProperty('bldg-3d', 'visibility', 'none');
       m.setLayerZoomRange('bldg', 14, 24);
       for (const l of m.getStyle().layers) if (l.id.startsWith('label') || l.id.startsWith('poi') || l.id === 'road-name' || l.id === 'station') m.setLayoutProperty(l.id, 'visibility', 'none');

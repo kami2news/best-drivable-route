@@ -29,7 +29,17 @@ test('新しい道のつなぎ目: 国道422号 三田坂バイパスが、元�
   const N = D.nodes instanceof Map ? D.nodes : new Map(D.nodes.map((n) => [n.id, n])), near = (id, lat, lon) => Math.hypot(N.get(id).lat - lat, N.get(id).lon - lon) < 2e-5;
   const l = D.links.find((x) => /422号/.test(x.ref ?? '') && [[x.from, x.to], [x.to, x.from]].some(([a, b]) => near(a, 34.79725, 136.13425) && near(b, 34.79767, 136.13161)));
   assert.ok(l && !l.oneway && l.roadClass === 'national' && l.lengthM > 240 && l.lengthM < 290);
-  // トンネルの北の出口（34.81628,136.12195）から、旧道（幅 3〜5.5 m）へ外れずに国道へ戻る
-  const e = D.links.find((x) => /422号/.test(x.ref ?? '') && [[x.from, x.to], [x.to, x.from]].some(([a, b]) => near(a, 34.81628, 136.12195) && near(b, 34.81798, 136.11797)));
-  assert.ok(e && !e.oneway && e.roadClass === 'national' && e.lengthM > 370 && e.lengthM < 430);
+  // トンネルの北の出口から、旧道（幅 3〜5.5 m）へ外れずに国道へ戻る。つなぐ位置は旧道の交差点ではなく、国道の線の上（DEC-058）
+  const e = D.links.find((x) => /422号/.test(x.ref ?? '') && [x.from, x.to].some((id) => near(id, 34.81798, 136.11797)));
+  assert.ok(e && !e.oneway && e.roadClass === 'national' && e.lengthM > 330 && e.lengthM < 430);
+  assert.ok(![e.from, e.to].some((id) => near(id, 34.81628, 136.12195)));
+  // まっすぐ進む所で「左折」と言わない: つなぎ目の両側 15 m の向きの差が 30 度以内
+  const pts = (l, id) => { const p = [l.from, ...l.shape, l.to].map((v) => (Array.isArray(v) ? v : [N.get(v).x, N.get(v).y])); return l.from === id ? p : p.reverse(); };
+  const dir = (p) => { let d = 15; for (let i = 1; i < p.length; i++) { const m = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); if (m >= d) return Math.atan2(p[i - 1][1] + ((p[i][1] - p[i - 1][1]) * d) / m - p[0][1], p[i - 1][0] + ((p[i][0] - p[i - 1][0]) * d) / m - p[0][0]); d -= m; } return NaN; };
+  for (const id of [near(e.from, 34.81798, 136.11797) ? e.to : e.from, near(l.from, 34.79767, 136.13161) ? l.from : l.to]) {
+    const two = D.links.filter((x) => /422号/.test(x.ref ?? '') && (x.from === id || x.to === id));
+    assert.equal(two.length, 2);
+    const [a, b] = two.map((x) => dir(pts(x, id))), d = (Math.abs(a - b) * 180) / Math.PI;
+    assert.ok(Math.abs(180 - d) < 30, `${id} の折れ ${Math.abs(180 - d)} 度`);
+  }
 });

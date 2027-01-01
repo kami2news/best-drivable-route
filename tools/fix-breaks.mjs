@@ -1,4 +1,4 @@
-// 同じ番号の道の途中の、短い切れ目をつなぐ（DEC-072）。REGION=<id> node --max-old-space-size=9000 tools/fix-breaks.mjs [--dry] [--list]
+// 同じ番号の道の途中の、短い切れ目をつなぐ（DEC-075）。REGION=<id> node --max-old-space-size=9000 tools/fix-breaks.mjs [--dry] [--list]
 // 全道路の判定（tools/road-judge.mjs）で大回りになり、参照（data/eval/road-ref.json、OSRM）では大回りにならない組だけを見る。
 //   1. 幹線だけで、始点から行ける点の集まりと、終点へ行ける点の集まりを、それぞれ道のりつきで求める
 //   2. 同じ番号の道の点どうしで、MAX_M 以内、進む向きが合う組のうち、全体の道のりがいちばん短いものを選ぶ
@@ -59,7 +59,7 @@ for (const [reg, road, kind, d, a, b, go, back] of JSON.parse(fs.readFileSync('d
 }
 const add = []; const done = new Set();
 for (const [k, e] of found) { const rev = `${e.v}|${e.u}`; if (done.has(k)) continue; done.add(k); const two = found.has(rev); if (two) done.add(rev); const src = onRoad.get(e.road).get(e.u), { gsi, levelCrossings, timeRules, regulations, restrictions, structure, structureName, oneway, newRoad, ...base } = src;
-  add.push({ e, link: { ...base, id: `brk#${hash36(e.u + '|' + e.v)}`, from: e.u, to: e.v, lengthM: Math.max(1, Math.round(e.x * 10) / 10), shape: [], curveRadiusM: null, gradePct: 0, ...(two ? {} : { oneway: true }), sources: { ...(src.sources ?? {}), geometry: '切れ目を補った', ...(two ? { oneway: undefined } : { oneway: '修正（切れ目）' }) } } }); }
+  add.push({ e, link: { ...base, _ok: undefined, id: `brk#${hash36(e.u + '|' + e.v)}`, from: e.u, to: e.v, lengthM: Math.max(1, Math.round(e.x * 10) / 10), shape: [], curveRadiusM: null, gradePct: 0, speedKmh: Math.round(base.speedKmh), ...(two ? {} : { oneway: true }), sources: { ...(src.sources ?? {}), geometry: '切れ目を補った', ...(two ? { oneway: undefined } : { oneway: '修正（切れ目）' }) } } }); }
 console.log(`${REG}:`, st, `足す区間 ${add.length}（両方向 ${add.filter((x) => !x.link.oneway).length}、${Math.round(add.reduce((s, x) => s + x.link.lengthM, 0))} m）`);
 if (LIST) for (const { e, link } of add) console.log(e.road, link.lengthM, link.oneway ? '片' : '両', P(e.u).lat.toFixed(5), P(e.u).lon.toFixed(5), '→', P(e.v).lat.toFixed(5), P(e.v).lon.toFixed(5));
 if (!DRY) {

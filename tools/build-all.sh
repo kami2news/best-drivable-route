@@ -31,7 +31,7 @@ step direction2 $N tools/fix-direction.mjs
 step ends $N tools/fix-direction-ends.mjs
 step mainends $N tools/main-ends.mjs --fix
 step breaks $N tools/fix-breaks.mjs
-# 高速の出入口は一般道の向きを見てつなぐ相手を選ぶので、向きが決まってから作り直す（DEC-072）
+# 高速の出入口は一般道の向きを見てつなぐ相手を選ぶので、向きが決まってから作り直す（DEC-075）
 step exp3 $N tools/gen-expressway.mjs
 step newjoins2 $N tools/fix-new-joins.mjs
 step kinks2 $N tools/fix-kinks.mjs

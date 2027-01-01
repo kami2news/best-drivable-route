@@ -200,10 +200,9 @@ void main() {
         for (final r in jList(g['routes'])) {
           final v = r['vehicle'] as J, vehicle = Vehicle(id: '', name: '', lengthM: d(v['lengthM']), widthM: d(v['widthM']), heightM: d(v['heightM']), minTurnRadiusM: d(v['minTurnRadiusM']));
           final trip = planTrip(net, points.first, points.last, vehicle, options, params, traffic: g['traffic'] as String, vias: points.sublist(1, points.length - 1),
-            passing: {
-              for (final (i, p) in jList(g['points']).indexed)
-                if (p['stayMin'] == 0) i - 1,
-            },
+            stays: [
+              for (final p in jList(g['points']).sublist(1, points.length - 1)) p['stayMin'] as int,
+            ],
           );
           if (first) {
             expect({for (final e in linkItems.entries) e.key: sum(net.links, e.value), '交差点': sum(net.nodes, nodeItems)}, sums);

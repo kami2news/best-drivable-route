@@ -170,6 +170,30 @@ bool timeRuleActive(J rule, String? at) {
   });
 }
 
+/// 時間帯の規制が、出発（'HH:MM'）の fromS〜toS 秒後のどこかで効いているか（DEC-079）
+bool timeRuleWithin(J rule, String? departAt, double fromS, double toS) {
+  if (departAt == null || departAt.isEmpty) return false;
+  final hm = departAt.split(':'), start = (int.tryParse(hm.first) ?? 0) * 3600 + (hm.length > 1 ? int.tryParse(hm[1]) ?? 0 : 0) * 60;
+  const day = 86400;
+  final a0 = start + fromS, a1 = start + toS;
+  int sec(Object? v) {
+    final n = int.tryParse('$v') ?? 0;
+    return (n ~/ 100) * 3600 + (n % 100) * 60;
+  }
+
+  return jList(rule['windows']).any((w) {
+    if (w['weekday'] != null && w['weekday'] != false) return false;
+    final a = sec(w['from']), b0 = sec(w['to']), b = b0 <= a ? b0 + day : b0; // 日をまたぐ時間帯
+    for (var k = -day; k <= a1; k += day) {
+      if (a0 < b + k && a1 >= a + k) return true;
+    }
+    return false;
+  });
+}
+
+/// 出発から enterS 秒後に入り、leaveS 秒後に出る見込みの道で、規制に当たるか。見込みのずれ（2 割早い〜3 割と 5 分遅い）もみる（DEC-079）
+bool timeRuleAhead(J rule, String? departAt, double enterS, double leaveS) => timeRuleWithin(rule, departAt, enterS * 0.8, leaveS * 1.3 + 300);
+
 class OwnReport {
   OwnReport({this.avoid = false, this.lowConfidence = false, List<String>? kinds}) : kinds = kinds ?? [];
   bool avoid, lowConfidence;
@@ -188,6 +212,7 @@ class RouteOptions {
     this.ownReports = const {},
     this.endpoints = const {},
     this.stay = const {},
+    this.stayS = const {},
   });
   final bool useExpressway, hasEtc;
   final String tollPolicy, narrowPolicy;
@@ -195,8 +220,9 @@ class RouteOptions {
   final Map<String, OwnReport> ownReports;
   final Set<String> endpoints;
   final Set<String> stay; // 止まって用事をする所: 着いた向きに関係なく、どちらへも出られる（DEC-036）
+  final Map<Object, double> stayS; // 寄る所で止まる秒数（着く見込みの時刻に足す。DEC-079）
 
-  RouteOptions copyWith({bool? useExpressway, String? tollPolicy, String? narrowPolicy, bool? hasEtc, String? departAt, Set<String>? endpoints, Set<String>? stay, bool clearDepart = false}) => RouteOptions(
+  RouteOptions copyWith({bool? useExpressway, String? tollPolicy, String? narrowPolicy, bool? hasEtc, String? departAt, Set<String>? endpoints, Set<String>? stay, Map<Object, double>? stayS, bool clearDepart = false}) => RouteOptions(
     useExpressway: useExpressway ?? this.useExpressway,
     tollPolicy: tollPolicy ?? this.tollPolicy,
     narrowPolicy: narrowPolicy ?? this.narrowPolicy,
@@ -206,13 +232,15 @@ class RouteOptions {
     ownReports: ownReports,
     endpoints: endpoints ?? this.endpoints,
     stay: stay ?? this.stay,
+    stayS: stayS ?? this.stayS,
   );
 }
 
 class Reason {
-  const Reason(this.kind, this.text, [this.linkId]);
+  const Reason(this.kind, this.text, [this.linkId, this.timed = false]);
   final String kind, text; // kind: legal / physical / preference / closure
   final String? linkId;
+  final bool timed; // 時間帯の規制。探索では、着く見込みの時刻で見直す
 }
 
 String linkName(J link) => (link['name'] ?? '名前のない道') as String;
@@ -228,7 +256,7 @@ String linkName(J link) => (link['name'] ?? '名前のない道') as String;
   if (isNum(r['maxHeightM']) && v.heightM > d(r['maxHeightM'])) reasons.add(Reason('legal', '$name: 高さ制限 ${_n(d(r['maxHeightM']))} m（車両 ${_n(v.heightM)} m）'));
   if (isNum(r['maxLengthM']) && v.lengthM > d(r['maxLengthM'])) reasons.add(Reason('legal', '$name: 長さ制限 ${_n(d(r['maxLengthM']))} m（車両 ${_n(v.lengthM)} m）'));
   for (final rule in jList(link['timeRules'])) {
-    if (rule['kind'] == 'closed' && timeRuleActive(rule, o.departAt)) reasons.add(Reason('legal', '$name: ${rule['label']}（${o.departAt} 出発）'));
+    if (rule['kind'] == 'closed' && timeRuleActive(rule, o.departAt)) reasons.add(Reason('legal', '$name: ${rule['label']}（${o.departAt} 出発）', null, true));
   }
   final cl = jOf(link['closure']);
   if (cl != null) reasons.add(Reason('closure', '$name: 通行止め（${cl['reason']}${cl['until'] != null ? '、${cl['until']} まで' : ''}）'));

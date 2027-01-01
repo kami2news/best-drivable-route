@@ -396,11 +396,12 @@ class NaviStore extends Notifier<NaviState?> {
     if (s.geoFrom != null && s.geoTo != null) decide();
   }
 
-  /// 寄る所にいる時間。「通るだけ」との切り替えは、出られる向きが変わるので経路も出し直す
+  /// 寄る所にいる時間。「通るだけ」との切り替えは出られる向きが、時間帯の規制がある経路は着くころに通れるかが変わるので、経路も出し直す
   void setStay(int i, int min) {
     final was = s.geoVias[i].stayMin;
     state = s.copyWith(geoVias: [...s.geoVias]..[i] = s.geoVias[i].withStay(min));
-    if ((was == 0) != (min == 0) && s.result != null) recalc();
+    final timed = s.candidates.any((c) => c.r.arcs.any((a) => jList(a.link['timeRules']).isNotEmpty));
+    if (was != min && ((was == 0) != (min == 0) || timed) && s.result != null) recalc();
   }
 
   /// いつ走るか。時間帯の規制と混雑が変わるので、経路も出し直す

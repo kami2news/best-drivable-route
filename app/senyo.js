@@ -27,13 +27,13 @@ const kinds = (...k) => ['in', ['get', 'kind'], ['literal', k]];
 
 const IS_KU = ['==', ['slice', ['coalesce', ['get', 'name'], ''], -1], '区'];
 
-/** 専用マップのスタイルを、この画面の層の名前に合わせて返す */
-export function senyoStyle({ dark = false, driving = false }) {
+/** 専用マップのスタイルを、この画面の層の名前に合わせて返す。own は外す層（Flutter 版は標識や信号を専用マップのまま使う） */
+export function senyoStyle({ dark = false, driving = false, own = OWN }) {
   const st = mapStyle({ mode: driving ? 'drive' : 'plan', night: dark, url: SENYO_URL, ...(driving ? {} : { show: { ...MINZOOM.plan, narrow: 14 } }) }); // 狭い道を 15 まで出さないと、14 では道が切れ切れに見える
   delete st.sources.route;
   st.sources.wards = { type: 'geojson', data: { type: 'FeatureCollection', features: WARDS.map(([name, lon, lat]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { name } })) } };
   for (const [id, s] of Object.entries(st.sources)) { if (LINK[id]) s.attribution = LINK[id]; else delete s.attribution; }
-  st.layers = st.layers.filter((l) => !OWN.has(l.id)).flatMap((l) => {
+  st.layers = st.layers.filter((l) => !own.has(l.id)).flatMap((l) => {
     if (l.id === 'buildings') return [{ ...l, id: 'bldg', minzoom: 14, paint: { ...l.paint, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, 1] } },
       // 建物の高さはデータにないので、立体にするときは一律の高さで描く
       { id: 'bldg-3d', type: 'fill-extrusion', source: 'base', 'source-layer': 'buildings', minzoom: 16, paint: { 'fill-extrusion-color': l.paint['fill-color'], 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 16, 0, 16.6, 6], 'fill-extrusion-opacity': 0.7 } }];

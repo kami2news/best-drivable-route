@@ -45,6 +45,7 @@ dependencies:
   geolocator: ^14.0.1
   flutter_tts: ^4.2.5
   wakelock_plus: ^1.8.2
+  maplibre_gl: ^0.28.2
 
 dev_dependencies:
   flutter_test:
@@ -66,6 +67,7 @@ flutter:
   uses-material-design: false
   assets:
     - assets/data/
+    - assets/map/
   fonts:
     - family: KM1Icons
       fonts:

@@ -9,6 +9,7 @@ lib/engine/      経路エンジン（engine/*.js を Dart に移したもの）
   core.dart        車両・車幅と全長の区分・道路グラフ・曲がり方の分類
   scoring.dart     幅員の解決・狭路レベル・通行可否・Road Score・Intersection Score・報告の反映
   router.dart      A* の探索・候補の比較・推奨理由・案内の手順
+lib/region/      都市圏の道路データ（data/regions/）を通信で読み、つないで経路を出す（app/loader.js などを移したもの、DEC-063）
 lib/state.dart   画面の状態（Riverpod）。目的地を探す → 条件と候補 → 案内中 → 到着
 lib/ui/          地図（CustomPaint で道路網を描く）とパネル
 assets/data/     data/ と engine/params.js から書き出した JSON（直接編集しない）
@@ -23,6 +24,7 @@ test/            エンジンの検証（tests/*.test.js を移したもの）�
 node tools/export-flutter-data.mjs     # flutter/assets/data/ を作り直す
 node tools/export-flutter-golden.mjs   # JavaScript 版の結果の見本（flutter/test/fixtures/js-golden.json）を作り直す
 node tools/export-roadinfo-golden.mjs  # 道路の情報の見本（flutter/test/fixtures/roadinfo-golden.json）を作り直す
+node tools/export-region-golden.mjs    # 都市圏の道路網と経路の見本（約 1 分。大きいのでリポジトリには入れない。flutter test の前に流す）
 ```
 
 `flutter test` は、Dart のエンジンが見本と同じ候補・所要時間・距離・運転負荷・★・推奨理由・注意書き・案内の文を出すかを確かめる（いまは 32 件すべて一致）。
@@ -47,5 +49,6 @@ flutter test
 | 画面：案内（案内地点ごとに進める試走）、到着、道路の報告（端末に保存して自分の経路に反映） | ○ |
 | 道路の詳しい情報（DEC-031）：地図の道路を押して見る・通る道路（区間ごとの説明）・案内中の「いま走っている道路」 | ○（`lib/roadinfo.dart`。JavaScript 版と一致を `test/roadinfo_test.dart` で確認） |
 | 実地図版（地理院ベクトル地図・横浜西部の道路データ・GPS で現在地を追う・音声・交差点拡大図） | 次の段階（`app/live.html` から移す） |
-| 都市圏の道路データ（`data/regions/` の区画）の読み込み。今はない古い道を外す処理（DEC-052）・高速の差し替え・短い横道の印もここに含む | 次の段階（`app/loader.js` から移す。いまの鶴ヶ峰のデータに、外す道はない） |
+| 都市圏の道路データ（`data/regions/` の区画）の読み込み、今はない古い道を外す処理（DEC-052）、高速の差し替え、短い横道の印、冬期閉鎖、混雑 | ○（ページ版と一致を `test/region_test.dart` で確認。通信が必要、DEC-063） |
+| 都市圏での経由地・地図で押して選ぶ・SA/PA の上下線の選び分け | 次の段階 |
 | 道路・車両 DB（`db/`） | 次の段階 |

@@ -1,0 +1,65 @@
+// Flutter 版の都市圏の読み込み（flutter/lib/region/）が、ページ版と同じ道路網・同じ経路になるかを確かめる見本を作る。
+//   node tools/export-region-golden.mjs            flutter/test/fixtures/region-golden.json（リポジトリには入れない。道路データが変わるたびに変わるため）
+//   node tools/export-region-golden.mjs --dump 名前 その組の道路網を 1 行 1 区間で /tmp/region-js.txt に書く（食い違いを調べるとき）
+import fs from 'node:fs';
+import { loadRegionChunks } from '../app/loader.js';
+import { planTrip } from '../app/trip.js';
+import { RoadGraph, DEFAULT_VEHICLE, buildGuidance } from '../engine/index.js';
+import { VEHICLE_SPECS, specToVehicle } from '../data/vehicles.js';
+
+const ALPHARD = specToVehicle(VEHICLE_SPECS.find((s) => s.id === 'toyota-alphard'));
+// [名前, 出発地, 目的地, 混雑, 経路の設定]
+const CASES = [
+  ['札幌駅→小樽駅', [141.3508, 43.0686], [140.9936, 43.1975], 'day'],
+  ['札幌 円山→白石', [141.3180, 43.0550], [141.4040, 43.0480], 'peak'],
+  ['仙台駅→石巻駅', [140.8824, 38.2602], [141.3025, 38.4345], 'day'],
+  ['旭区→二俣川', [139.5455, 35.4745], [139.5323, 35.4633], 'free', { departAt: '07:30' }],
+  ['鶴ヶ峰→海ほたる', [139.5455, 35.4745], [139.8755, 35.4640], 'day'],
+  ['箱根湯本→芦ノ湖', [139.1055, 35.2330], [139.0265, 35.2005], 'free'],
+  ['草津→渋峠（冬期閉鎖）', [138.5965, 36.6225], [138.5344, 36.6664], 'free'],
+  ['名古屋駅→岡崎', [136.8816, 35.1709], [137.1640, 34.9540], 'day'],
+  ['大阪駅→奈良（有料なし）', [135.4959, 34.7025], [135.8280, 34.6810], 'day', { tollPolicy: 'never' }],
+  ['京都駅→伏見', [135.7588, 34.9858], [135.7720, 34.9360], 'peak'],
+  ['博多駅→久留米', [130.4207, 33.5902], [130.5080, 33.3190], 'day'],
+  ['名古屋駅→大阪駅（都市圏またぎ）', [136.8816, 35.1709], [135.4959, 34.7025], 'day'],
+];
+const DATE = '2026-12-30T10:00:00+09:00';
+
+const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 100) : '');
+const s = (v) => (v === undefined || v === null ? '' : String(v));
+const b = (v) => (v === true ? 1 : 0);
+/** 比べる項目。flutter/test/region_test.dart の同じ名前の一覧と順番をそろえる */
+const LINK = {
+  つながり: (l) => [l.from, l.to, b(l.oneway)],
+  種別と名前: (l) => [l.roadClass, s(l.name), s(l.ref), b(l.residential), b(l.ramp), b(l.expressway)],
+  長さと速さ: (l) => [n(l.lengthM), n(l.speedKmh), n(l.speedLimitKmh), n(l.delayS)],
+  幅: (l) => [(l.widths ?? []).map((w) => n(w.valueM)).join('/'), n(l.widthRange?.minM), n(l.widthRange?.maxM), s(l.confidence)],
+  形: (l) => [(l.shape ?? []).length, ...(l.shape ?? []).flat().map((v) => Math.round(v * 10)), n(l.curveRadiusM), n(l.gradePct)],
+  料金: (l) => [b(l.tollRoad), s(l.tollSys)],
+  規制: (l) => [b(l.restrictions?.noEntry), (l.regulations ?? []).length, (l.timeRules ?? []).length, s(l.seasonal)],
+  横道の印: (l) => [b(l.jog)],
+  混雑: (l) => [n(l.trafficS)],
+};
+const NODE = { 交差点: (x) => [n(x.x), n(x.y), s(x.name), b(x.signal), n(x.signalShare), b(x.hw)] };
+const fnv = (t) => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return h >>> 0; };
+const sum = (rows, f) => rows.reduce((a, x) => (a + fnv([x.id, ...f(x)].join('|'))) % 4294967296, 0);
+
+const fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+const dump = process.argv.indexOf('--dump');
+const one = async ([name, from, to, traffic, options = {}]) => {
+  const points = [from, to].map(([lon, lat]) => ({ lon, lat })), t0 = performance.now();
+  const net = await loadRegionChunks(points, { fetchFn, base: new URL('../', import.meta.url).href, date: new Date(DATE) });
+  net.graph = new RoadGraph(net.area);
+  const t1 = performance.now(), routes = [];
+  for (const [car, vehicle] of [['freed', DEFAULT_VEHICLE], ['alphard', ALPHARD]]) {
+    const { res, nodes } = planTrip(net, points[0], points[1], vehicle, options, { traffic });
+    routes.push({ car, vehicle, stops: nodes, ok: res.ok, candidates: (res.candidates ?? []).map((c) => ({ id: c.id, signature: c.signature, distanceM: c.distanceM, timeS: c.timeS, load: c.load, tollYen: c.tollYen, steps: buildGuidance(net.graph, c).map((x) => x.text) })) });
+  }
+  if (dump > 0) fs.writeFileSync('/tmp/region-js.txt', net.area.links.map((l) => [l.id, ...Object.values(LINK).flatMap((f) => f(l))].join('|')).sort().join('\n'));
+  console.log(name, net.area.links.length, `読み込み ${Math.round(t1 - t0)} ms・経路 ${Math.round(performance.now() - t1)} ms`);
+  return { name, from, to, traffic, options, date: DATE, nodes: net.area.nodes.length, links: net.area.links.length, origin: net.origin, closures: net.closures.map((c) => c.name).sort(),
+    sums: Object.fromEntries([...Object.entries(LINK).map(([k, f]) => [k, sum(net.area.links, f)]), ...Object.entries(NODE).map(([k, f]) => [k, sum(net.area.nodes, f)])]), routes };
+};
+const out = [];
+for (const c of CASES) if (dump < 0 || c[0] === process.argv[dump + 1]) out.push(await one(c));
+if (dump < 0) { fs.writeFileSync(new URL('../flutter/test/fixtures/region-golden.json', import.meta.url), JSON.stringify(out)); console.log(`${out.length} 組の見本を書き出しました`); }

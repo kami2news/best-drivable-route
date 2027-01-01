@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 都市圏の道路データと住所の検索（DEC-063） -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="navi"
         android:name="${applicationName}"

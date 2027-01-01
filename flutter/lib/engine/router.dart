@@ -2,6 +2,7 @@
 // 交差点の曲がり方を評価するため、弧（有向リンク）を状態にした A* で探索する（v0.9 §44）。
 import 'dart:collection';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'core.dart';
 import 'scoring.dart';
@@ -45,6 +46,17 @@ class _Heap {
   }
 }
 
+/// 区間の負荷の内訳。経路に入った区間を見るときに求める（全部の区間ぶんを作ると、広い範囲で遅い。DEC-051）
+class LoadTable {
+  LoadTable(this._g, this._v, this._o, this._params);
+  final RoadGraph _g;
+  final Vehicle _v;
+  final RouteOptions _o;
+  final J _params;
+  final _memo = HashMap<String, RoadLoad>();
+  RoadLoad operator [](String id) => _memo[id] ??= roadLoad(_g.links[id]!, _v, _o, _params);
+}
+
 class Ctx {
   Ctx({
     required this.graph,
@@ -64,11 +76,13 @@ class Ctx {
   final J params;
   final Map<String, bool> pass;
   final Set<String> arcBlocked;
-  final Map<String, RoadLoad> load;
+  final LoadTable load;
   final List<Reason> blocked;
   final List<String> notes;
   final Map<String, String> reportNotes;
   int expanded = 0;
+  _CostParts? _parts;
+  final Map<String, _GoalTable> _goals = {};
 
   Ctx withPass(Map<String, bool> p) =>
       Ctx(graph: graph, vehicle: vehicle, options: options, params: params, pass: p, arcBlocked: arcBlocked, load: load, blocked: blocked, notes: notes, reportNotes: reportNotes);
@@ -77,7 +91,7 @@ class Ctx {
 /// 探索の準備: 条件に応じた通行可否と、リンクごとの負荷をまとめて求める
 Ctx prepare(RoadGraph g, Vehicle v, RouteOptions options, J params, [List<String> stops = const []]) {
   final o = options.copyWith(endpoints: stops.toSet());
-  final pass = <String, bool>{}, load = <String, RoadLoad>{}, reportNotes = <String, String>{};
+  final pass = <String, bool>{}, reportNotes = <String, String>{};
   final blocked = <Reason>[], notes = <String>[], arcBlocked = <String>{};
   for (final link in g.links.values) {
     final id = link['id'] as String;
@@ -87,12 +101,11 @@ Ctx prepare(RoadGraph g, Vehicle v, RouteOptions options, J params, [List<String
     if (rn != null) reportNotes[id] = rn;
     if (!c.passable) blocked.addAll(c.reasons.map((r) => Reason(r.kind, r.text, id)));
     notes.addAll(c.notes);
-    load[id] = roadLoad(link, v, o, params);
     for (final rule in jList(link['timeRules'])) {
       if (rule['kind'] == 'oneway' && timeRuleActive(rule, o.departAt)) arcBlocked.add('$id:${rule['allowed'] == 'f' ? 'r' : 'f'}');
     }
   }
-  return Ctx(graph: g, vehicle: v, options: o, params: params, pass: pass, arcBlocked: arcBlocked, load: load, blocked: blocked, notes: notes, reportNotes: reportNotes);
+  return Ctx(graph: g, vehicle: v, options: o, params: params, pass: pass, arcBlocked: arcBlocked, load: LoadTable(g, v, o, params), blocked: blocked, notes: notes, reportNotes: reportNotes);
 }
 
 ({double lambdaLoad, double lambdaYen}) _lambdas(J profile, J params, RouteOptions o) {
@@ -101,7 +114,7 @@ Ctx prepare(RoadGraph g, Vehicle v, RouteOptions options, J params, [List<String
   return (lambdaLoad: ll, lambdaYen: perYen * d(profile['tollScale']));
 }
 
-double _arcCost(Ctx c, Arc a, ({double lambdaLoad, double lambdaYen}) lam) => linkTimeS(a.link) + lam.lambdaLoad * c.load[a.linkId]!.points + (lam.lambdaYen > 0 ? lam.lambdaYen * tollCostYen(a.link, c.options, c.params) : 0);
+double _arcCost(Ctx c, Arc a, ({double lambdaLoad, double lambdaYen}) lam) => linkTimeS(a.link) + lam.lambdaLoad * c.load[a.linkId].points + (lam.lambdaYen > 0 ? lam.lambdaYen * tollCostYen(a.link, c.options, c.params) : 0);
 
 double _turnCost(Ctx c, Arc a, Arc b, ({double lambdaLoad, double lambdaYen}) lam) {
   final turn = drivenTurn(c.graph, a, b);
@@ -151,12 +164,197 @@ List<Arc>? search(Ctx c, String fromId, String toId, ({double lambdaLoad, double
   return null;
 }
 
+/// 数だけの優先度つきの列（広い道路網でも、物を作らずに回す）
+class _NumHeap {
+  final List<double> k = [];
+  final List<int> v = [];
+  double topKey = 0;
+  bool get isEmpty => k.isEmpty;
+  void clear() {
+    k.clear();
+    v.clear();
+  }
+
+  void push(double key, int val) {
+    var i = k.length;
+    k.add(key);
+    v.add(val);
+    while (i > 0) {
+      final p = (i - 1) >> 1;
+      if (k[p] <= key) break;
+      k[i] = k[p];
+      v[i] = v[p];
+      i = p;
+    }
+    k[i] = key;
+    v[i] = val;
+  }
+
+  int pop() {
+    final id = v[0];
+    topKey = k[0];
+    final key = k.removeLast(), val = v.removeLast(), n = k.length;
+    if (n > 0) {
+      var i = 0;
+      for (;;) {
+        var c = 2 * i + 1;
+        if (c >= n) break;
+        if (c + 1 < n && k[c + 1] < k[c]) c++;
+        if (k[c] >= key) break;
+        k[i] = k[c];
+        v[i] = v[c];
+        i = c;
+      }
+      k[i] = key;
+      v[i] = val;
+    }
+    return id;
+  }
+}
+
+/// 交差点の通し番号と、入ってくる弧の一覧（道路網ごとに 1 回だけ作る）
+class _Reverse {
+  _Reverse(RoadGraph g) : n = g.nodes.length, arcs = List.filled(g.arcCount, null), from = Int32List(g.arcCount), to = Int32List(g.arcCount), head = Int32List(g.nodes.length + 1), list = Int32List(g.arcCount) {
+    var k = 0;
+    for (final id in g.nodes.keys) {
+      idx[id] = k++;
+    }
+    for (final as in g.out.values) {
+      for (final a in as) {
+        arcs[a.i] = a;
+        from[a.i] = idx[a.from]!;
+        to[a.i] = idx[a.to]!;
+        head[to[a.i] + 1]++;
+      }
+    }
+    for (var i = 0; i < n; i++) {
+      head[i + 1] += head[i];
+    }
+    final at = Int32List.fromList(head);
+    for (var i = 0; i < g.arcCount; i++) {
+      list[at[to[i]]++] = i;
+    }
+  }
+  final int n;
+  final HashMap<String, int> idx = HashMap();
+  final List<Arc?> arcs;
+  final Int32List from, to, head, list;
+}
+
+final Expando<_Reverse> _reverse = Expando();
+
+/// 弧ごとの時間・負荷・料金。候補ごとに重みだけ変えて使う（DEC-051）
+class _CostParts {
+  _CostParts(Ctx c) : t = Float64List(c.graph.arcCount), l = Float64List(c.graph.arcCount), y = Float64List(c.graph.arcCount), ok = Uint8List(c.graph.arcCount) {
+    for (final as in c.graph.out.values) {
+      for (final a in as) {
+        if (c.pass[a.linkId] != true || (c.arcBlocked.isNotEmpty && c.arcBlocked.contains(a.id))) continue;
+        ok[a.i] = 1;
+        t[a.i] = linkTimeS(a.link);
+        l[a.i] = roadPoints(a.link, c.vehicle, c.options, c.params);
+        y[a.i] = tollCostYen(a.link, c.options, c.params);
+      }
+    }
+  }
+  final Float64List t, l, y;
+  final Uint8List ok;
+}
+
+/// ゴールからさかのぼって求めた「ここからゴールまで、少なくともこれだけかかる」の表（曲がる手間は 0 とみなすので、実際を超えない）。
+/// A* の見積もりに使うと、余計な方向へ広がらない。答えは変わらない（DEC-036。engine/router.js の GoalTable）
+class _GoalTable {
+  _GoalTable(this.rev, this.own, String toId) : _d = Float64List(rev.n)..fillRange(0, rev.n, double.infinity), _done = Uint8List(rev.n) {
+    final g = rev.idx[toId]!;
+    _heap.push(0, g);
+    _d[g] = 0;
+  }
+  final _Reverse rev;
+  final Float64List own, _d;
+  final Uint8List _done;
+  final _NumHeap _heap = _NumHeap();
+  double _radius = 0;
+
+  /// 出発地の値が決まるまで広げる
+  bool reach(String nodeId) {
+    final goal = rev.idx[nodeId]!;
+    while (_done[goal] == 0 && !_heap.isEmpty) {
+      final u = _heap.pop();
+      if (_done[u] == 1) continue;
+      _done[u] = 1;
+      _radius = _d[u];
+      for (var k = rev.head[u]; k < rev.head[u + 1]; k++) {
+        final a = rev.list[k], w = rev.from[a], nd = _d[u] + own[a];
+        if (nd < _d[w]) {
+          _d[w] = nd;
+          _heap.push(nd, w);
+        }
+      }
+    }
+    if (_heap.isEmpty) _radius = double.infinity;
+    return _done[goal] == 1;
+  }
+
+  /// 弧の先からゴールまでの見積もり。まだ決めていない所は、決めた範囲の外なので半径を返す
+  double from(int arc) {
+    final n = rev.to[arc];
+    return _done[n] == 1 ? _d[n] : _radius;
+  }
+}
+
+/// search と同じ答えを、ゴールからの表を見積もりに使って求める。広い道路網向け
+List<Arc>? searchToGoal(Ctx c, String fromId, String toId, ({double lambdaLoad, double lambdaYen}) lam, {Arc? startArc}) {
+  final g = c.graph, rev = _reverse[g] ??= _Reverse(g);
+  final goal = c._goals['${lam.lambdaLoad}|${lam.lambdaYen}|$toId'] ??= () {
+    final p = c._parts ??= _CostParts(c), own = Float64List(g.arcCount);
+    for (var i = 0; i < own.length; i++) {
+      own[i] = p.ok[i] == 1 ? p.t[i] + lam.lambdaLoad * p.l[i] + lam.lambdaYen * p.y[i] : double.infinity;
+    }
+    return _GoalTable(rev, own, toId);
+  }();
+  c.expanded = 0;
+  if (!goal.reach(fromId)) return null;
+  final own = goal.own, dist = Float64List(g.arcCount)..fillRange(0, g.arcCount, double.infinity), prev = Int32List(g.arcCount), heap = _NumHeap();
+  void relax(Arc b, double cost, int from) {
+    if (!(cost < dist[b.i])) return;
+    dist[b.i] = cost;
+    prev[b.i] = from;
+    heap.push(cost + goal.from(b.i), b.i);
+  }
+
+  for (final arc in g.out[fromId]!) {
+    if (own[arc.i] == double.infinity || (startArc != null && identical(arc.link, startArc.link))) continue; // 経由地で U ターンしない
+    relax(arc, (startArc != null ? _turnCost(c, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, c.options, c.params)) + own[arc.i], -1);
+  }
+  while (!heap.isEmpty) {
+    final i = heap.pop(), a = rev.arcs[i]!, cost = dist[i];
+    if (heap.topKey > cost + goal.from(i) + 1e-9) continue;
+    c.expanded++;
+    if (a.to == toId) {
+      final path = <Arc>[];
+      for (var x = i; x >= 0; x = prev[x]) {
+        path.add(rev.arcs[x]!);
+      }
+      return path.reversed.toList();
+    }
+    for (final b in g.out[a.to]!) {
+      // 曲がる負荷は 0 以上なので、区間だけで今の値を超えるなら、曲がり方を調べるまでもない
+      if (identical(b.link, a.link) || own[b.i] == double.infinity || cost + own[b.i] >= dist[b.i]) continue;
+      relax(b, cost + _turnCost(c, a, b, lam) + own[b.i], i);
+    }
+  }
+  return null;
+}
+
+/// これより弧の多い道路網（都市圏）は searchToGoal を使う
+const _wideArcs = 20000;
+
 /// 経由地を含む経路を求める
 List<Arc>? findPath(Ctx c, List<String> stops, J profile, {bool useHeuristic = true}) {
   final lam = _lambdas(profile, c.params, c.options);
   final arcs = <Arc>[];
   for (var i = 0; i < stops.length - 1; i++) {
-    final seg = search(c, stops[i], stops[i + 1], lam, startArc: arcs.isEmpty ? null : arcs.last, useHeuristic: useHeuristic);
+    final start = arcs.isEmpty ? null : arcs.last;
+    final seg = useHeuristic && c.graph.arcCount > _wideArcs ? searchToGoal(c, stops[i], stops[i + 1], lam, startArc: start) : search(c, stops[i], stops[i + 1], lam, startArc: start, useHeuristic: useHeuristic);
     if (seg == null) return null;
     arcs.addAll(seg);
   }
@@ -220,7 +418,7 @@ RouteSummary summarize(Ctx c, List<Arc> arcs, [List<String> stops = const []]) {
   NarrowSpot? spot;
   for (var i = 0; i < arcs.length; i++) {
     final arc = arcs[i];
-    final l = c.load[arc.linkId]!;
+    final l = c.load[arc.linkId];
     final len = d(arc.link['lengthM']);
     s.distanceM += len;
     s.timeS += linkTimeS(arc.link);

@@ -13,6 +13,8 @@ step build $N tools/build-metro.mjs --no-db --minutes 600
 step enrich $N tools/enrich-roads.mjs --minutes 600
 step gaps $N tools/fix-gaps.mjs
 step oneway $N tools/fix-oneway.mjs
+# 規制データの向きの印が逆の県（福岡・群馬）や混じった県を、OpenStreetMap の向きで直す（DEC-071）
+step direction $N tools/fix-direction.mjs
 step exp1 $N tools/gen-expressway.mjs
 step joins $N tools/fix-joins.mjs
 # 図郭の境をつなぐと、一方通行のひと続きが延びて向きの食い違いが見つかるので、もう 1 回ずつ
@@ -25,6 +27,7 @@ step exp2 $N tools/gen-expressway.mjs
 step newjoins $N tools/fix-new-joins.mjs
 step kinks $N tools/fix-kinks.mjs
 step jogs $N tools/mark-jogs.mjs
+step direction2 $N tools/fix-direction.mjs
 step traffic $N tools/gen-traffic.mjs "$CENSUS"
 [ -e "$D-closures.json" ] || echo '{"checkedOn":"2026-12-31","items":[]}' > "$D-closures.json"
 touch "$T/step-all"; echo "[$(date +%T)] $REGION: できました $(du -sh "$D" | cut -f1)"

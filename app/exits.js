@@ -1,11 +1,12 @@
 // 高速道路の分岐・出口に、IC・JCT の名前と「○○方面」を付ける（DEC-055）。データは tools/gen-exits.mjs（OpenStreetMap）。
 // 案内の形（model.steps）ができたあとで重ねる。データが読めないときや合うものがないときは、今までの「出口」「分岐」のまま
+import { fetchData } from './net.js';
 import { stepText } from './guidance.js';
 import { gunzipJson } from './loader.js';
 
 let cache = null;
 /** 全国の IC・JCT の名前と行き先。1 回だけ読む */
-export function loadExits(base, fetchFn = fetch.bind(globalThis)) {
+export function loadExits(base, fetchFn = fetchData) {
   cache ??= fetchFn(new URL('data/regions/japan-exits.json.gz', base).href)
     .then((r) => { if (!r.ok) throw new Error(String(r.status)); return gunzipJson(r); })
     .then(indexExits).catch((e) => { cache = null; throw e; });

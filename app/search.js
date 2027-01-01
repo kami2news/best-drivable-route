@@ -3,6 +3,7 @@
 //  - 空白で区切った語はすべて含むものだけ（名前・種類・町名のどれかに）
 //  - 近い順（地図の中心か現在地から）。名前が語で始まるものを先に
 
+import { fetchData } from './net.js';
 const KIND = [
   [(t) => t.railway === 'station' || t.railway === 'halt' || t.building === 'train_station' || (t.public_transport === 'station' && t.highway !== 'bus_stop'), '駅'],
   [(t) => t.shop === 'mall' || t.shop === 'department_store' || /^(commercial|retail)$/.test(t.building || ''), '商業施設'], [(t) => t.highway === 'bus_stop', 'バス停'],
@@ -27,7 +28,7 @@ export function norm(s) {
 const KIND_RANK = { 駅: 0, 公共施設: 0, 公園: 0, 商業施設: 0, 学校: 1, 病院・医院: 1, バス停: 2, 駐車場: 2 };
 
 const indexPromises = new Map();
-export function loadSearchIndex(url, fetchFn = fetch.bind(globalThis)) {
+export function loadSearchIndex(url, fetchFn = fetchData) {
   if (indexPromises.has(url)) return indexPromises.get(url);
   const pr = fetchFn(url).then(async (res) => {
     if (!res.ok) throw new Error(`検索の索引を読めませんでした（${res.status}）`);

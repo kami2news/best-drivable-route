@@ -2,6 +2,7 @@
 //  1. 規制データの点の向きから、自分が入る側の標識か、横道の標識かを見分ける
 //  2. 自分側のうち、見落としやすい所（広い道に出る・長く止まらずに走ってきた後）だけを声の対象にする
 // 分からないときは「自分側かもしれない」として画面に残す（消すのは、横道のものと言える所だけ）
+import { fetchData } from './net.js';
 import { resolveWidth } from '../engine/scoring.js';
 
 const RANK = { expressway: 6, motorway: 6, national: 5, major_local: 4, prefectural: 4, municipal: 3, residential: 1, alley: 0 };
@@ -12,7 +13,7 @@ let indexCache = null;
 const cellCache = new Map();
 async function readJson(res) { return JSON.parse(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text()); }
 /** 経路の通る所の、一時停止の点 [[経度, 緯度], …] */
-export async function loadStops(base, line, fetchFn = fetch.bind(globalThis)) {
+export async function loadStops(base, line, fetchFn = fetchData) {
   indexCache ??= fetchFn(new URL('data/stops/index.json', base).href).then(async (r) => { if (!r.ok) throw new Error(String(r.status)); return new Set(await r.json()); });
   const index = await indexCache.catch((e) => { indexCache = null; throw e; }), keys = new Set();
   for (const [lon, lat] of line) for (const d of [-0.0003, 0.0003]) for (const e of [-0.0003, 0.0003]) keys.add(`${Math.floor((lon + d) * 10)}_${Math.floor((lat + e) * 10)}`);

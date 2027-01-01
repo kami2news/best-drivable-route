@@ -5,6 +5,7 @@
 //   OpenStreetMap（Overpass API）… 信号・交差点名・バス路線・目印の施設
 //   JARTIC 交通規制情報（このサイトに置いた切り出し）… 一方通行・通行止め・最高速度・一時停止・横断歩道
 // どれも利用者のブラウザから直接読む（このサイトのサーバーは使わない）。
+import { fetchData } from './net.js';
 import { unpackChunk } from '../prep/pack.js';
 import { applyClosures } from '../prep/closures.js';
 import { rdclToArea, largestComponent } from '../prep/gsi-rdcl.js';
@@ -408,7 +409,7 @@ export async function gunzipJson(res) {
 }
 
 /** 区画の一覧（index.json）を読む */
-export async function regionIndex({ base, fetchFn = fetch.bind(globalThis), region = REGION } = {}) {
+export async function regionIndex({ base, fetchFn = fetchData, region = REGION } = {}) {
   const dir = new URL(`data/regions/${region.id}/`, base ?? location.href).href;
   if (!chunkIndexCache.has(dir)) {
     const res = await fetchFn(dir + 'index.json');
@@ -428,7 +429,7 @@ export function chunkKeysFor(index, bbox) {
 
 const chunkCache = new Map();
 /** 区画を 1 つ読む（同じ区画は 1 回だけ） */
-export function fetchChunk(dir, key, fetchFn = fetch.bind(globalThis), kind = 'c') {
+export function fetchChunk(dir, key, fetchFn = fetchData, kind = 'c') {
   const url = `${dir}${kind}/${key}.json.gz`;
   if (!chunkCache.has(url)) {
     chunkCache.set(url, fetchFn(url).then((res) => {
@@ -448,11 +449,11 @@ function loadData(base, region, name, what, fetchFn) {
   return dataCache.get(url);
 }
 /** 高速道路の差し替えデータ（DEC-032）。読めなければ null（区画の高速道路をそのまま使う） */
-export const loadExpressway = (base, fetchFn = fetch.bind(globalThis), region = REGION) => loadData(base, region, 'expressway.json.gz', '高速道路の差し替えデータ', fetchFn);
+export const loadExpressway = (base, fetchFn = fetchData, region = REGION) => loadData(base, region, 'expressway.json.gz', '高速道路の差し替えデータ', fetchFn);
 /** 混雑の遅れの表（DEC-033）。読めなければ null（空いているときの時間のまま） */
-export const loadTraffic = (base, fetchFn = fetch.bind(globalThis), region = REGION) => loadData(base, region, 'traffic.json.gz', '混雑の表', fetchFn);
+export const loadTraffic = (base, fetchFn = fetchData, region = REGION) => loadData(base, region, 'traffic.json.gz', '混雑の表', fetchFn);
 /** 冬期閉鎖の表（DEC-034）。読めなければ null（閉鎖は分からないまま） */
-export const loadClosures = (base, fetchFn = fetch.bind(globalThis), region = REGION) => loadData(base, region, 'closures.json', '冬期閉鎖の表', fetchFn);
+export const loadClosures = (base, fetchFn = fetchData, region = REGION) => loadData(base, region, 'closures.json', '冬期閉鎖の表', fetchFn);
 
 /** 今はない道の表がある都市圏（DEC-047・052）。都市圏を足したら tools/gen-gone-roads.* で表を作ってから加える */
 const GONE = new Set(['shutoken', 'sapporo', 'sendai', 'nagoya', 'kansai', 'fukuoka']);
@@ -465,7 +466,7 @@ export function removeGone(links, table) {
 }
 
 /** 区画を 1 つ読み、高速道路を差し替えたもの（地図の表示・道路を押したとき用。元の区画は書き換えない） */
-export async function fetchMapChunk(base, dir, key, z, fetchFn = fetch.bind(globalThis), region = REGION) {
+export async function fetchMapChunk(base, dir, key, z, fetchFn = fetchData, region = REGION) {
   const [c, hw, closures, gone] = await Promise.all([fetchChunk(dir, key, fetchFn), loadExpressway(base, fetchFn, region), loadClosures(base, fetchFn, region), loadGone(base, fetchFn, region)]);
   if (!hw) { const nodes = new Map(c.nodes.map((nd) => [nd.id, nd])), links = new Map(c.links.map((l) => [l.id, l])); removeGone(links, gone); sanitizeNetwork(nodes, links); applyClosures(links, closures, new Date()); return { ...c, nodes: [...nodes.values()], links: [...links.values()] }; }
   const [x, y] = key.split('-').map(Number), n = 2 ** z;
@@ -556,7 +557,7 @@ export async function loadRegionChunks(points, opt = {}) {
   const { regions, outside } = regionsFor(points);
   if (!regions.length) stopOutside();
   if (regions.length > 1 && regions.some((r) => r.id === 'sapporo')) stop('北海道と本州は道路でつながっていません。フェリーに乗る港までと、降りた港からの 2 回に分けて探してください。');
-  const ctx = { fetchFn: opt.fetchFn ?? fetch.bind(globalThis), base: opt.base ?? (typeof location !== 'undefined' ? location.href : 'http://localhost/'), say: opt.onProgress ?? (() => {}), opt };
+  const ctx = { fetchFn: opt.fetchFn ?? fetchData, base: opt.base ?? (typeof location !== 'undefined' ? location.href : 'http://localhost/'), say: opt.onProgress ?? (() => {}), opt };
   if (regions.length > 1 || outside.length) return loadAcross(regions, points, ctx);
   const p = await loadPart(regions[0], points, ctx);
   return finishNet({ ...p, name: p.index.name, note: p.index.note, region: regions[0].id, stats: { chunks: p.keys, mainChunks: p.mainKeys, expressway: p.hwStats, builtOn: p.index.builtOn, paramsVersion: p.index.paramsVersion } });
@@ -711,4 +712,4 @@ export async function searchPlaces(q, fetchFn = fetch.bind(globalThis)) {
 }
 
 /** 道路番号の標識の置き場所（DEC-038。tools/gen-road-signs.mjs が作る） */
-export const loadRoadSigns = (base, id = 'shutoken', fetchFn = fetch.bind(globalThis)) => fetchFn(new URL(`data/regions/${id}-signs.json.gz`, base).href).then((res) => { if (!res.ok) throw new Error(String(res.status)); return gunzipJson(res); });
+export const loadRoadSigns = (base, id = 'shutoken', fetchFn = fetchData) => fetchFn(new URL(`data/regions/${id}-signs.json.gz`, base).href).then((res) => { if (!res.ok) throw new Error(String(res.status)); return gunzipJson(res); });

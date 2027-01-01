@@ -13,6 +13,19 @@ export function loadExits(base, fetchFn = fetchData) {
   return cache;
 }
 
+/** 地図に出す IC・JCT・SA・PA の名前。同じ名前（上りと下り、入口ごとに分かれた点）は 3 km 以内を 1 つにまとめ、真ん中に置く */
+export function placeNames(json) {
+  const by = new Map();
+  for (const [x, y, n] of json.junctions) {
+    const name = json.names[n].normalize('NFKC').replace(/\((上り|下り|内回り|外回り)\)/g, '').replace(/[、\/](SIC|スマートIC)/, ' スマートIC').split('、')[0].trim();
+    if (!/(IC|JCT|SA|PA)$/.test(name)) continue;
+    const list = by.get(name) ?? by.set(name, []).get(name), k = 1.1132 * Math.cos(((json.base[1] + y / json.scale) * Math.PI) / 180);
+    const c = list.find((v) => Math.hypot((v.x / v.n - x) * k, (v.y / v.n - y) * 1.1132) < 3000);
+    if (c) { c.x += x; c.y += y; c.n++; } else list.push({ x, y, n: 1 });
+  }
+  return [...by].flatMap(([name, list]) => list.map((v) => ({ name, lon: +(json.base[0] + v.x / v.n / json.scale).toFixed(5), lat: +(json.base[1] + v.y / v.n / json.scale).toFixed(5) })));
+}
+
 const CELL = 20; // 1e-5 度の 20 倍（約 20 m）の升目
 export function indexExits(json) {
   const grid = new Map(), put = (kind, x, y, v) => { const k = `${kind}${Math.floor(x / CELL)},${Math.floor(y / CELL)}`; (grid.get(k) ?? grid.set(k, []).get(k)).push([x, y, ...v]); };
@@ -24,6 +37,7 @@ export function indexExits(json) {
     return out.sort((a, b) => a[0] - b[0]).map((o) => o[1]);
   };
   return {
+    places: () => placeNames(json),
     nameAt: (lon, lat) => near('j', lon, lat, 4)[0]?.[2] ?? null,
     /**
      * 道 { pts, name, rivals } の行き先。pts は [経度, 緯度] の並び、rivals は同じ所から出るほかの道の線。

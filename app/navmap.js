@@ -2,6 +2,8 @@
 // 画面側（live.js）はこのモジュールの関数だけを使う。座標はすべて [経度, 緯度]。
 import { fetchData } from './net.js';
 import { navStyle, isNight } from './navstyle.js';
+import { senyoStyle, senyoFont, senyoPoiFilter, wantSenyo, SENYO_URL } from './senyo.js';
+import { partsProtocol } from './vendor/navi-map/web/parts.mjs';
 import { attachSigns, mergeJunctions } from './signs.js';
 import { DRIVE_TEXT_PX, DRIVE_SIGN_SCALE } from './drivelabels.js';
 
@@ -24,9 +26,13 @@ const COLORS = {
 export async function createNavMap(container, { center, zoom, region, onClick, onUserMove }) {
   const anno = await (await fetchData(new URL('./vendor/gsi/anno-layers.json', import.meta.url).href)).json();
   let dark = isNight();
-  const data = { real: EMPTY, region: EMPTY, detail: EMPTY, regs: EMPTY, narrow: EMPTY, alts: EMPTY, route: EMPTY, pick: EMPTY, pins: EMPTY, signs: EMPTY, drive: EMPTY };
+  ml.addProtocol('pmtiles', partsProtocol(SENYO_URL).tile);
+  // 関東は専用マップ、ほかは今までの地図（DEC-068）。senyo は今どちらか、senyoOff は専用マップを読めなかったので使わない時刻まで
+  let senyo = wantSenyo({ center, zoom, now: false }), senyoOff = 0, senyoWait = 30000, drivingStyle = false;
+  const baseStyle = () => (senyo ? senyoStyle({ dark, driving: drivingStyle }) : navStyle({ dark, anno }));
+  const data = { real: EMPTY, region: EMPTY, detail: EMPTY, regs: EMPTY, narrow: EMPTY, alts: EMPTY, route: EMPTY, pick: EMPTY, pins: EMPTY, signs: EMPTY, drive: EMPTY, ics: EMPTY };
   const map = new ml.Map({
-    container, style: navStyle({ dark, anno }), center, zoom, minZoom: 5, maxZoom: 19.5, maxPitch: 60,
+    container, style: baseStyle(), center, zoom, minZoom: 5, maxZoom: 19.5, maxPitch: 60,
     attributionControl: false, dragRotate: true, pitchWithRotate: true, hash: false,
     locale: { 'Map.Title': '地図', 'NavigationControl.ZoomIn': '拡大', 'NavigationControl.ZoomOut': '縮小', 'NavigationControl.ResetBearing': '北を上に戻す', 'Popup.Close': '閉じる', 'Marker.Title': '現在地', 'AttributionControl.ToggleAttribution': '出典を開く・閉じる', 'AttributionControl.MapFeedback': '地図の誤りを知らせる' },
   });
@@ -41,16 +47,18 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     const C = dark ? COLORS.night : COLORS.day;
     addDetailImages(map);
     for (const [id, d] of Object.entries(data)) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: d });
-    const add = (l, before) => { if (!map.getLayer(l.id)) map.addLayer(l, before && map.getLayer(before) ? before : undefined); };
+    // 専用マップでは、経路の線などを最初の文字の層の下に差し込む。書体は専用マップが持つものに替える
+    const firstText = senyo ? map.getStyle().layers.find((l) => l.type === 'symbol')?.id : null;
+    const add = (l, before) => { const at = senyo && before === 'road-name' ? firstText : before; if (!map.getLayer(l.id)) map.addLayer(senyo ? senyoFont(l) : l, at && map.getLayer(at) ? at : undefined); };
     // ---- 実際の幅の道路（16 以上。DEC-025）: 地図の道路より上、建物の立体・文字より下に入れる
     // MapLibre の 512 px タイルでは、緯度 35.47° の 1 px は 63,745 / 2^z m。幅 (m) をその値で割って px にする（札幌では 1 割ほど細く出る）
     const mpp = (z) => 63745 / 2 ** z;
     const wpx = (extra) => ['interpolate', ['exponential', 2], ['zoom'], 16, ['+', ['/', ['get', 'w'], mpp(16)], extra], 21, ['+', ['/', ['get', 'w'], mpp(21)], extra * 2]];
     const RC = (k) => (dark ? REAL_NIGHT : REAL_DAY)[k];
     const byCls = (key) => ['match', ['get', 'cls'], 'highway', RC('highway' + key), 'national', RC('national' + key), 'pref', RC('pref' + key), 'wide', RC('wide' + key), 'normal', RC('normal' + key), RC('narrow' + key)];
-    add({ id: 'real-case', type: 'line', source: 'real', minzoom: 16, layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['/', ['get', 'w'], 1] },
+    if (!senyo) add({ id: 'real-case', type: 'line', source: 'real', minzoom: 16, layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['/', ['get', 'w'], 1] },
       paint: { 'line-color': byCls('Case'), 'line-width': wpx(3), 'line-opacity': 1 } }, 'bldg-3d');
-    add({ id: 'real-fill', type: 'line', source: 'real', minzoom: 16, layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['/', ['get', 'w'], 1] },
+    if (!senyo) add({ id: 'real-fill', type: 'line', source: 'real', minzoom: 16, layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['/', ['get', 'w'], 1] },
       paint: { 'line-color': byCls(''), 'line-width': wpx(0), 'line-opacity': 1 } }, 'bldg-3d');
     add({ id: 'region', type: 'line', source: 'region', paint: { 'line-color': C.region, 'line-width': 1.5, 'line-dasharray': [3, 3], 'line-opacity': 0.7 } });
     add({ id: 'narrow', type: 'line', source: 'narrow', minzoom: 15, layout: { 'line-cap': 'round' },
@@ -76,14 +84,14 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     add({ id: 'road-shield', type: 'symbol', source: 'signs', minzoom: 9, filter: ['<=', ['get', 'z'], ['zoom']],
       layout: { 'icon-image': ['concat', 'sign-', ['get', 'sign'], N], 'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.72, 13, 0.86, 16, 1], 'icon-padding': 10, 'symbol-sort-key': ['get', 'o'] } });
     // いちばん拡大したときは画面に 1 つも入らないことがあるので、道に沿って足す（前もって決めた点が優先）
-    add({ id: 'road-shield-near', type: 'symbol', source: 'o', 'source-layer': 'transportation_name', minzoom: 16.4,
-      filter: ['all', ['has', 'ref'], ['<=', ['get', 'ref_length'], 3], ['in', ['get', 'class'], ['literal', ['trunk', 'primary', 'secondary']]]],
-      layout: { 'symbol-placement': 'line', 'symbol-spacing': 380, 'icon-image': ['concat', 'sign-', ['match', ['get', 'class'], 'trunk', 'nat-', 'pref-'], ['get', 'ref'], N], 'icon-rotation-alignment': 'viewport', 'icon-padding': 40 } }, 'road-shield');
+    add({ id: 'road-shield-near', type: 'symbol', minzoom: 16.4, ...(senyo ? { source: 'labels', 'source-layer': 'names', filter: ['all', ['has', 'num'], ['in', ['get', 'kind'], ['literal', ['nat', 'pref']]]] }
+      : { source: 'o', 'source-layer': 'transportation_name', filter: ['all', ['has', 'ref'], ['<=', ['get', 'ref_length'], 3], ['in', ['get', 'class'], ['literal', ['trunk', 'primary', 'secondary']]]] }),
+      layout: { 'symbol-placement': 'line', 'symbol-spacing': 380, 'icon-image': senyo ? ['concat', 'sign-', ['get', 'kind'], '-', ['get', 'num'], N] : ['concat', 'sign-', ['match', ['get', 'class'], 'trunk', 'nat-', 'pref-'], ['get', 'ref'], N], 'icon-rotation-alignment': 'viewport', 'icon-padding': 40 } }, 'road-shield');
     // IC・JCT・SA・PA の名前（国土地理院の注記）。全角の「ＩＣ」を半角にそろえる
     const T = ['get', 'vt_text'], ends = [['ＰＡＳＩＣ', ' PA スマートIC'], ['ＳＡＳＩＣ', ' SA スマートIC'], ['ＳＩＣ', ' スマートIC'], ['ＪＣＴ', ' JCT'], ['ＩＣ', ' IC'], ['ＳＡ', ' SA'], ['ＰＡ', ' PA']];
     const nameOf = ['case', ...ends.flatMap(([z, h]) => [['all', ['>', ['length', T], z.length], ['==', ['slice', T, ['-', ['length', T], z.length]], z]], ['concat', ['slice', T, 0, ['-', ['length', T], z.length]], h]]), T];
-    add({ id: 'ic-name', type: 'symbol', source: 'v', 'source-layer': 'Anno', minzoom: 10.5, filter: ['in', ['get', 'vt_code'], ['literal', [2941, 2942, 2943, 2944, 2945]]],
-      layout: { 'icon-image': `plate-green${N}`, 'icon-text-fit': 'both', 'icon-text-fit-padding': [1, 3, 1, 3], 'text-field': nameOf, 'text-font': ['Noto Sans Bold'],
+    add({ id: 'ic-name', type: 'symbol', minzoom: 10.5, ...(senyo ? { source: 'ics' } : { source: 'v', 'source-layer': 'Anno', filter: ['in', ['get', 'vt_code'], ['literal', [2941, 2942, 2943, 2944, 2945]]] }),
+      layout: { 'icon-image': `plate-green${N}`, 'icon-text-fit': 'both', 'icon-text-fit-padding': [1, 3, 1, 3], 'text-field': senyo ? ['get', 'name'] : nameOf, 'text-font': ['Noto Sans Bold'],
         'text-size': ['interpolate', ['linear'], ['zoom'], 10.5, 10, 14, 12], 'text-max-width': 20, 'text-padding': 8 },
       paint: { 'text-color': dark ? '#f0ece0' : '#ffffff' } });
     add({ id: 'd-isec', type: 'symbol', source: 'detail', minzoom: 15, filter: ['==', ['get', 'kind'], 'isec'],
@@ -140,11 +148,11 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     vis('poi-parking', !driving && mode.poiKinds.includes('parking'));
     if (map.getLayer('poi-drive')) {
       const kinds = mode.poiKinds.filter((k) => k !== 'parking');
-      map.setFilter('poi-drive', ['any', ['all', ['==', ['get', 'class'], 'fuel'], ['literal', kinds.includes('fuel')]],
+      map.setFilter('poi-drive', senyo ? senyoPoiFilter(kinds) : ['any', ['all', ['==', ['get', 'class'], 'fuel'], ['literal', kinds.includes('fuel')]],
         ['all', ['in', ['get', 'subclass'], ['literal', ['convenience', 'supermarket']]], ['literal', kinds.includes('grocery')]]]);
     }
     // 走行中の名前と番号は、経路の上と曲がる先だけ（DEC-040）。周りの道の名前・町名・駅・店の名前は消す
-    for (const id of ['label-quarter', 'water-name', 'road-name', 'station', 'poi-info', 'road-shield-near', 'd-speed', 'closed-sign']) vis(id, !driving);
+    for (const id of ['label-quarter', 'water-name', 'road-name', ...(senyo ? [] : ['station']), 'poi-info', 'road-shield-near', 'd-speed', 'closed-sign']) vis(id, !driving);
     for (const id of ['drive-road', 'drive-sign']) vis(id, driving);
     vis('ic-name', !driving || mode.highway); // IC・JCT・SA・PA の名前は、高速を走っているときだけ
     vis('oneway', !(driving && mode.highway)); // 高速の本線はどこも一方通行なので出さない
@@ -162,6 +170,18 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
       map.setPaintProperty(l.id, 'line-opacity', hideBaseRoads ? ['step', ['zoom'], 1, 16, 0] : 1);
     }
   };
+  /** 地図の土台を今の場所・場面に合わせる。重ねた経路や印は data に持っているので、描き直したあとに同じものを載せる */
+  const restyle = () => map.setStyle(baseStyle(), { diff: false });
+  const chooseBase = () => {
+    const b = map.getBounds(), c = map.getCenter(), want = Date.now() >= senyoOff && wantSenyo({ center: [c.lng, c.lat], bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], zoom: map.getZoom(), now: senyo });
+    if (want !== senyo) { senyo = want; restyle(); }
+  };
+  map.on('moveend', chooseBase);
+  // 専用マップの目次が読めないときは、今までの地図に戻す（1 枚だけの失敗では戻さない）。戻す時間は 1 分から始め、続けて読めないたびに倍にする（30 分まで）
+  map.on('error', (e) => {
+    console.warn('地図', e.sourceId ?? '', e.error?.message ?? e);
+    if (senyo && !e.tile && ['base', 'roads', 'labels'].includes(e.sourceId)) { senyoWait = Math.min(senyoWait * 2, 1800000); senyoOff = Date.now() + senyoWait; senyo = false; setTimeout(restyle); }
+  });
   map.on('style.load', () => { addOverlays(); applyMode(); applyBaseRoads(); });
   // 'load' は外の地図サーバーのタイルがそろうまで来ない。つながらないと操作画面まで出なくなるので、層の準備ができたら先へ進む（DEC-048）
   await new Promise((r) => map.once('style.load', r));
@@ -185,9 +205,11 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     get dark() { return dark; },
     /** いまの地図の線の色（凡例を地図と同じ色にするため） */
     get colors() { return dark ? COLORS.night : COLORS.day; },
-    setDark(v) { if (v === dark) return; dark = v; map.setStyle(navStyle({ dark, anno }), { diff: false }); },
+    setDark(v) { if (v === dark) return; dark = v; restyle(); },
     setPins(from, to, vias = []) { set('pins', { type: 'FeatureCollection', features: [from && point(from, { kind: 'from' }), ...vias.map((v, i) => point(v, { kind: 'via', no: String(i + 1) })), to && point(to, { kind: 'to' })].filter(Boolean) }); },
     setDetail(feats) { set('detail', { type: 'FeatureCollection', features: mergeJunctions(feats) }); },
+    /** 専用マップに出す IC・JCT・SA・PA の名前（exits.js の placeNames） */
+    setPlaces(list) { set('ics', { type: 'FeatureCollection', features: list.map((p) => point([p.lon, p.lat], { name: p.name })) }); },
     /** 道路番号の標識（unpackSigns の結果） */
     setSigns(fc) { set('signs', fc); },
     setRealRoads(feats) {
@@ -240,7 +262,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     /** 走行中は、経路の外の「狭い道」の色を消す（経路上の狭い道は注意として出す） */
     setNarrowVisible(v) { narrowOn = v; if (map.getLayer('narrow')) map.setLayoutProperty('narrow', 'visibility', v ? 'visible' : 'none'); },
     /** 走行中の表示に切り替える */
-    setDriving(on) { mode.driving = on; mode.highway = false; applyMode(); },
+    setDriving(on) { const changed = on !== drivingStyle; mode.driving = on; mode.highway = false; drivingStyle = on; if (senyo && changed) restyle(); else applyMode(); },
     /** 高速道路の上を走っているか（IC などの名前を出すかを決める） */
     setOnHighway(on) { if (on === mode.highway) return; mode.highway = on; applyMode(); },
     /** 走行中に出す名前と番号（driveLabels の結果） */
@@ -248,7 +270,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     /** 設定: 施設アイコンの種類（fuel・grocery・parking）、北を上、立体の建物 */
     setOptions(o) { Object.assign(mode, o); applyMode(); },
     /** 交差点の拡大図（小窓）を作る */
-    createInset(el) { return createInset(el, () => ({ dark, anno })); },
+    createInset(el) { return createInset(el, () => ({ key: `${dark}|${senyo}`, dark, style: senyo ? senyoStyle({ dark }) : navStyle({ dark, anno }) })); },
     resetView() { map.easeTo({ bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 500 }); },
     onAltClick: null,
   };
@@ -291,17 +313,17 @@ function addDetailImages(map) {
 // ---------------------------------------------------------------- 交差点の拡大図（小窓）
 // 曲がる交差点を真上から拡大し、入ってくる向きを下にして経路を描く。車線の絵の代わり（車線のデータはまだない）
 function createInset(el, styleOf) {
-  let m = null, ready = null, lastDark = null;
+  let m = null, ready = null, lastKey = null;
   const ensure = () => {
-    const { dark, anno } = styleOf();
-    if (m && lastDark === dark) return ready;
+    const { dark, style, key } = styleOf();
+    if (m && lastKey === key) return ready;
     m?.remove();
-    lastDark = dark;
-    m = new ml.Map({ container: el, style: navStyle({ dark, anno }), interactive: false, attributionControl: false, center: [139.5, 35.47], zoom: 18, fadeDuration: 0 });
+    lastKey = key;
+    m = new ml.Map({ container: el, style, interactive: false, attributionControl: false, center: [139.5, 35.47], zoom: 18, fadeDuration: 0 });
     ready = new Promise((r) => m.once('style.load', () => {
       m.setLayoutProperty('bldg-3d', 'visibility', 'none');
       m.setLayerZoomRange('bldg', 14, 24);
-      for (const l of m.getStyle().layers) if (l.id.startsWith('label') || l.id.startsWith('poi') || l.id === 'road-name' || l.id === 'station') m.setLayoutProperty(l.id, 'visibility', 'none');
+      for (const l of m.getStyle().layers) if (l.type === 'symbol' && (key.endsWith('|true') || l.id.startsWith('label') || l.id.startsWith('poi') || l.id === 'road-name' || l.id === 'station')) m.setLayoutProperty(l.id, 'visibility', 'none');
       m.addSource('r', { type: 'geojson', data: EMPTY });
       m.addLayer({ id: 'r-case', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? '#0f1115' : '#ffffff', 'line-width': 16 } });
       m.addLayer({ id: 'r', type: 'line', source: 'r', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? '#b3dbd7' : '#10218b', 'line-width': 10 } });

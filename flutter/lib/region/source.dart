@@ -76,3 +76,6 @@ final _json = utf8.decoder.fuse(json.decoder);
 
 /// JSON を読む。縮めてあれば（gzip）戻す。通信の途中でもう戻っていることもあるので、中身の印で見分ける
 J decodeJson(Uint8List b) => _json.convert(b.length > 2 && b[0] == 0x1f && b[1] == 0x8b ? const GZipDecoder().decodeBytes(b) : b) as J;
+
+/// 並びの JSON を読む（縮めてあっても読める）
+List jsonList(Uint8List b) => jsonDecode(utf8.decode(b.length > 2 && b[0] == 0x1f && b[1] == 0x8b ? const GZipDecoder().decodeBytes(b) : b)) as List;

@@ -11,6 +11,7 @@ import 'package:navi/engine/router.dart';
 import 'package:navi/engine/scoring.dart';
 import 'package:navi/guide/drive.dart';
 import 'package:navi/guide/exits.dart';
+import 'package:navi/guide/plan.dart';
 import 'package:navi/guide/stops.dart';
 import 'package:navi/guide/voice.dart';
 import 'package:navi/region/closures.dart';
@@ -198,7 +199,12 @@ void main() {
         var first = true;
         for (final r in jList(g['routes'])) {
           final v = r['vehicle'] as J, vehicle = Vehicle(id: '', name: '', lengthM: d(v['lengthM']), widthM: d(v['widthM']), heightM: d(v['heightM']), minTurnRadiusM: d(v['minTurnRadiusM']));
-          final trip = planTrip(net, points.first, points.last, vehicle, options, params, traffic: g['traffic'] as String, vias: points.sublist(1, points.length - 1));
+          final trip = planTrip(net, points.first, points.last, vehicle, options, params, traffic: g['traffic'] as String, vias: points.sublist(1, points.length - 1),
+            passing: {
+              for (final (i, p) in jList(g['points']).indexed)
+                if (p['stayMin'] == 0) i - 1,
+            },
+          );
           if (first) {
             expect({for (final e in linkItems.entries) e.key: sum(net.links, e.value), '交差点': sum(net.nodes, nodeItems)}, sums);
             first = false;
@@ -220,6 +226,31 @@ void main() {
             ];
             expect(voices, want['voices']);
             expect(m.legs.fold(0.0, (t, l) => t + l.timeS), closeTo(trip.plan.candidates.first.r.timeS, 0.01));
+          }
+          if (r['plan'] case final J want) {
+            final legs = legsOf(net.graph, trip.plan.candidates.first.r, trip.stops, (l) => resolveWidth(l, vehicle, params).level, params), ps = jList(g['points']);
+            expect(legs.length, (want['legs'] as List).length);
+            for (final (i, l) in legs.indexed) {
+              final w = (want['legs'] as List)[i] as List;
+              expect([l.timeS, l.distanceM, l.narrowM, l.rights], [for (final v in w) closeTo(d(v), 0.5)]);
+            }
+            for (final t in jList(want['tables'])) {
+              final tt = timetable(legs, [for (final p in ps.sublist(1, ps.length - 1)) p['stayMin'] as int], PlanWhen(t['kind'] as String, DateTime.parse(t['at'] as String).toLocal()), DateTime(2027)), x = darkDrive(tt, points.last);
+              Object ms(DateTime? a) => a?.millisecondsSinceEpoch ?? -1;
+              Matcher near(dynamic v, [int e = 1000]) => closeTo(d(v ?? -1), e);
+              expect([ms(tt.start), ms(tt.end)], [near(t['start']), near(t['end'])]);
+              expect([for (final r in tt.rows) ...[ms(r.arrive), ms(r.leave)]], [for (final r in t['rows'] as List) for (final v in r as List) near(v)]);
+              expect([ms(x.sunset), ms(x.from), x.darkMin, x.earlierMin], [near(t['sunset']), near(t['from'], 60000), t['darkMin'], t['earlierMin']], reason: '${t['at']}');
+            }
+            if (want['order'] case final J o) {
+              final got = (await bestOrder(prepare(net.graph, vehicle, trip.options, params, trip.stops), trip.stops, (_, _) async => true))!;
+              for (final (a, k) in [(got.best, 'best'), (got.current, 'current')]) {
+                final w = o[k] as J;
+                expect(a.order, w['order']);
+                expect([a.timeS, a.narrowM, a.rights, a.yen, a.cost], [for (final k in ['timeS', 'narrowM', 'rights', 'yen', 'cost']) closeTo(d(w[k]), 1)], reason: k);
+              }
+              expect((got.count, tradeoff(got.best, got.current)), (o['count'], o['text']));
+            }
           }
           final want = jList(r['candidates']);
           expect(trip.plan.candidates.map((c) => c.id), want.map((c) => c['id']));

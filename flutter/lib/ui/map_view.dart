@@ -11,6 +11,7 @@ import '../guide/controller.dart';
 import '../km1/km1_icons_b.dart';
 import '../km1/km1_theme.dart';
 import '../km1/km1_widgets.dart';
+import '../region/search.dart';
 import '../region/util.dart';
 import '../state.dart';
 import 'road_info_view.dart';
@@ -47,6 +48,22 @@ class _MapViewState extends ConsumerState<MapView> {
     ctl.value = Matrix4.identity()
       ..translateByDouble(to(at.dx, _size.width), to(at.dy, _size.height), 0, 1)
       ..scaleByDouble(k, k, 1, 1);
+  }
+
+  /// 押した場所を、出発地・寄る所・目的地にするボタン（都市圏）
+  List<Widget> Function(BuildContext) _choose(NaviState st, Offset at, List<double> origin, J? road) {
+    final lon = origin[0] + at.dx / mLonAt(origin[1]), lat = origin[1] + at.dy / mLat, name = road?['name'] as String?;
+    final p = GeoPlace(name == null || name.isEmpty ? '地図で選んだ地点' : '$nameの地点', '地図で選んだ場所（北緯 ${lat.toStringAsFixed(4)}、東経 ${lon.toStringAsFixed(4)}）', lon, lat);
+    return (ctx) => [
+      for (final (role, text) in [if (st.geoVias.length < maxVias) ('via', 'ここに寄る'), ('dest', '目的地にする'), ('origin', '出発地にする')])
+        OutlinedButton(
+          onPressed: () {
+            Navigator.pop(ctx);
+            ref.read(naviProvider.notifier).placeOnMap(role, p);
+          },
+          child: Text(text),
+        ),
+    ];
   }
 
   @override
@@ -123,9 +140,10 @@ class _MapViewState extends ConsumerState<MapView> {
                         // 道路を押すと詳しい情報を出す（DEC-031）。指の大きさ（約 24 px）を拡大率で割って地図の座標にする
                         final z = ctl.value.getMaxScaleOnAxis();
                         final link = fit.nearestLink(st.graph, e.localPosition, 24 / z);
-                        if (link == null) return;
-                        final onRoute = sel?.r.arcs.where((a) => a.linkId == link['id']).firstOrNull;
-                        showRoadSheet(context, link, st.vehicle, st.b.params, dir: onRoute?.dir);
+                        final o = st.trip?.origin, free = o != null && !driving && (st.screen == Screen.compare || st.screen == Screen.search);
+                        if (link == null && !free) return;
+                        final onRoute = sel?.r.arcs.where((a) => a.linkId == link?['id']).firstOrNull;
+                        showRoadSheet(context, link, st.vehicle, st.b.params, dir: onRoute?.dir, actions: free ? _choose(st, fit.at(e.localPosition), o, link) : null);
                       },
                       child: ValueListenableBuilder<Set<String>>(
                         valueListenable: pickedRoad,
@@ -303,6 +321,8 @@ class _Fit {
   }
 
   Offset p(J n) => Offset(ox + (d(n['x']) - minX) * scale, oy + (maxY - d(n['y'])) * scale);
+  /// 画面の位置の、道路網の座標
+  Offset at(Offset p) => Offset(minX + (p.dx - ox) / scale, maxY - (p.dy - oy) / scale);
   Offset xy(num x, num y) => Offset(ox + (x - minX) * scale, oy + (maxY - y) * scale);
 
   /// 押した位置にいちばん近い区間（画面の px で maxPx 以内）。同じくらいなら上位の種別を選ぶ

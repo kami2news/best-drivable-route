@@ -10,10 +10,12 @@ import { buildDriveModel, driveState, nextVoice, subText } from '../app/guidance
 import { loadStops, classifyStops } from '../app/stops.js';
 import { loadExits, nameExits } from '../app/exits.js';
 import { toLonLat } from '../app/loader.js';
+import { bestOrder, darkDrive, legsOf, timetable, tradeoff } from '../app/plan.js';
+import { resolveWidth } from '../engine/scoring.js';
 import { VEHICLE_SPECS, specToVehicle } from '../data/vehicles.js';
 
 const ALPHARD = specToVehicle(VEHICLE_SPECS.find((s) => s.id === 'toyota-alphard'));
-// [名前, 出発地, 目的地, 混雑, 経路の設定, 寄る所]。寄る所を文字で書くと、その名前のサービスエリア
+// [名前, 出発地, 目的地, 混雑, 経路の設定, 寄る所]。寄る所を文字で書くと、その名前のサービスエリア。3 つめの 0 は「通るだけ」
 const CASES = [
   ['札幌駅→小樽駅', [141.3508, 43.0686], [140.9936, 43.1975], 'day'],
   ['札幌 円山→白石', [141.3180, 43.0550], [141.4040, 43.0480], 'peak'],
@@ -29,6 +31,7 @@ const CASES = [
   ['名古屋駅→大阪駅（都市圏またぎ）', [136.8816, 35.1709], [135.4959, 34.7025], 'day'],
   ['札幌駅→円山→手稲→小樽駅（寄る所 2 つ）', [141.3508, 43.0686], [140.9936, 43.1975], 'day', {}, [[141.3180, 43.0550], [141.2450, 43.1220]]],
   ['鶴ヶ峰→海老名SA→御殿場', [139.5455, 35.4745], [138.9350, 35.3000], 'day', {}, ['海老名SA']],
+  ['鶴ヶ峰→和田町（通るだけ）→二俣川→横浜駅（順番の比べ）', [139.5455, 35.4745], [139.6225, 35.4660], 'day', {}, [[139.5860, 35.4670, 0], [139.5323, 35.4633], [139.5990, 35.4480]]],
   ['御殿場→海ほたる→海老名SA', [138.9350, 35.3000], '海老名SA', 'day', {}, [[139.8755, 35.4640]]],
 ];
 const DATE = '2026-12-30T10:00:00+09:00';
@@ -67,17 +70,27 @@ async function drive(net, route, vehicle) {
   for (let a = 0; a < model.totalM; a += 25) { const t = nextVoice(driveState(model, a), spoken, { speedKmh: model.linksAlong.find((x) => x.at1 >= a)?.link.speedKmh ?? 40, now: '07:40' }); if (t) voices.push(`${a}:${t}`); }
   return { totalM: model.totalM, before, steps: model.steps.map((x) => [x.kind, x.maneuver, Math.round(x.at), x.text, subText(x), x.merged ? 1 : 0]), hazards: model.hazards.map((h) => [h.kind, Math.round(h.at0), Math.round(h.at1), h.mine ?? null, !!h.voice, !!h.hidden]), voices };
 }
+/** 行程の時刻・夜の運転・順番の比べ（flutter/lib/guide/plan.dart） */
+async function plan(net, trip, vehicle, vias, to) {
+  const c = trip.res.candidates[0], legs = legsOf(net.graph, c, trip.nodes, (l) => resolveWidth(l, vehicle).level), sum = (x) => ({ order: x.order, timeS: x.timeS, narrowM: x.narrowM, rights: x.rights, yen: x.yen, cost: x.cost });
+  const tables = [['depart', '2027-01-12T15:40:00+09:00'], ['arrive', '2027-06-20T19:30:00+09:00'], ['depart', '2027-03-01T05:00:00+09:00']].map(([kind, at]) => {
+    const tt = timetable(legs, vias.map((v) => v.stayMin), { kind, at: new Date(at) }), x = darkDrive(tt, to.lat, to.lon);
+    return { kind, at, start: +tt.start, end: +tt.end, rows: tt.rows.map((r) => [r.arrive ? +r.arrive : null, r.leave ? +r.leave : null]), darkMin: x.darkMin, from: x.from ? +x.from.at : null, sunset: +x.sunset, earlierMin: x.earlierMin };
+  });
+  const o = vias.length > 1 ? await bestOrder(net, trip) : null, as = (x) => ({ timeS: x.timeS, tollYen: x.yen, narrowM: x.narrowM, rightTurns: x.rights, unsignalRight: 0 });
+  return { legs: legs.map((l) => [l.timeS, l.distanceM, l.narrowM, l.rights]), tables, order: o && { best: sum(o.best), current: sum(o.current), count: o.count, text: tradeoff(as(o.best), as(o.current)).text.replaceAll('\u00a0', ' ') } };
+}
 const areas = await loadServiceAreas(new URL('../', import.meta.url).href, fetchFn);
-const spot = (p) => { if (typeof p !== 'string') return { lon: p[0], lat: p[1] }; const a = areas.find((x) => x[2] === p); return { lon: a[0], lat: a[1], label: p, sides: a[4] }; };
+const spot = (p) => { if (typeof p !== 'string') return { lon: p[0], lat: p[1], ...(p.length > 2 ? { stayMin: p[2] } : {}) }; const a = areas.find((x) => x[2] === p); return { lon: a[0], lat: a[1], label: p, sides: a[4] }; };
 const one = async ([name, from, to, traffic, options = {}, via = []]) => {
-  const vias = via.map(spot), points = [spot(from), ...vias, spot(to)], t0 = performance.now();
+  const vias = via.map(spot).map((v) => ({ stayMin: 20, ...v })), points = [spot(from), ...vias, spot(to)], t0 = performance.now();
   const net = await loadRegionChunks(points, { fetchFn, base: new URL('../', import.meta.url).href, date: new Date(DATE) });
   net.graph = new RoadGraph(net.area); net.areas = areas;
   const t1 = performance.now(), routes = [];
   for (const [car, vehicle] of [['freed', DEFAULT_VEHICLE], ['alphard', ALPHARD]]) {
-    const { res, nodes } = planTrip(net, points[0], points.at(-1), vehicle, options, { traffic, vias: vias.map((v) => ({ ...v, stayMin: 20 })) });
+    const trip = planTrip(net, points[0], points.at(-1), vehicle, options, { traffic, vias }), { res, nodes } = trip;
     const rec = res.candidates?.[0];
-    routes.push({ car, vehicle, drive: rec ? await drive(net, rec, vehicle) : null, stops: nodes, ok: res.ok, candidates: (res.candidates ?? []).map((c) => ({ id: c.id, signature: c.signature, distanceM: c.distanceM, timeS: c.timeS, load: c.load, tollYen: c.tollYen, legStarts: c.legStarts, steps: vias.length ? null : buildGuidance(net.graph, c).map((x) => x.text) })) });
+    routes.push({ car, vehicle, plan: rec ? await plan(net, trip, vehicle, vias, points.at(-1)) : null, drive: rec ? await drive(net, rec, vehicle) : null, stops: nodes, ok: res.ok, candidates: (res.candidates ?? []).map((c) => ({ id: c.id, signature: c.signature, distanceM: c.distanceM, timeS: c.timeS, load: c.load, tollYen: c.tollYen, legStarts: c.legStarts, steps: vias.length ? null : buildGuidance(net.graph, c).map((x) => x.text) })) });
   }
   if (dump > 0) fs.writeFileSync('/tmp/region-js.txt', net.area.links.map((l) => [l.id, ...Object.values(LINK).flatMap((f) => f(l))].join('|')).sort().join('\n'));
   console.log(name, net.area.links.length, `読み込み ${Math.round(t1 - t0)} ms・経路 ${Math.round(performance.now() - t1)} ms`);

@@ -114,9 +114,10 @@ class RoadInfoView extends StatelessWidget {
 }
 
 /// 道路の情報をシートで出す（地図で道路を押したとき）
-Future<void> showRoadSheet(BuildContext context, J link, Vehicle v, J params, {String? dir}) {
-  pickedRoad.value = {link['id'] as String};
-  final info = roadInfo(link, v, params, dir: dir);
+/// link が null なら道路のない所で、actions（その場所でできること）だけを出す
+Future<void> showRoadSheet(BuildContext context, J? link, Vehicle v, J params, {String? dir, List<Widget> Function(BuildContext)? actions}) {
+  pickedRoad.value = {if (link != null) link['id'] as String};
+  final info = link == null ? null : roadInfo(link, v, params, dir: dir);
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -126,7 +127,19 @@ Future<void> showRoadSheet(BuildContext context, J link, Vehicle v, J params, {S
         constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.7),
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(Km1Space.lg, 0, Km1Space.lg, Km1Space.lg),
-          child: Semantics(container: true, label: '道路の情報', child: RoadInfoView(info: info)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (actions != null) ...[
+                Text('この場所を', style: Km1Text.body1Strong.copyWith(color: ctx.km1.ink)),
+                const SizedBox(height: Km1Space.sm),
+                Wrap(spacing: Km1Space.sm, runSpacing: Km1Space.sm, children: actions(ctx)),
+                const SizedBox(height: Km1Space.lg),
+              ],
+              if (info != null) Semantics(container: true, label: '道路の情報', child: RoadInfoView(info: info)),
+            ],
+          ),
         ),
       ),
     ),

@@ -8,6 +8,7 @@ import '../engine/core.dart';
 import '../engine/router.dart';
 import '../engine/scoring.dart';
 import '../guide/controller.dart';
+import '../guide/plan.dart';
 import '../km1/km1_icons_b.dart';
 import '../km1/km1_theme.dart';
 import '../km1/km1_widgets.dart';
@@ -16,11 +17,13 @@ import '../region/search.dart';
 import '../region/source.dart';
 import '../roadinfo.dart';
 import '../state.dart';
+import 'plan_view.dart';
 import 'road_info_view.dart';
 
 String fmtKm(double m) => (m / 1000).toStringAsFixed(1);
 String fmtDist(double m) => m >= 1000 ? '${fmtKm(m)} km' : '${(m / 10).round() * 10} m';
 String clock(DateTime t) => '${t.hour}:${t.minute.toString().padLeft(2, '0')}';
+String dayClock(DateTime t) => '${DateUtils.isSameDay(t, DateTime.now()) ? '' : '${t.month}/${t.day} '}${clock(t)}';
 String yen(double y) => y.round().toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 
 /// パネルの形：上に題名、中身はスクロール、下に操作の帯
@@ -413,7 +416,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
                 ),
               ),
             const SizedBox(height: Km1Space.sm),
-            const Hint('「選んでいる側」の付いたほうを、下の検索で決めます。違う都市圏どうしも選べます（間は高速道路を通ります）。'),
+            const Hint('「選んでいる側」の付いたほうを、下の検索で決めます。違う都市圏どうしも選べます（間は高速道路を通ります）。経路を出したあとは、地図を押して選ぶこともできます。'),
           ]),
           Section('場所を探す', _metroSearch(n, st.pick)),
         ] else if (st.def.pickOnMap)
@@ -561,7 +564,7 @@ class _ComparePanelState extends ConsumerState<ComparePanel> {
             for (final e in ((params['narrow'] as J)['policy'] as J).entries) e.key: (e.value as J)['label'] as String,
           }, (v) => n.setOptions(st.options.copyWith(narrowPolicy: v))),
           const SizedBox(height: Km1Space.md),
-          _DepartField(st: st),
+          if (!st.def.metro) _DepartField(st: st),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: st.options.useExpressway,
@@ -581,12 +584,12 @@ class _ComparePanelState extends ConsumerState<ComparePanel> {
             Alert(kind: 'warning', title: '${x.name}は冬期閉鎖中です', text: '${x.label.replaceAll(' 冬期閉鎖', '')}の予定です（${x.estimated ? '前の冬の日付から推定' : '県の発表'}）。閉鎖区間の手前までの経路を出しています。')
           else if (st.trip!.between.isNotEmpty)
             Alert(kind: 'info', title: '冬期閉鎖の道を避けています', text: st.trip!.between.take(3).map((x) => '${x.name} ${x.label.replaceAll(' 冬期閉鎖', '')}').join('、')),
-          if (st.geoVias.isNotEmpty) const Hint('寄る所にいる時間は、所要時間と到着の見込みに入れていません。'),
           for (final (side, m) in [('出発地', st.trip!.snapFromM), for (final (i, m) in st.trip!.snapViasM.indexed) (st.geoVias[i].name, m), ('目的地', st.trip!.snapToM)])
             if (m > 300) Alert(kind: 'info', title: '$sideは、車で行き来できる道から約 ${fmtDist(m)} 離れています', text: 'いちばん近い道の上の交差点で計算しています。'),
         ],
         if (stale && !busy && r != null) const Alert(kind: 'warning', title: '条件が変わりました。', text: '再計算すると、候補と所要時間に反映されます。案内は再計算のあとに始められます。'),
         if (r != null && !r.ok) Alert(kind: 'danger', title: r.message),
+        if (st.def.metro) PlanSection(st: st),
         if (r != null && r.ok)
           Section('候補の比較', [
             for (final cand in r.candidates)
@@ -730,7 +733,7 @@ class CandCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.km1;
     final r = cand.r;
-    final arrive = DateTime.now().add(Duration(seconds: r.timeS.round()));
+    final now = DateTime.now(), tt = st.timetableOf(cand, now), arrive = tt?.end ?? now.add(Duration(seconds: r.timeS.round()));
     final same = cand.sameAs == null ? null : st.candidates.where((x) => x.id == cand.sameAs).firstOrNull;
     final conf = {'高': Km1BadgeAppearance.success, '中': Km1BadgeAppearance.warning, '低': Km1BadgeAppearance.danger}[r.confidence]!;
     Widget num(String label, String value, String unit, [String? sub]) => Column(
@@ -790,7 +793,7 @@ class CandCard extends StatelessWidget {
                   spacing: Km1Space.xl,
                   runSpacing: Km1Space.sm,
                   children: [
-                    num('所要時間', '${cand.timeMin}', '分', '${clock(arrive)} 着'),
+                    num(st.geoVias.isEmpty ? '所要時間' : '運転の時間', '${cand.timeMin}', '分', st.when.kind == 'arrive' && tt != null ? '${dayClock(tt.start)} に出る' : '${dayClock(arrive)} 着${(tt?.stayMin ?? 0) > 0 ? '（寄る所に ${hoursText(tt!.stayMin)}）' : ''}'),
                     num('距離', fmtKm(r.distanceM), 'km'),
                     num('料金${r.tollYen > 0 ? (st.options.hasEtc ? '（ETC）' : '（現金）') : ''}', yen(r.tollYen), '円'),
                     num('運転負荷', r.load.toStringAsFixed(1), '点'),

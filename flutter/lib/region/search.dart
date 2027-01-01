@@ -6,6 +6,7 @@ import 'package:unorm_dart/unorm_dart.dart' show nfkc;
 
 import '../engine/core.dart';
 import 'source.dart';
+import '../guide/plan.dart';
 import 'util.dart';
 
 final _kana = RegExp('[ァ-ヶ]'), _ke = RegExp('[ヶケヵカヶがゖゕ]'), _skip = RegExp(r'[\s\-‐‑–—ー－・･.,、。()（）「」『』]');
@@ -14,7 +15,9 @@ final _kana = RegExp('[ァ-ヶ]'), _ke = RegExp('[ヶケヵカヶがゖゕ]'), _
 String norm(String s) => nfkc(s).toLowerCase().replaceAllMapped(_kana, (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - 0x60)).replaceAll(_ke, 'け').replaceAll(_skip, '');
 
 class GeoPlace extends LonLat {
-  const GeoPlace(this.name, this.sub, super.lon, super.lat, [this.sides]);
+  const GeoPlace(this.name, this.sub, super.lon, super.lat, [this.sides, this.stayMin = defaultStay]);
+  GeoPlace withStay(int min) => GeoPlace(name, sub, lon, lat, sides, min);
+  final int stayMin; // 寄る所にいる時間（分）。0 は通るだけ
   final String name, sub;
   final List<List<double>>? sides; // サービスエリアの、上り・下りごとの入口と出口（AreaSpot.sides）
 }

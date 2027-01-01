@@ -11,6 +11,7 @@ import 'package:navi/engine/router.dart';
 import 'package:navi/engine/scoring.dart';
 import 'package:navi/guide/controller.dart';
 import 'package:navi/guide/device.dart';
+import 'package:navi/guide/plan.dart';
 import 'package:navi/guide/session.dart';
 import 'package:navi/km1/km1_widgets.dart';
 import 'package:navi/main.dart';
@@ -22,6 +23,7 @@ import 'package:navi/region/source.dart';
 import 'package:navi/region/trip.dart';
 import 'package:navi/region/util.dart';
 import 'package:navi/state.dart';
+import 'package:navi/ui/map_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<({int status, Uint8List body})> fromDisk(Uri u) async {
@@ -152,6 +154,81 @@ void main() {
     expect(speaker.said, containsAllInOrder(['手稲駅に着きました', '目的地へ向かいます', '目的地に到着しました。案内を終了します']));
     expect(find.textContaining('小樽駅に到着しました'), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('行程: いる時間と出る時刻で着く時刻が変わり、回る順番を比べ、地図を押して足せる', (t) async {
+    await pump(t, RegionSource(get: fromDisk, waits: const []));
+    final n = store(t)..setArea('metro');
+    Future<void> settled() async {
+      await t.pump();
+      await until(t, () => state(t).loading == null && state(t).order?.text == null);
+      await t.pumpAndSettle();
+      expect((t.takeException(), state(t).error), (null, null));
+    }
+
+    n.setPick('origin');
+    n.setGeo(const GeoPlace('札幌駅', '', 141.3508, 43.0686));
+    n.setGeo(const GeoPlace('小樽駅', '', 140.9936, 43.1975));
+    for (final p in const [GeoPlace('手稲', '', 141.2450, 43.1220), GeoPlace('円山', '', 141.3180, 43.0550)]) {
+      n.setPick('via');
+      n.setGeo(p);
+    }
+    n.decide();
+    await settled();
+    // 冬の夕方（日本の 15 時に出る）の計画。夜の運転を前もって知らせる
+    final day = DateTime.now().add(const Duration(days: 3));
+    n.setWhen(PlanWhen('depart', DateTime.utc(day.year, 12, 20, 6).toLocal()));
+    await settled();
+    Timetable tt() => state(t).timetableOf(state(t).selectedRoute, DateTime.now())!;
+    final before = tt();
+    expect((before.rows.length, before.stayMin), (4, 30));
+    expect(before.end.difference(before.start).inSeconds, closeTo(before.driveS + 1800, 2));
+    expect(find.textContaining('日の入り（'), findsOneWidget);
+    // いる時間だけなら計算し直さず、着く時刻だけ変わる
+    final trip = state(t).trip;
+    await t.tap(find.text('15 分いる').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('1 時間いる').last);
+    await t.pumpAndSettle();
+    expect((identical(state(t).trip, trip), tt().end.difference(before.end).inMinutes), (true, 45));
+    // 「通るだけ」にすると、経路も出し直す
+    n.setStay(1, 0);
+    await settled();
+    expect(identical(state(t).trip, trip), isFalse);
+    expect(state(t).stale, isFalse);
+    n.setStay(1, 15);
+    await settled();
+    // 順番の比べ
+    await t.ensureVisible(find.text('回る順番を比べる'));
+    await t.tap(find.text('回る順番を比べる'));
+    await settled();
+    expect((state(t).order!.reply!.count, state(t).order!.reply!.best.order.join()), (2, '21'));
+    expect(find.textContaining('円山 → 手稲 の順がおすすめです'), findsOneWidget);
+    await t.ensureVisible(find.text('この順番にする'));
+    await t.tap(find.text('この順番にする'));
+    await settled();
+    expect(state(t).geoVias.map((p) => (p.name, p.stayMin)), [('円山', 15), ('手稲', 60)]);
+    expect(state(t).order, isNull);
+    // 比べている途中で条件を変えたら、古い結果は出さない
+    unawaited(n.findOrder());
+    await t.pump();
+    n.setWhen(const PlanWhen.now());
+    await settled();
+    expect((state(t).order, state(t).result?.ok), (null, true));
+    // スマホの大きさでも崩れない
+    t.view.physicalSize = const Size(390, 844);
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    // 地図を押して寄る所に足す
+    await t.tapAt(t.getCenter(find.byType(MapView)));
+    await t.pumpAndSettle();
+    await t.tap(find.text('ここに寄る'));
+    await settled();
+    expect(state(t).geoVias.length, 3);
+    final p = state(t).geoVias.last;
+    expect(p.lon, inInclusiveRange(140.95, 141.45));
+    expect(p.lat, inInclusiveRange(43.0, 43.25));
+    expect(state(t).trip!.stops.length, 5);
   });
 
   testWidgets('通信が切れたら、分かる文を出して止まる。途中で戻ったら古い結果を出さない', (t) async {

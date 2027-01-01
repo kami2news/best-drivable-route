@@ -168,17 +168,22 @@ List<({String enter, String leave})> areaSides(RegionNet net, LonLat p) {
 }
 
 class Trip {
-  Trip({required this.plan, required this.from, required this.to, required this.stops, this.vias = const [], this.closedFrom, this.closedTo, required this.between});
+  Trip({required this.plan, required this.from, required this.to, required this.stops, this.options = const RouteOptions(), this.vias = const [], this.closedFrom, this.closedTo, required this.between});
   final Plan plan;
   final Snap from, to;
   final List<Snap> vias;
   final List<Object> stops; // 交差点の番号か、(入口, 出口) の組
+  final RouteOptions options; // 計算に使った条件（順番の比べでも使う）
 
   /// 区間の終わりごとに、そこが何番目の寄る所か。同じ交差点に付いた寄る所はまとめる（最後は目的地で、寄る所がなければ空）
   List<List<int>> get groups {
     final out = <List<int>>[];
     for (var i = 1; i < stops.length; i++) {
-      stops[i] == stops[i - 1] && out.isNotEmpty ? out.last.add(i - 1) : out.add([i - 1]);
+      if (stops[i] != stops[i - 1]) {
+        out.add([i - 1]);
+      } else if (out.isNotEmpty) {
+        out.last.add(i - 1);
+      }
     }
     return [for (final x in out) x.where((i) => i < stops.length - 2).toList()];
   }
@@ -200,7 +205,8 @@ List<Closure> closuresBetween(List<Closure> all, LonLat a, LonLat b) {
   ];
 }
 
-Trip planTrip(RegionNet net, LonLat from, LonLat to, Vehicle v, RouteOptions o, J params, {String traffic = 'free', List<LonLat> vias = const [], bool onExpressway = false}) {
+/// passing は、止まらずに通るだけの寄る所の番号（着いた向きのまま進む）
+Trip planTrip(RegionNet net, LonLat from, LonLat to, Vehicle v, RouteOptions o, J params, {String traffic = 'free', List<LonLat> vias = const [], Set<int> passing = const {}, bool onExpressway = false}) {
   final key = [v.widthM, v.heightM, v.lengthM, o.useExpressway, o.hasEtc, o.tollPolicy, o.narrowPolicy, o.departAt, o.ownReports.length].join(',');
   if (net.coreKey != key) {
     markCore(net, (l) => checkPassable(l, v, o, params).passable);
@@ -288,9 +294,10 @@ Trip planTrip(RegionNet net, LonLat from, LonLat to, Vehicle v, RouteOptions o, 
   // 寄る所では用事をするので、着いた向きに関係なく出られる
   final stay = o.copyWith(
     stay: {
-      for (final l in layers.sublist(1, layers.length - 1))
-        for (final q in l)
-          if (q.stop case final String id) id,
+      for (var i = 1; i < layers.length - 1; i++)
+        if (!passing.contains(i - 1))
+          for (final q in layers[i])
+            if (q.stop case final String id) id,
     },
   );
   var chosen = [for (final l in layers) l.first];
@@ -330,6 +337,7 @@ Trip planTrip(RegionNet net, LonLat from, LonLat to, Vehicle v, RouteOptions o, 
     to: chosen.last.snap,
     vias: [for (final q in chosen.sublist(1, chosen.length - 1)) q.snap],
     stops: stops,
+    options: stay,
     closedFrom: shutFrom,
     closedTo: shutTo,
     between: closuresBetween(net.closures, from, to),

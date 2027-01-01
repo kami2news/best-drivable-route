@@ -3,7 +3,7 @@
 //  - 海ほたるのような高速道路の施設: 近くに一般道がなく、高速道路の連絡路の端（構内の入口・出口）が近くにあれば、そこまで・そこからの経路にする
 import { checkPassable, DEFAULT_OPTIONS } from '../engine/index.js';
 import { planSteps, pathSteps, prepare, stopIn, stopOut } from '../engine/router.js';
-import { timeRuleActive, linkTimeS } from '../engine/scoring.js';
+import { timeRuleWithin, linkTimeS } from '../engine/scoring.js';
 import { PARAMS } from '../engine/params.js';
 import { applyTraffic } from '../prep/traffic.js';
 import { markCore, nearestNode } from './loader.js';
@@ -51,10 +51,33 @@ export async function planTripAsync(net, from, to, vehicle, options, opt, onStep
   return r.value;
 }
 
-function* tripSteps(net, from, to, vehicle, options, { onExpressway = false, traffic = 'free', vias = [] } = {}) {
-  const opts = { ...DEFAULT_OPTIONS, ...options }, key = [vehicle.widthM, vehicle.heightM, vehicle.lengthM, JSON.stringify(options)].join();
-  if (net.coreKey !== key) { markCore(net.area, (l) => checkPassable(l, vehicle, opts).passable); net.coreKey = key; }
-  if ((net.trafficPeriod ?? 'free') !== traffic) { applyTraffic(net.area, net.origin, net.traffic, traffic); net.trafficPeriod = traffic; }
+function* tripSteps(net, from, to, vehicle, options, opt = {}) {
+  const trip = yield* tripOnce(net, from, to, vehicle, options, opt);
+  if (trip.res.ok || !options.departAt) return trip;
+  // 出発地・目的地の前の道が、着くころに規制で通れない: その時間も通れる、いちばん近い交差点に付け直して 1 回だけ計算し直す（DEC-079）
+  const d = [from, ...(opt.vias ?? []), to].reduce((s, p, i, a) => s + (i ? Math.hypot((p.lon - a[i - 1].lon) * 90600, (p.lat - a[i - 1].lat) * 111320) : 0), 0), lateS = (d / 1000) * 240 + 900 + (opt.vias ?? []).reduce((s, v) => s + (v.stayMin ?? 0) * 60, 0);
+  const again = trip.res.timeShut ? yield* tripOnce(net, from, to, vehicle, options, { ...opt, shutS: lateS }) : trip;
+  if (again.res.ok) return again;
+  if (again.nodes.every((n) => n === again.nodes[0])) { // 近くの道が規制で通れず、同じ交差点に付いた
+    const rule = timedNear(net, [from, to], options.departAt, lateS);
+    if (rule) again.res.message = `出発地と目的地の近くの道が、時間帯の規制で通れません（${rule}）。出発の時刻を変えてください。`;
+  }
+  return again;
+}
+
+/** 地点の 150 m 以内にある、効いている時間帯の通行止め */
+function timedNear(net, points, departAt, toS) {
+  const mLon = 111320 * Math.cos((net.origin[1] * Math.PI) / 180);
+  for (const p of points) { const x = (p.lon - net.origin[0]) * mLon, y = (p.lat - net.origin[1]) * 111320; for (const l of net.area.links) { if (!l.timeRules?.length) continue; const n = net.graph.node(l.from), m = net.graph.node(l.to); if (Math.min(Math.hypot(n.x - x, n.y - y), Math.hypot(m.x - x, m.y - y)) > 150) continue; const r = l.timeRules.find((q) => q.kind === 'closed' && timeRuleWithin(q, departAt, 0, toS)); if (r) return r.label; } }
+  return null;
+}
+
+function* tripOnce(net, from, to, vehicle, options, { onExpressway = false, traffic = 'free', vias = [], shutS = 0 } = {}) {
+  const opts = { ...DEFAULT_OPTIONS, ...options }, key = [vehicle.widthM, vehicle.heightM, vehicle.lengthM, JSON.stringify(options), shutS].join();
+  // 規制の時間に通れない道の上の交差点には付けない（shutS: 着くころまでに始まる規制も避ける）
+  if (net.coreKey !== key) { markCore(net.area, (l) => checkPassable(l, vehicle, opts).passable && !(shutS && l.timeRules?.some((r) => r.kind === 'closed' && timeRuleWithin(r, opts.departAt, 0, shutS)))); net.coreKey = key; }
+  // 道の区画は前の計算と共有しているので、初めてのときも当て直す（前の混雑の見込みが残るのを防ぐ）
+  if (net.trafficPeriod !== traffic) { applyTraffic(net.area, net.origin, net.traffic, traffic); net.trafficPeriod = traffic; }
   // 出発地・目的地が、冬期閉鎖で閉まっている道の上か（DEC-034）
   const shut = (p) => {
     if (!net.closures?.length) return null;
@@ -94,12 +117,13 @@ function* tripSteps(net, from, to, vehicle, options, { onExpressway = false, tra
   });
   // 滞在する所（stayMin が 0 でない）は、着いた向きに関係なく出られる
   const stay = vias.flatMap((v, i) => (v.stayMin === 0 ? [] : mid[i].pairs.map((p) => p.stop).filter((x) => !Array.isArray(x))));
+  const stayS = Object.fromEntries(vias.flatMap((v, i) => (v.stayMin ? mid[i].pairs.map((p) => [String(p.stop), v.stayMin * 60]) : [])));
   const cache = legCache(net, vehicle, options, traffic);
   // 上り・下りのように候補が複数ある地点は、1 種類の経路だけで区間ごとに比べて先に 1 つに決める（全部の組を計算すると、寄る所が増えるほど何倍も遅くなる）
   const layers = [pick(from, 'from').map((p) => ({ ...p, stop: p.node.id })), ...mid.map((m) => m.pairs), pick(to, 'to').map((p) => ({ ...p, stop: p.node.id }))];
   let chosen = layers.map((l) => l[0]);
   if (layers.some((l) => l.length > 1)) {
-    const all = layers.flatMap((l) => l.map((p) => p.stop)), ctx = prepare(net.graph, vehicle, { ...options, stay }, PARAMS, all), legs = new Map();
+    const all = layers.flatMap((l) => l.map((p) => p.stop)), ctx = prepare(net.graph, vehicle, { ...options, stay, stayS }, PARAMS, all), legs = new Map();
     let rows = layers[0].map((p) => ({ t: 0, path: [p] })), done = 0;
     const total = layers.reduce((n, l, i) => n + (i ? l.length * layers[i - 1].length : 0), 0);
     for (const layer of layers.slice(1)) {
@@ -125,7 +149,7 @@ function* tripSteps(net, from, to, vehicle, options, { onExpressway = false, tra
     for (const [k, v] of legs) if (!cache.legs.has(k)) cache.legs.set(k, { seg: v.seg, ends: v.ends.filter((e) => !inside.has(e)) });
   }
   const a = chosen[0], b = chosen.at(-1), nodes = chosen.map((p) => p.stop);
-  const res = yield* planSteps(net.graph, nodes, vehicle, { ...options, stay }, undefined, cache);
+  const res = yield* planSteps(net.graph, nodes, vehicle, { ...options, stay, stayS }, undefined, cache);
   const best = { t: res.ok ? res.candidates[0].timeS : Infinity, res, snap: { from: a.distM, to: b.distM, vias: chosen.slice(1, -1).map((p) => p.distM) }, nodes, facility: !!(a.facility || b.facility), ctx: cache.ctx };
   return { ...best, closedAt: closedAt.from || closedAt.to ? closedAt : null };
 }
@@ -141,8 +165,8 @@ export const needsWider = (net, trip) => !!net.closures?.length && !net.wide && 
 
 /** 区間ごとの結果の置き場。車・設定・混雑・いま効いている時間帯規制が同じあいだだけ使い回す */
 function legCache(net, vehicle, options, traffic) {
-  let rules = '';
-  for (const l of net.area.links) for (const r of l.timeRules ?? []) rules += timeRuleActive(r, options.departAt) ? '1' : '0';
+  // 出発から 12 時間のうちに効く規制があれば、出発の時刻ごとに分ける
+  const rules = options.departAt && net.area.links.some((l) => l.timeRules?.some((r) => timeRuleWithin(r, options.departAt, 0, 43200))) ? options.departAt : '';
   const key = [vehicle.widthM, vehicle.heightM, vehicle.lengthM, traffic, JSON.stringify({ ...options, departAt: undefined }), rules].join('|');
   if (net.legCache?.key !== key || net.legCache.graph !== net.graph) net.legCache = { key, graph: net.graph, legs: new Map(), ctx: null };
   return net.legCache;

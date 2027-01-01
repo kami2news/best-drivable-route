@@ -167,3 +167,25 @@ test('圧縮した規制データ: 先頭の 0 が落ちた時刻も時間帯と
   assert.equal(timeRuleActive({ windows: read('900-1800w3') }, '12:00'), true, '日曜などの規制も、意味が確かめられるまで避ける（DEC-078）');
   assert.equal(isAllDay(read('0-2400w2')), false, '曜日つきの終日は、終日と言い切らない');
 });
+
+// ---- 走行中に規制の時間へ入る道（DEC-079）
+test('出発のときは通れても、着くころに始まる規制の道は避ける', () => {
+  const area = {
+    meta: { id: 'late' },
+    nodes: [{ id: 'A', x: 0, y: 0 }, { id: 'B', x: 3000, y: 0 }, { id: 'C', x: 3300, y: 0 }, { id: 'D', x: 3150, y: 300 }],
+    links: [
+      link('AB', 'A', 'B', { lengthM: 3000, speedKmh: 30 }),
+      link('BC', 'B', 'C', { lengthM: 300, speedKmh: 30, timeRules: [{ kind: 'closed', windows: [{ from: '0800', to: '0900' }], label: '08:00–09:00 は歩行者用道路' }] }),
+      link('BD', 'B', 'D', { lengthM: 340, speedKmh: 30 }), link('DC', 'D', 'C', { lengthM: 340, speedKmh: 30 }),
+    ],
+  };
+  const g = new RoadGraph(area), go = (t, graph = g) => planRoutes(graph, ['A', 'C'], DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, departAt: t });
+  const via = (t) => route(go(t), 'recommended').nodeIds.join('>');
+  assert.equal(via('07:30'), 'A>B>C', '始まるまで十分あるなら通る');
+  assert.equal(via('07:57'), 'A>B>D>C', '出発の時刻には通れても、着くころに始まっている');
+  assert.equal(via('08:55'), 'A>B>D>C', '早く着くと、まだ終わっていない');
+  assert.equal(via('09:00'), 'A>B>C');
+  const only = new RoadGraph({ ...area, links: area.links.slice(0, 2) }), res = go('07:57', only);
+  assert.equal(res.ok, false);
+  assert.match(res.message, /規制で通れない道/);
+});

@@ -32,6 +32,8 @@ step ends $N tools/fix-direction-ends.mjs
 step mainends $N tools/main-ends.mjs --fix
 # 時間帯の規制が終日のままの区間と、歩道の印を車道の通行止めとした区間を直す（DEC-077）
 step timerules $N tools/fix-time-rules.mjs
+# 対象の車種が分からない時間帯の規制を、住宅地の道では避ける（DEC-079）
+step vehrules $N tools/fix-vehicle-rules.mjs
 step falseone $N tools/fix-false-oneway.mjs
 step breaks $N tools/fix-breaks.mjs
 # 高速の出入口は一般道の向きを見てつなぐ相手を選ぶので、向きが決まってから作り直す（DEC-075）

@@ -1435,8 +1435,40 @@ body{margin:0;background:var(--surface);color:var(--ink)}
 </style>
 
 <meta name="theme-color" content="#10218b">
-<link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css">
-<link rel="stylesheet" href="live.css">
+<script>
+// 画面の部品（JavaScript・CSS）が 1 つでも読めないと、空の画面のまま止まる。通信が戻ったのを確かめてから開き直し、だめなら理由を出す（DEC-062）
+// 失敗した部品だけの読み直しは、ブラウザが失敗を覚えていて効かないことがあるので、ページごと開き直す。部品に頼れないので、ここに直接書く
+var boot = {
+  waits: [400, 1200, 3000], busy: false,
+  count: function (v) { try { if (v === undefined) return +sessionStorage.getItem('navi-boot') || 0; if (v) sessionStorage.setItem('navi-boot', v); else sessionStorage.removeItem('navi-boot'); return v; } catch (e) { return 9; } }, // 数えられないときは、くり返し開き直さない
+  ok: function () { boot.ready = true; if (!boot.busy) boot.count(0); }, // CSS だけ読めないときに数え直すと、開き直しが終わらなくなる
+  show: function (title, text, button) {
+    var put = function () { var el = document.getElementById('panel'); el.innerHTML = '<div class="km1-alert km1-alert--' + (button ? 'danger' : 'info') + '" role="' + (button ? 'alert' : 'status') + '"><div class="km1-alert__body"><p class="km1-alert__title">' + title + '</p><p class="km1-alert__text">' + text + '</p></div></div>' + (button ? '<p><button type="button" class="km1-btn km1-btn--primary" onclick="boot.reload()">もう一度読み込む</button></p>' : ''); };
+    if (document.getElementById('panel')) put(); else document.addEventListener('DOMContentLoaded', put);
+  },
+  reload: function () { boot.count(0); location.reload(); },
+  fail: function (e) {
+    if (boot.busy) return;
+    boot.busy = true; console.warn('画面の部品を読めませんでした', e);
+    var next = function () {
+      var n = boot.count();
+      if (n >= boot.waits.length) {
+        boot.show('画面を準備できませんでした', '通信が途切れて、必要なデータを読めなかった可能性があります。通信の状態を確かめて、もう一度お試しください。', true);
+        addEventListener('online', function () { if (!boot.ready) boot.reload(); }); return; // 使えているとき（案内中など）は開き直さない
+      }
+      boot.show('読み込みをやり直しています', '通信が途切れたようです。そのままお待ちください。');
+      setTimeout(function () {
+        boot.count(n + 1);
+        fetch('live.js', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status); location.reload(); }).catch(next); // つながらないうちに開き直すと、ブラウザの誤りの画面になってしまう
+      }, boot.waits[n]);
+    };
+    next();
+  },
+};
+</script>
+<link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css" onerror="boot.fail('maplibre-gl.css')">
+<link rel="stylesheet" href="live.css" onerror="boot.fail('live.css')">
+<link rel="modulepreload" href="live.js">
 </head>
 <body>
 <!-- 設計メモ（KM1 AGENTS.md 2.3）
@@ -1468,7 +1500,7 @@ body{margin:0;background:var(--surface);color:var(--ink)}
 </div>
 <div id="sr" class="live__sr" aria-live="polite"></div>
 </main>
-<script src="vendor/maplibre/maplibre-gl.js"></script>
-<script type="module" src="live.js"></script>
+<script src="vendor/maplibre/maplibre-gl.js" onerror="boot.fail('maplibre-gl.js')"></script>
+<script type="module">import('./live.js').then(boot.ok, boot.fail);</script>
 </body>
 </html>

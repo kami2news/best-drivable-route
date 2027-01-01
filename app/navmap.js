@@ -1,5 +1,6 @@
 // ナビ用の地図（MapLibre GL ＋ 国土地理院ベクトルタイルを運転向けに描き直したもの。DEC-018）
 // 画面側（live.js）はこのモジュールの関数だけを使う。座標はすべて [経度, 緯度]。
+import { fetchData } from './net.js';
 import { navStyle, isNight } from './navstyle.js';
 import { attachSigns, mergeJunctions } from './signs.js';
 import { DRIVE_TEXT_PX, DRIVE_SIGN_SCALE } from './drivelabels.js';
@@ -21,7 +22,7 @@ const COLORS = {
 };
 
 export async function createNavMap(container, { center, zoom, region, onClick, onUserMove }) {
-  const anno = await (await fetch(new URL('./vendor/gsi/anno-layers.json', import.meta.url))).json();
+  const anno = await (await fetchData(new URL('./vendor/gsi/anno-layers.json', import.meta.url).href)).json();
   let dark = isNight();
   const data = { real: EMPTY, region: EMPTY, detail: EMPTY, regs: EMPTY, narrow: EMPTY, alts: EMPTY, route: EMPTY, pick: EMPTY, pins: EMPTY, signs: EMPTY, drive: EMPTY };
   const map = new ml.Map({

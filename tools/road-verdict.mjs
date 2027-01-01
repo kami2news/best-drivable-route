@@ -1,0 +1,30 @@
+// 国道・県道の全部の区間（番号 × 市区町村）に判定を付ける（DEC-067）。基準は data/eval/criteria.json の road、考え方は docs/verification.md の 8 章
+// 使い方: node tools/road-verdict.mjs --in sapporo=j.json,sendai=…（road-judge.mjs の結果） [--video v0.json,…（video-check.mjs の結果。基準の試験）] [--out x.json]
+// 判定: 問題なし = つながりに疑いがなく、時間も確かめた範囲の道／時間は目安 = つながりに疑いはないが、時間の根拠が弱い道／要確認 = つながりに疑いがある
+import fs from 'node:fs';
+import { judgeVideo } from './area-verdict.mjs';
+
+const arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
+const T = JSON.parse(fs.readFileSync(new URL('../data/eval/criteria.json', import.meta.url))).road.time;
+/** 時間の見積もりの根拠が弱い理由。なければ空 */
+export const timeWeak = (f) => [f.narrow >= T.narrowMax && '狭い道が多い', f.noSurvey >= T.noSurveyMax && '交通調査がない', f.zeroDelay >= T.zeroDelayMax && '見積もりが長めの疑い', f.steep >= T.steepMax && '急な坂が多い'].filter(Boolean);
+
+if (arg('--video')) {
+  const t = {}, add = (k, ok) => { const x = (t[k] ??= [0, 0]); x[1]++; if (ok) x[0]++; };
+  for (const v of arg('--video').split(',').flatMap((f) => JSON.parse(fs.readFileSync(f)))) { if (v.road[0] === 'h') continue; judgeVideo(v.legs).forEach((j, i) => { const l = v.legs[i]; if (!j || l.loose) return; const k = timeWeak(l.feat).length ? '根拠が弱い' : '確かめた範囲'; add(`${v.author === 'A' ? '作るのに使った投稿者' : 'ほかの投稿者'}・${k}`, j.ok); if (l.wait === 'kept') add(`信号待ちが残る動画・${k}`, j.ok); }); }
+  for (const [k, [a, n]] of Object.entries(t).sort()) console.log(k, `${a}/${n}`, `${((100 * a) / n).toFixed(1)} %`);
+}
+if (arg('--in')) {
+  const out = [], sum = {};
+  for (const s of arg('--in').split(',')) {
+    const [region, f] = s.split('=');
+    for (const r of JSON.parse(fs.readFileSync(f))) {
+      const weak = timeWeak(r.feat), v = r.bad.length ? '要確認' : weak.length ? '時間は目安' : '問題なし', x = ((sum[region] ??= {})[v] ??= [0, 0]);
+      x[0]++; x[1] += r.m / 1000;
+      out.push([region, r.road, r.muni, +(r.m / 1000).toFixed(1), v, ...(weak.length || r.bad.length ? [weak.join('・')] : []), ...(r.bad.length ? [r.bad.map((b) => [b.kind, b.d, b.go, b.back, b.at[0][1], b.at[0][0]])] : [])]);
+    }
+  }
+  const all = {}; for (const r of Object.values(sum)) for (const [v, [n, km]] of Object.entries(r)) { const x = (all[v] ??= [0, 0]); x[0] += n; x[1] += km; }
+  for (const [k, r] of [...Object.entries(sum), ['合計', all]]) console.log(k, ['問題なし', '時間は目安', '要確認'].map((v) => `${v} ${r[v]?.[0] ?? 0} 区間・${Math.round(r[v]?.[1] ?? 0)} km`).join(' / '));
+  if (arg('--out')) fs.writeFileSync(arg('--out'), `{"note":"国道・県道の判定（DEC-067）。[都市圏, 番号, 市区町村, 線の長さ km（上下別の線は両方を数える）, 判定, 時間の根拠が弱い理由, つながりの疑い [種類, 道なり m, 行き m, 戻り m, 緯度, 経度]]。-1 は 40 km 以内に行き着けない","rows":[\n${out.map((r) => JSON.stringify(r)).join(',\n')}\n]}\n`);
+}

@@ -100,6 +100,6 @@ v0.9 §26 にない項目で持つもの：`name`（道路名、案内文用）�
 
 | 項目 | 意味 |
 |---|---|
-| `link.sources.oneway` | 一方通行の出どころ。`JARTIC` のほか、`修正（両方向）`・`修正（向き）`・`修正（続きの区間から）`（`tools/fix-oneway.mjs`） |
+| `link.sources.oneway` | 一方通行の出どころ。`JARTIC` のほか、`修正（両方向）`・`修正（向き）`・`修正（続きの区間から）`（`tools/fix-oneway.mjs`）、`修正（向きの照合）`（`tools/fix-direction.mjs`） |
 | `link.newRoad` | 2015 年 11 月版の道路中心線になく、OpenStreetMap から足した一般道 |
 | `link.seasonal` | 冬期閉鎖。名前・始まり・終わり（`data/regions/shutoken-closures.json`）。その日に閉まっていれば通さない |

@@ -22,8 +22,11 @@ import 'package:navi/region/service.dart';
 import 'package:navi/region/source.dart';
 import 'package:navi/region/trip.dart';
 import 'package:navi/region/util.dart';
+import 'package:navi/senyo/host_io.dart';
+import 'package:navi/senyo/senyo_map.dart';
 import 'package:navi/state.dart';
 import 'package:navi/ui/map_view.dart';
+import 'package:navi/ui/senyo_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<({int status, Uint8List body})> fromDisk(Uri u) async {
@@ -52,12 +55,12 @@ void main() {
   });
   setUpAll(() async => bundle = await loadBundle((p) async => File(p).readAsStringSync()));
 
-  Future<void> pump(WidgetTester t, RegionSource src, [Size size = const Size(1366, 2400)]) async {
+  Future<void> pump(WidgetTester t, RegionSource src, [Size size = const Size(1366, 2400), bool senyo = false]) async {
     SharedPreferences.setMockInitialValues({});
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
-    await t.pumpWidget(ProviderScope(overrides: [bundleProvider.overrideWith((ref) async => bundle), regionSourceProvider.overrideWithValue(src), positionProvider.overrideWithValue(() => gps.stream), speakerProvider.overrideWithValue(speaker), keepAwakeProvider.overrideWithValue((_) async {})], child: const NaviApp()));
+    await t.pumpWidget(ProviderScope(overrides: [bundleProvider.overrideWith((ref) async => bundle), regionSourceProvider.overrideWithValue(src), positionProvider.overrideWithValue(() => gps.stream), speakerProvider.overrideWithValue(speaker), keepAwakeProvider.overrideWithValue((_) async {}), senyoOnProvider.overrideWithValue(senyo), senyoHostProvider.overrideWithValue(({onResult}) => Completer<SenyoHost>().future)], child: const NaviApp()));
     await t.pumpAndSettle();
   }
 
@@ -85,7 +88,7 @@ void main() {
     await pump(t, RegionSource(get: fromDisk, waits: const []));
     store(t).setArea('metro');
     await t.pumpAndSettle();
-    await t.tap(find.textContaining('関東').first);
+    await t.tap(find.textContaining('関東（1').first);
     await t.pumpAndSettle();
     await t.tap(find.textContaining('札幌').last);
     await t.pumpAndSettle();
@@ -229,6 +232,93 @@ void main() {
     expect(p.lon, inInclusiveRange(140.95, 141.45));
     expect(p.lat, inInclusiveRange(43.0, 43.25));
     expect(state(t).trip!.stops.length, 5);
+  });
+
+  testWidgets('関東では専用マップに経路・印・現在地を渡し、押して選べる。読めないときと関東の外では模式図にする（DEC-074）', (t) async {
+    await pump(t, RegionSource(get: fromDisk, waits: const []), const Size(1366, 2400), true);
+    final n = store(t);
+    expect(find.byType(SenyoMap), findsNothing);
+    n.setArea('metro');
+    await t.pump();
+    SenyoMap map() => t.widget<SenyoMap>(find.byType(SenyoMap));
+    Finder schematic() => find.byType(InteractiveViewer);
+    // 経路を出す前でも、地図を押して選べる
+    map().onStatus!(SenyoStatus.ready, null);
+    await t.pump();
+    map().onTap!(const SenyoTap([139.5455, 35.4745], Offset(10, 10), 20));
+    await t.pumpAndSettle();
+    await t.tap(find.text('出発地にする'));
+    await t.pumpAndSettle();
+    expect(state(t).geoFrom!.lon, 139.5455);
+    map().onTap!(const SenyoTap([139.5190, 35.4634], Offset(10, 10), 20));
+    await t.pumpAndSettle();
+    await t.tap(find.text('目的地にする'));
+    await until(t, () => state(t).result != null && state(t).loading == null);
+    await t.pumpAndSettle();
+    expect(state(t).result!.ok, isTrue);
+    expect(schematic(), findsNothing);
+    final o = map().overlay;
+    expect(o.route.length, greaterThan(10));
+    for (final (p, q) in [(o.route.first, [139.5455, 35.4745]), (o.route.last, [139.5190, 35.4634])]) {
+      expect((p[0] - q[0]).abs() + (p[1] - q[1]).abs(), lessThan(0.005));
+    }
+    expect(o.marks.map((m) => m.label), ['出', '着']);
+    // 道路を押すと、その道路の情報が出て、地図で目立つ。ほかの線は送り直さない
+    final mid = o.route[o.route.length ~/ 2];
+    map().onTap!(SenyoTap(mid, Offset.zero, 20));
+    await t.pumpAndSettle();
+    expect(find.text('ここに寄る'), findsOneWidget);
+    expect(map().overlay.highlight, hasLength(1));
+    expect(map().overlay.route, same(o.route));
+    Navigator.pop(t.element(find.text('ここに寄る')));
+    await t.pumpAndSettle();
+    expect(map().overlay.highlight, isEmpty);
+    // 走行中は現在地を渡し、指で動かしたら追うのをやめる
+    n.start();
+    ProviderScope.containerOf(t.element(find.byType(NaviHome))).read(driveProvider.notifier).begin();
+    await t.pump();
+    gps.add(DriveFix(LonLat(o.route[3][0], o.route[3][1]), speed: 8));
+    await t.pump();
+    await t.pump();
+    expect(map().driving, isTrue);
+    expect(map().position!.value, isNotNull);
+    expect(map().overlay.route, same(o.route));
+    map().onUserMove!();
+    await t.pump();
+    await t.tap(find.text('現在地に合わせる'));
+    await t.pump();
+    expect(find.text('現在地に合わせる'), findsNothing);
+    ProviderScope.containerOf(t.element(find.byType(NaviHome))).read(driveProvider.notifier).end();
+    await t.pumpAndSettle();
+    expect(map().position!.value, isNull);
+    // 読めなくなったら模式図を重ね、また読めたら戻す
+    map().onStatus!(SenyoStatus.failed, '試験');
+    await t.pumpAndSettle();
+    expect(schematic(), findsOneWidget);
+    map().onStatus!(SenyoStatus.ready, null);
+    await t.pumpAndSettle();
+    expect(schematic(), findsNothing);
+    // 関東の外の地点を選んだら、専用マップは使わない
+    n.back();
+    n.setPick('dest');
+    n.setGeo(const GeoPlace('大阪', '', 135.4959, 34.7025));
+    await t.pumpAndSettle();
+    expect(find.byType(SenyoMap), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('専用マップを開けなかったら、間をあけて作り直す', (t) async {
+    await pump(t, RegionSource(get: fromDisk, waits: const []), const Size(390, 844), true);
+    store(t).setArea('metro');
+    await t.pump();
+    final first = t.state(find.byType(SenyoMap));
+    t.widget<SenyoMap>(find.byType(SenyoMap)).onStatus!(SenyoStatus.failed, '試験');
+    await t.pump();
+    expect(find.textContaining('出発地と目的地を決めると'), findsOneWidget);
+    await t.pump(const Duration(seconds: 61));
+    expect(t.state(find.byType(SenyoMap)), isNot(same(first)));
+    expect(find.textContaining('出発地と目的地を決めると'), findsNothing);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('通信が切れたら、分かる文を出して止まる。途中で戻ったら古い結果を出さない', (t) async {

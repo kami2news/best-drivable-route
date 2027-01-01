@@ -416,7 +416,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
                 ),
               ),
             const SizedBox(height: Km1Space.sm),
-            const Hint('「選んでいる側」の付いたほうを、下の検索で決めます。違う都市圏どうしも選べます（間は高速道路を通ります）。経路を出したあとは、地図を押して選ぶこともできます。'),
+            const Hint('「選んでいる側」の付いたほうを、下の検索で決めます。違う都市圏どうしも選べます（間は高速道路を通ります）。地図を押して選ぶこともできます（関東の外では、経路を出したあと）。'),
           ]),
           Section('場所を探す', _metroSearch(n, st.pick)),
         ] else if (st.def.pickOnMap)

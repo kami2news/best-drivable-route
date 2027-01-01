@@ -9,7 +9,7 @@ const width = (mode, extra = 0, f = 1) => ['interpolate', ['exponential', 1.6], 
   17.5, ['+', ['max', ['*', byCls(WEIGHT), 3.6 * f, ['case', ['has', 'rp'], 0.6, 1]], ['/', ['get', 'w'], MPP(17.5)]], extra],
   20, ['+', ['max', ['*', byCls(WEIGHT), 4 * f], ['/', ['get', 'w'], MPP(20)]], extra]];
 
-export function mapStyle({ mode = 'plan', night = false, car = 'large', url = '.', data = `${url}/data` } = {}) {
+export function mapStyle({ mode = 'plan', night = false, car = 'large', url = '.', data = `${url}/data`, show = MINZOOM[mode] } = {}) {
   const C = COLORS[`${mode}-${night ? 'night' : 'day'}`], drive = mode === 'drive', S = night ? '-n' : '';
   const L = [];
   const fill = (id, layer, filter, color, more = {}) => color && L.push({ id, type: 'fill', source: 'base', 'source-layer': layer, ...(filter ? { filter } : {}), ...more, paint: { 'fill-color': color, ...(more.paint || {}) } });
@@ -22,7 +22,7 @@ export function mapStyle({ mode = 'plan', night = false, car = 'large', url = '.
   if (C.bldg) fill('buildings', 'buildings', null, C.bldg, { minzoom: 14.5, paint: { 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, 1] } });
 
   // 道: トンネル → 掘割 → 地上 → 高架 1 階 → 2 階 → … の順に重ねる（要件 B5）。lv は OpenStreetMap の階層、tn はトンネル
-  const show = MINZOOM[mode], RANK = Object.fromEntries(CLASSES.map((k, i) => [k, i])), lv = ['coalesce', ['get', 'lv'], 0];
+  const RANK = Object.fromEntries(CLASSES.map((k, i) => [k, i])), lv = ['coalesce', ['get', 'lv'], 0];
   // 縮尺で出し始める格を絞る。「zoom」は filter の一番外の step にしか書けない
   const steps = [...new Set(Object.values(show))].sort((a, b) => a - b);
   const visible = (extra) => ['step', ['zoom'], false, ...steps.flatMap((z) => [z, ['all', ['in', ['get', 'cls'], ['literal', CLASSES.filter((k) => show[k] <= z)]], extra]])];

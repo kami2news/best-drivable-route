@@ -1,6 +1,7 @@
 // 関東の地図を専用マップ（kami2news/navi-map）で描く（DEC-068）。国土地理院と OpenFreeMap のサーバーを使わない。
 // 画面が関東に収まっているときだけ使い、ほかの都市圏と、関東の外まで見渡すときは、今までの地図（navstyle.js）のまま
 import { mapStyle } from './vendor/navi-map/style/style.mjs';
+import { MINZOOM } from './vendor/navi-map/style/tokens.mjs';
 import { regionById } from './regions.js';
 
 export const SENYO_URL = 'https://kami2news.github.io/navi-map';
@@ -23,9 +24,11 @@ const OWN = new Set(['tight', 'route-case', 'route', 'oneway', 'signal', 'stop',
 const LINK = { roads: '<a href="https://maps.gsi.go.jp/vector/" target="_blank" rel="noopener">国土地理院</a>のデータを加工して作成', base: '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>' };
 const kinds = (...k) => ['in', ['get', 'kind'], ['literal', k]];
 
+const IS_KU = ['==', ['slice', ['coalesce', ['get', 'name'], ''], -1], '区'];
+
 /** 専用マップのスタイルを、この画面の層の名前に合わせて返す */
 export function senyoStyle({ dark = false, driving = false }) {
-  const st = mapStyle({ mode: driving ? 'drive' : 'plan', night: dark, url: SENYO_URL });
+  const st = mapStyle({ mode: driving ? 'drive' : 'plan', night: dark, url: SENYO_URL, ...(driving ? {} : { show: { ...MINZOOM.plan, narrow: 14 } }) }); // 狭い道を 15 まで出さないと、14 では道が切れ切れに見える
   delete st.sources.route;
   for (const [id, s] of Object.entries(st.sources)) { if (LINK[id]) s.attribution = LINK[id]; else delete s.attribution; }
   st.layers = st.layers.filter((l) => !OWN.has(l.id)).flatMap((l) => {
@@ -34,6 +37,9 @@ export function senyoStyle({ dark = false, driving = false }) {
       { id: 'bldg-3d', type: 'fill-extrusion', source: 'base', 'source-layer': 'buildings', minzoom: 16, paint: { 'fill-extrusion-color': l.paint['fill-color'], 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 16, 0, 16.6, 6], 'fill-extrusion-opacity': 0.7 } }];
     // 施設は、この画面の設定（種類ごとに出す・出さない）に合わせて 3 つに分ける
     if (l.id === 'poi') return [['poi-info', 16.8, kinds('hospital', 'police', 'townhall', 'post_office')], ['poi-parking', 18, kinds('parking')], ['poi-drive', 15.5, kinds('fuel', 'charging_station', 'convenience', 'supermarket')]].map(([id, minzoom, filter]) => ({ ...l, id, minzoom, filter }));
+    // 区の名前は、データでは市と別の種類なので、名前で拾って市と同じ見せ方にする
+    if (l.id === 'ward') return [{ ...l, filter: ['any', l.filter, IS_KU] }];
+    if (l.id === 'town') return [{ ...l, filter: ['all', l.filter, ['!', IS_KU]] }];
     return [l];
   });
   return st;

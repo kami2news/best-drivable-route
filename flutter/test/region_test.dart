@@ -9,6 +9,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navi/engine/core.dart';
 import 'package:navi/engine/router.dart';
 import 'package:navi/engine/scoring.dart';
+import 'package:navi/guide/drive.dart';
+import 'package:navi/guide/exits.dart';
+import 'package:navi/guide/stops.dart';
+import 'package:navi/guide/voice.dart';
 import 'package:navi/region/closures.dart';
 import 'package:navi/region/expressway.dart';
 import 'package:navi/region/loader.dart';
@@ -23,7 +27,7 @@ import 'package:navi/region/util.dart';
 final params = loadParams(File('assets/data/params.json').readAsStringSync());
 final regions = Regions((jsonDecode(File('assets/data/regions.json').readAsStringSync()) as List).cast<J>());
 Future<({int status, Uint8List body})> fromDisk(Uri u) async {
-  final f = File('../data/regions/${u.path.split('/data/regions/').last}');
+  final f = File('../data/${u.path.split('/data/').last}');
   return f.existsSync() ? (status: 200, body: f.readAsBytesSync()) : (status: 404, body: Uint8List(0));
 }
 
@@ -173,6 +177,7 @@ void main() {
       test('見本', () => fail('見本がありません。リポジトリの直下で node tools/export-region-golden.mjs を流してください'));
       return;
     }
+    final exits = Exits(decodeJson(File('../data/regions/japan-exits.json.gz').readAsBytesSync()));
     for (final g in jList(jsonDecode(f.readAsStringSync()))) {
       test(g['name'], () async {
         final points = [
@@ -200,6 +205,22 @@ void main() {
           }
           expect([for (final s in trip.stops) s is (String, String) ? [s.$1, s.$2] : s], r['stops'], reason: '${r['car']}');
           expect(trip.plan.ok, r['ok']);
+          if (r['drive'] case final J want) {
+            final m = buildDriveModel(net.graph, trip.plan.candidates.first.r, coordsIn(net.graph, net.origin), vehicle, params, viaNames: ['寄る所い', '寄る所ろ']);
+            expect(m.totalM, closeTo(d(want['totalM']), 0.01));
+            expect([for (final s in m.steps) s.text], want['before']);
+            classifyStops(m, await loadStops(disk(), m.line));
+            exits.apply(m.steps);
+            expect([for (final s in m.steps) [s.kind, s.maneuver, jsRound(s.at), s.text, s.sub, s.merged ? 1 : 0]], want['steps']);
+            expect([for (final h in m.hazards) [h.kind, jsRound(h.at0), jsRound(h.at1), h.mine, h.voice, h.hidden]], want['hazards']);
+            final spoken = <String>{};
+            final voices = [
+              for (var a = 0; a < m.totalM; a += 25)
+                if (nextVoice(driveState(m, a.toDouble()), spoken, speedKmh: numOrNull(m.linkAt(a.toDouble()).link['speedKmh']) ?? 40, now: '07:40') case final String t) '$a:$t',
+            ];
+            expect(voices, want['voices']);
+            expect(m.legs.fold(0.0, (t, l) => t + l.timeS), closeTo(trip.plan.candidates.first.r.timeS, 0.01));
+          }
           final want = jList(r['candidates']);
           expect(trip.plan.candidates.map((c) => c.id), want.map((c) => c['id']));
           for (final (i, c) in trip.plan.candidates.indexed) {

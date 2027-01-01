@@ -355,17 +355,21 @@ class NaviStore extends Notifier<NaviState?> {
     );
   }
 
-  void recalc() {
+  RouteOptions _opts({String? departAt}) {
     final t = todayIso();
-    final opts = RouteOptions(
+    return RouteOptions(
       useExpressway: s.options.useExpressway,
       hasEtc: s.options.hasEtc,
       tollPolicy: s.options.tollPolicy,
       narrowPolicy: s.options.narrowPolicy,
-      departAt: s.options.departAt,
+      departAt: departAt ?? s.options.departAt,
       today: t,
       ownReports: ownReportEffects(s.reports, t),
     );
+  }
+
+  void recalc() {
+    final opts = _opts();
     if (s.def.metro) {
       unawaited(_recalcMetro(opts));
       return;
@@ -400,9 +404,7 @@ class NaviStore extends Notifier<NaviState?> {
             },
           );
       if (stale()) return;
-      final p = r.plan;
-      final sel = p.ok && !p.candidates.any((c) => c.id == s.selected) ? p.candidates.first.id : s.selected;
-      state = s.copyWith(graph: r.graph, origin: stopOut(r.stops.first), dest: stopIn(r.stops.last), vias: [for (final x in r.stops.sublist(1, r.stops.length - 1)) stopIn(x)], trip: r, result: p, calcKey: key, selected: sel, loading: null);
+      _apply(r, s.selected, key: key);
     } on StaleRequest {
       return;
     } catch (e) {
@@ -410,6 +412,37 @@ class NaviStore extends Notifier<NaviState?> {
       debugPrint('$e');
       state = s.copyWith(loading: null, result: null, calcKey: null, trip: null, error: e is RegionException ? e.message : '経路を計算できませんでした。もう一度お試しください。');
     }
+  }
+
+  /// 出た経路を画面に反映する。label は、できれば選んでおきたい候補の名前（探し直しのとき）
+  void _apply(TripReply r, String id, {String? label, String? key}) {
+    final p = r.plan, cs = p.ok ? p.candidates : const <Candidate>[];
+    final sel = (label == null ? cs.where((c) => c.id == id) : cs.where((c) => c.label == label)).firstOrNull ?? cs.firstOrNull;
+    final next = s.copyWith(graph: r.graph, origin: stopOut(r.stops.first), dest: stopIn(r.stops.last), vias: [for (final x in r.stops.sublist(1, r.stops.length - 1)) stopIn(x)], trip: r, result: p, selected: sel?.id, loading: null);
+    state = next.copyWith(calcKey: key ?? next.key);
+  }
+
+  /// 案内中に、現在地から残りの寄る所を回る経路を探し直す。skip は済んだ寄る所の番号。案内が終わっていたら false
+  Future<bool> reroute(GeoPlace from, {required Set<int> skip, required bool onExpressway}) async {
+    final seq = ++_seq, now = DateTime.now(), label = s.guide?.label, vias = [for (final (i, v) in s.geoVias.indexed) if (!skip.contains(i)) v];
+    bool stale() => seq != _seq || s.screen != Screen.guide;
+    try {
+      final r = await ref.read(regionServiceProvider).plan(from: from, to: s.geoTo!, vias: vias, vehicle: s.vehicle, options: _opts(departAt: s.options.departAt == null ? null : '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}'), params: s.b.params, start: now, onExpressway: onExpressway, stale: stale, say: (_) {});
+      if (stale()) return false;
+      if (!r.plan.ok) throw RegionException(r.plan.message);
+      state = s.copyWith(geoFrom: from, geoVias: vias);
+      _apply(r, '', label: label);
+      start();
+      return true;
+    } on StaleRequest {
+      return false;
+    }
+  }
+
+  void arrive() {
+    final g = s.guide!;
+    g.idx = g.steps.length - 1;
+    state = s.copyWith(screen: Screen.arrive);
   }
 
   void decide() {
@@ -445,7 +478,11 @@ class NaviStore extends Notifier<NaviState?> {
     }
   }
 
-  void endGuide() => state = s.copyWith(screen: Screen.compare, guide: null);
+  void endGuide() {
+    _seq++; // 探し直しの途中なら、その結果は使わない
+    state = s.copyWith(screen: Screen.compare, guide: null);
+  }
+
   void newSearch() => state = s.copyWith(screen: Screen.search, dest: null, vias: const [], result: null, calcKey: null, guide: null, geoTo: null, geoVias: const [], trip: null, pick: 'dest');
 
   void addReport(J r) {

@@ -459,6 +459,19 @@ class RouteSummary {
   final List<Maneuver> maneuvers = [];
 }
 
+/// 寄る所で分けた区間ごとの所要時間（合計は timeS と同じ）
+List<double> legTimes(RoadGraph g, RouteSummary r, J params) {
+  final out = [for (final _ in r.legStarts) 0.0];
+  for (var i = 0, k = 0; i < r.arcs.length; i++) {
+    while (k + 1 < r.legStarts.length && i >= r.legStarts[k + 1]) {
+      k++;
+    }
+    out[k] += linkTimeS(r.arcs[i].link);
+    if (i > 0 && !r.freeAt.contains(i)) out[k] += turnDelayS(g, r.arcs[i - 1], drivenTurn(g, r.arcs[i - 1], r.arcs[i]), params);
+  }
+  return out;
+}
+
 /// 経路を集計し、推奨理由と案内のもとになる情報を作る
 RouteSummary summarize(Ctx c, List<Arc> arcs, [List<Object> stops = const [], List<int> legStarts = const [0]]) {
   final g = c.graph;

@@ -6,6 +6,10 @@ import { loadRegionChunks } from '../app/loader.js';
 import { planTrip } from '../app/trip.js';
 import { loadServiceAreas } from '../app/serviceareas.js';
 import { RoadGraph, DEFAULT_VEHICLE, buildGuidance } from '../engine/index.js';
+import { buildDriveModel, driveState, nextVoice, subText } from '../app/guidance.js';
+import { loadStops, classifyStops } from '../app/stops.js';
+import { loadExits, nameExits } from '../app/exits.js';
+import { toLonLat } from '../app/loader.js';
 import { VEHICLE_SPECS, specToVehicle } from '../data/vehicles.js';
 
 const ALPHARD = specToVehicle(VEHICLE_SPECS.find((s) => s.id === 'toyota-alphard'));
@@ -50,6 +54,19 @@ const sum = (rows, f) => rows.reduce((a, x) => (a + fnv([x.id, ...f(x)].join('|'
 
 const fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
 const dump = process.argv.indexOf('--dump');
+const BASE = new URL('../', import.meta.url).href;
+/** 走行中の案内: 案内地点・注意と、25 m ずつ進んだときに声にする文（flutter/lib/guide/） */
+async function drive(net, route, vehicle) {
+  const g = net.graph, coordsOf = (l, dir) => { const A = g.node(l.from), B = g.node(l.to), p = [[A.lon, A.lat], ...(l.shape || []).map((xy) => toLonLat(net.origin, xy)), [B.lon, B.lat]]; return dir === 'f' ? p : p.reverse(); };
+  route.viaNames = ['寄る所い', '寄る所ろ'];
+  const model = buildDriveModel(g, route, null, coordsOf, vehicle);
+  const before = model.steps.map((x) => x.text);
+  classifyStops(model, g, coordsOf, await loadStops(BASE, model.line, fetchFn));
+  nameExits(model.steps, await loadExits(BASE, fetchFn));
+  const spoken = new Set(), voices = [];
+  for (let a = 0; a < model.totalM; a += 25) { const t = nextVoice(driveState(model, a), spoken, { speedKmh: model.linksAlong.find((x) => x.at1 >= a)?.link.speedKmh ?? 40, now: '07:40' }); if (t) voices.push(`${a}:${t}`); }
+  return { totalM: model.totalM, before, steps: model.steps.map((x) => [x.kind, x.maneuver, Math.round(x.at), x.text, subText(x), x.merged ? 1 : 0]), hazards: model.hazards.map((h) => [h.kind, Math.round(h.at0), Math.round(h.at1), h.mine ?? null, !!h.voice, !!h.hidden]), voices };
+}
 const areas = await loadServiceAreas(new URL('../', import.meta.url).href, fetchFn);
 const spot = (p) => { if (typeof p !== 'string') return { lon: p[0], lat: p[1] }; const a = areas.find((x) => x[2] === p); return { lon: a[0], lat: a[1], label: p, sides: a[4] }; };
 const one = async ([name, from, to, traffic, options = {}, via = []]) => {
@@ -59,7 +76,8 @@ const one = async ([name, from, to, traffic, options = {}, via = []]) => {
   const t1 = performance.now(), routes = [];
   for (const [car, vehicle] of [['freed', DEFAULT_VEHICLE], ['alphard', ALPHARD]]) {
     const { res, nodes } = planTrip(net, points[0], points.at(-1), vehicle, options, { traffic, vias: vias.map((v) => ({ ...v, stayMin: 20 })) });
-    routes.push({ car, vehicle, stops: nodes, ok: res.ok, candidates: (res.candidates ?? []).map((c) => ({ id: c.id, signature: c.signature, distanceM: c.distanceM, timeS: c.timeS, load: c.load, tollYen: c.tollYen, legStarts: c.legStarts, steps: vias.length ? null : buildGuidance(net.graph, c).map((x) => x.text) })) });
+    const rec = res.candidates?.[0];
+    routes.push({ car, vehicle, drive: rec ? await drive(net, rec, vehicle) : null, stops: nodes, ok: res.ok, candidates: (res.candidates ?? []).map((c) => ({ id: c.id, signature: c.signature, distanceM: c.distanceM, timeS: c.timeS, load: c.load, tollYen: c.tollYen, legStarts: c.legStarts, steps: vias.length ? null : buildGuidance(net.graph, c).map((x) => x.text) })) });
   }
   if (dump > 0) fs.writeFileSync('/tmp/region-js.txt', net.area.links.map((l) => [l.id, ...Object.values(LINK).flatMap((f) => f(l))].join('|')).sort().join('\n'));
   console.log(name, net.area.links.length, `読み込み ${Math.round(t1 - t0)} ms・経路 ${Math.round(performance.now() - t1)} ms`);

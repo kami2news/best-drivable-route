@@ -189,9 +189,19 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
   };
   if (senyo) check(); // 開いたときは待たずに専用マップで描き始め、読めなければ戻す
   map.on('moveend', chooseBase);
+  // 表示中の見張り: 道路か背景が 8 秒そろわない、または 1 枚でも読めなかったら、確かめ直す。読めなければ今までの地図に戻る。
+  // 遅いだけで届いているときは戻さず、次に確かめるのは 1 分後。圏外では、今までの地図も読めないので何もしない
+  let filledAt = Date.now(), tileLost = false, nextWatch = 0;
+  setInterval(() => {
+    const now = Date.now();
+    if (!senyo || document.hidden || !map.getSource('roads') || (map.isSourceLoaded('roads') && map.isSourceLoaded('base') && !tileLost)) { filledAt = now; return; }
+    if (now < nextWatch || checking || navigator.onLine === false || (!tileLost && now - filledAt < 8000)) return;
+    tileLost = false; nextWatch = now + 60000; check();
+  }, 2000);
   // 1 枚だけの失敗では戻さない
   map.on('error', (e) => {
     console.warn('地図', e.sourceId ?? '', e.error?.message ?? e);
+    if (senyo && e.tile && ['base', 'roads'].includes(e.sourceId)) tileLost = true;
     if (senyo && !e.tile && ['base', 'roads', 'labels'].includes(e.sourceId)) senyoFailed();
   });
   map.on('style.load', () => { if (senyo !== !!map.getSource('roads')) return; /* 読み込みの途中で土台を替えた。次の style.load で載せる */ addOverlays(); if (senyo) for (const id of ['ic-name', 'ward-wide', 'ward']) map.moveLayer(id, 'road-shield'); /* 場所を取る順: 道路番号、市と区の名前、IC などの名前 */ applyMode(); applyBaseRoads(); });

@@ -1,4 +1,4 @@
-// 動画なしで道を判定するための、区間の特徴（DEC-066）。車載動画の区間（video-check.mjs）と、全部の国道・県道（road-judge.mjs）で同じ計算を使う
+// 動画なしで道を判定するための、区間の特徴（DEC-067）。車載動画の区間（video-check.mjs）と、全部の国道・県道（road-judge.mjs）で同じ計算を使う
 import { trafficKeys, trafficCell } from '../prep/traffic.js';
 
 /** 長さで重みを付けた割合。narrow は区間 ID の集合（狭路レベル 3 以上） */

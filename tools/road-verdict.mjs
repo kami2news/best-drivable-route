@@ -1,4 +1,4 @@
-// 国道・県道の全部の区間（番号 × 市区町村）に判定を付ける（DEC-066）。基準は data/eval/criteria.json の road、考え方は docs/verification.md の 8 章
+// 国道・県道の全部の区間（番号 × 市区町村）に判定を付ける（DEC-067）。基準は data/eval/criteria.json の road、考え方は docs/verification.md の 8 章
 // 使い方: node tools/road-verdict.mjs --in sapporo=j.json,sendai=…（road-judge.mjs の結果） [--video v0.json,…（video-check.mjs の結果。基準の試験）] [--out x.json]
 // 判定: 問題なし = つながりに疑いがなく、時間も確かめた範囲の道／時間は目安 = つながりに疑いはないが、時間の根拠が弱い道／要確認 = つながりに疑いがある
 import fs from 'node:fs';
@@ -26,5 +26,5 @@ if (arg('--in')) {
   }
   const all = {}; for (const r of Object.values(sum)) for (const [v, [n, km]] of Object.entries(r)) { const x = (all[v] ??= [0, 0]); x[0] += n; x[1] += km; }
   for (const [k, r] of [...Object.entries(sum), ['合計', all]]) console.log(k, ['問題なし', '時間は目安', '要確認'].map((v) => `${v} ${r[v]?.[0] ?? 0} 区間・${Math.round(r[v]?.[1] ?? 0)} km`).join(' / '));
-  if (arg('--out')) fs.writeFileSync(arg('--out'), `{"note":"国道・県道の判定（DEC-066）。[都市圏, 番号, 市区町村, 線の長さ km（上下別の線は両方を数える）, 判定, 時間の根拠が弱い理由, つながりの疑い [種類, 道なり m, 行き m, 戻り m, 緯度, 経度]]。-1 は 40 km 以内に行き着けない","rows":[\n${out.map((r) => JSON.stringify(r)).join(',\n')}\n]}\n`);
+  if (arg('--out')) fs.writeFileSync(arg('--out'), `{"note":"国道・県道の判定（DEC-067）。[都市圏, 番号, 市区町村, 線の長さ km（上下別の線は両方を数える）, 判定, 時間の根拠が弱い理由, つながりの疑い [種類, 道なり m, 行き m, 戻り m, 緯度, 経度]]。-1 は 40 km 以内に行き着けない","rows":[\n${out.map((r) => JSON.stringify(r)).join(',\n')}\n]}\n`);
 }

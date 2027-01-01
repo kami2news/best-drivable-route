@@ -1,4 +1,4 @@
-// 動画なしで、国道・県道の「つながり」を全部判定する（DEC-066）。基準は data/eval/criteria.json の road、考え方は docs/verification.md
+// 動画なしで、国道・県道の「つながり」を全部判定する（DEC-067）。基準は data/eval/criteria.json の road、考え方は docs/verification.md
 // 使い方: REGION=<id> node --max-old-space-size=8000 tools/road-judge.mjs --muni muni.json [--data <別の版のリポジトリ>] [--roads n171,…] [--out x.json]
 //   1. 同じ番号の道を、向きを無視してたどり、1 km ごとに点を置く
 //   2. 2 km はなれた 2 点を、両方の向きに、通れる道だけで結ぶ。道なりの 1.25 倍 ＋500 m を超えたら「つながりが疑わしい」

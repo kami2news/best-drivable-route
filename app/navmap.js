@@ -182,7 +182,7 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
     console.warn('地図', e.sourceId ?? '', e.error?.message ?? e);
     if (senyo && !e.tile && ['base', 'roads', 'labels'].includes(e.sourceId)) { senyoWait = Math.min(senyoWait * 2, 1800000); senyoOff = Date.now() + senyoWait; senyo = false; setTimeout(restyle); }
   });
-  map.on('style.load', () => { addOverlays(); if (senyo) for (const id of ['ward-wide', 'ward']) map.moveLayer(id, 'd-isec'); /* 区と市の名前は、IC などの名前より先に場所を取る */ applyMode(); applyBaseRoads(); });
+  map.on('style.load', () => { addOverlays(); if (senyo) for (const id of ['ic-name', 'ward-wide', 'ward']) map.moveLayer(id, 'road-shield'); /* 場所を取る順: 道路番号、市と区の名前、IC などの名前 */ applyMode(); applyBaseRoads(); });
   // 'load' は外の地図サーバーのタイルがそろうまで来ない。つながらないと操作画面まで出なくなるので、層の準備ができたら先へ進む（DEC-048）
   await new Promise((r) => map.once('style.load', r));
   // 出典の表示は、狭い画面で地図を覆うので畳んだ状態から始める

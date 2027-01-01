@@ -116,9 +116,10 @@ class VehicleSpec {
 // ---------------------------------------------------------------------------
 
 class Arc {
-  Arc(this.link, this.from, this.to, this.dir, [this.i = 0]) : id = '${link['id']}:$dir';
+  Arc(this.link, this.from, this.to, this.dir, [this.i = 0]);
   final J link;
-  final String from, to, dir, id;
+  final String from, to, dir;
+  late final String id = '${link['id']}:$dir'; // 使うときだけ作る（広い道路網では、ほとんど使わない）
   final int i; // 弧の通し番号（探索で配列を引くため）
   (double, double)? headings; // 始まりと終わりの向き（1 度計算したら持っておく）
   bool? naturalExit, naturalEntry; // 折り返さずに先へ進める・ここへ入れる道があるか（isHairpin で使う）

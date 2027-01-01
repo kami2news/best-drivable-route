@@ -1,5 +1,8 @@
 // 道路網の区画を小さく書いた形式（prep/pack.js、DEC-034）を、節と区間に戻す
+import 'dart:typed_data';
+
 import '../engine/core.dart';
+import 'row.dart';
 import 'util.dart';
 
 const _m32 = 0xffffffff;
@@ -63,18 +66,17 @@ Chunk unpackChunk(J p) {
     final ai = ft[2 * i] as int, a = nodes[ai], b = nodes[ai + (ft[2 * i + 1] as int)];
     final n = sh[s++] as int;
     var u = jsRound(d(a['x']) * 10), v = jsRound(d(a['y']) * 10);
-    final shape = <List<double>>[];
+    final q = Int32List(n * 2);
     for (var j = 0; j < n; j++) {
-      u += sh[s++] as int;
-      v += sh[s++] as int;
-      shape.add([u / 10, v / 10]);
+      q[2 * j] = u += sh[s++] as int;
+      q[2 * j + 1] = v += sh[s++] as int;
     }
-    links.add({'id': '${rid[i]}#${hash36('${a['id']}|${b['id']}')}', 'from': a['id'], 'to': b['id'], 'widths': const <J>[], 'shape': shape});
+    links.add({'id': '${rid[i]}#${hash36('${a['id']}|${b['id']}')}', 'from': a['id'], 'to': b['id'], 'widths': const <J>[], 'shape': n == 0 ? const <List<double>>[] : Shape(q)});
   }
   final w = pl['w'] as J, wAt = w['at'] as List, wv = w['v'] as List, wd = w['d'] as List, wt = w['t'] as List, wm = w['m'] as List, wc = w['c'] as List;
   for (var j = 0; j < wAt.length; j++) {
     links[wAt[j] as int]['widths'] = <J>[
-      {'valueM': wv[j], ...(wd[wt[j] as int] as J), 'medianM': ?wm[j], 'coverage': ?wc[j]},
+      Row.of({'valueM': wv[j], ...(wd[wt[j] as int] as J), 'medianM': ?wm[j], 'coverage': ?wc[j]}),
     ];
   }
   final g = [for (var i = 0; i < links.length; i++) <String, dynamic>{}];
@@ -97,6 +99,12 @@ Chunk unpackChunk(J p) {
         }
       });
     }
+  }
+  for (var i = 0; i < nodes.length; i++) {
+    nodes[i] = Row.of(nodes[i]);
+  }
+  for (var i = 0; i < links.length; i++) {
+    links[i] = packLink(links[i]);
   }
   return Chunk(nodes, links, _maps(p['pois']));
 }

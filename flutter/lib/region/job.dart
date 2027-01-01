@@ -31,6 +31,8 @@ class TripReply {
 
 /// 道路網を 1 つだけ持ち、頼まれた経路を計算する
 class TripEngine {
+  TripEngine();
+  TripEngine.of(RegionNet this._net); // 計測用
   RegionNet? _net;
   TripReply run(TripRequest q) {
     if (q.input != null) {
@@ -38,16 +40,8 @@ class TripEngine {
       _net = buildNet(q.input!);
     }
     final net = _net!, t = planTrip(net, q.from, q.to, q.vehicle, q.options, q.params, traffic: q.traffic), g = displayGraph(net, t);
-    final p = t.plan;
-    final plan = p.ok
-        ? Plan.ok(p.candidates, [
-            for (final b in p.blocked)
-              if (g.links.containsKey(b.linkId)) b,
-          ], const [], p.vehicle, p.options)
-        : Plan.fail(p.message, [
-            for (final b in p.blocked)
-              if (g.links.containsKey(b.linkId)) b,
-          ], const [], p.vehicle, p.options);
+    final p = t.plan, b = p.blocked, near = b is Blocked ? b.only(g.links.containsKey) : b;
+    final plan = p.ok ? Plan.ok(p.candidates, near, const [], p.vehicle, p.options) : Plan.fail(p.message, near, const [], p.vehicle, p.options);
     return TripReply(plan: plan, graph: g, stops: t.stops, snapFromM: t.from.distM, snapToM: t.to.distM, closed: t.closedTo ?? t.closedFrom, between: t.between, needsWider: t.needsWider(net), stats: net.stats);
   }
 }

@@ -10,6 +10,7 @@ import 'closures.dart';
 import 'expressway.dart';
 import 'pack.dart';
 import 'regions.dart';
+import 'row.dart';
 import 'sanity.dart';
 import 'source.dart';
 import 'util.dart';
@@ -257,6 +258,8 @@ _Part _buildPart(PartInput p, DateTime date, bool across) {
   }
   sanitizeNetwork(nodes, links);
   final closures = applyClosures(links, p.closures == null ? null : decodeJson(p.closures!), date);
+  packAll(nodes, Row.of);
+  packAll(links, packLink);
   return (input: p, nodes: nodes, links: links, pois: pois, closures: closures, traffic: p.traffic == null ? null : decodeJson(p.traffic!), gone: gone, jogs: links.values.where((l) => l['jog'] == true).length);
 }
 
@@ -303,25 +306,27 @@ RegionNet _join(NetInput q, List<_Part> parts) {
     final fx = kx / mLonAt(o[1]), dx = (o[0] - origin[0]) * kx, dy = (o[1] - origin[1]) * mLat;
     double x(dynamic v) => r1(d(v) * fx + dx);
     double y(dynamic v) => r1(d(v) + dy);
+    // 写しを作らず、その場で直す（都市圏ごとの道路網は、この後使わない）
     pn.forEach((id, n) {
       final had = nodes[id];
       if (had == null) {
-        nodes[id] = {...n, 'x': x(n['x']), 'y': y(n['y'])};
+        n['x'] = x(n['x']);
+        n['y'] = y(n['y']);
+        nodes[id] = Row.of(n);
       } else if (n['signal'] == true && had['signal'] != true) {
-        nodes[id] = {...had, 'signal': true, if (truthy(n['signalShare'])) 'signalShare': n['signalShare']};
+        had['signal'] = true;
+        if (truthy(n['signalShare'])) had['signalShare'] = n['signalShare'];
       }
     });
     for (final l in pl) {
       links.putIfAbsent(l['id'] as String, () {
         final s = (l['shape'] as List?) ?? const [];
-        return s.isEmpty
-            ? l
-            : {
-                ...l,
-                'shape': [
-                  for (final v in s) [x((v as List)[0]), y(v[1])],
-                ],
-              };
+        if (s.isNotEmpty) {
+          l['shape'] = Shape.of([
+            for (final v in s) [x((v as List)[0]), y(v[1])],
+          ]);
+        }
+        return packLink(l);
       });
     }
     pp.forEach((id, p) => pois.putIfAbsent(id, () => {...p, 'x': x(p['x']), 'y': y(p['y'])}));
@@ -329,6 +334,9 @@ RegionNet _join(NetInput q, List<_Part> parts) {
 
   for (final p in parts) {
     put(p.input.index.origin, p.nodes, p.links.values, p.pois);
+    p.nodes.clear();
+    p.links.clear();
+    p.pois.clear();
     closures.addAll(p.closures);
   }
   // 片方の都市圏だけで分けてある区間（ID~番号）があれば、分けていない元の区間は使わない

@@ -63,10 +63,11 @@ class Ctx {
     required this.vehicle,
     required this.options,
     required this.params,
-    required this.pass,
+    required this.barred,
     required this.arcBlocked,
     required this.load,
-    required this.blocked,
+    required this.shut,
+    required this.legal,
     required this.notes,
     required this.reportNotes,
   });
@@ -74,38 +75,67 @@ class Ctx {
   final Vehicle vehicle;
   final RouteOptions options;
   final J params;
-  final Map<String, bool> pass;
+  final Set<String> barred; // 通れない区間
   final Set<String> arcBlocked;
   final LoadTable load;
-  final List<Reason> blocked;
+  final List<J> shut; // 条件で除外した区間。理由の文は、見せる分だけ blocked で作る（都市圏では数万件になる）
+  final int legal; // 規制・寸法で除外した理由の数
   final List<String> notes;
   final Map<String, String> reportNotes;
+  late final blocked = Blocked(this);
   int expanded = 0;
   _CostParts? _parts;
   final Map<String, _GoalTable> _goals = {};
 
-  Ctx withPass(Map<String, bool> p) =>
-      Ctx(graph: graph, vehicle: vehicle, options: options, params: params, pass: p, arcBlocked: arcBlocked, load: load, blocked: blocked, notes: notes, reportNotes: reportNotes);
+  /// ほかの区間も通れないことにしたもの
+  Ctx without(Iterable<String> more) =>
+      Ctx(graph: graph, vehicle: vehicle, options: options, params: params, barred: {...barred, ...more}, arcBlocked: arcBlocked, load: load, shut: shut, legal: legal, notes: notes, reportNotes: reportNotes);
+}
+
+/// 除外した区間の理由。文は読むときに作る
+class Blocked extends ListBase<Reason> {
+  Blocked(this._c);
+  final Ctx _c;
+  List<Reason> _of(J l) => [for (final r in checkPassable(l, _c.vehicle, _c.options, _c.params).reasons) Reason(r.kind, r.text, l['id'] as String)];
+  late final List<Reason> _all = [for (final l in _c.shut) ..._of(l)];
+
+  /// 見せる区間の分だけ作る
+  List<Reason> only(bool Function(String linkId) want) => [
+    for (final l in _c.shut)
+      if (want(l['id'] as String)) ..._of(l),
+  ];
+  @override
+  int get length => _all.length;
+  @override
+  set length(int _) => throw UnsupportedError('読むだけ');
+  @override
+  Reason operator [](int i) => _all[i];
+  @override
+  void operator []=(int i, Reason r) => throw UnsupportedError('読むだけ');
 }
 
 /// 探索の準備: 条件に応じた通行可否と、リンクごとの負荷をまとめて求める
 Ctx prepare(RoadGraph g, Vehicle v, RouteOptions options, J params, [List<String> stops = const []]) {
   final o = options.copyWith(endpoints: stops.toSet());
-  final pass = <String, bool>{}, reportNotes = <String, String>{};
-  final blocked = <Reason>[], notes = <String>[], arcBlocked = <String>{};
+  final barred = HashSet<String>(), reportNotes = <String, String>{};
+  final shut = <J>[], notes = <String>[], arcBlocked = <String>{};
+  var legal = 0;
   for (final link in g.links.values) {
     final id = link['id'] as String;
     final c = checkPassable(link, v, o, params);
-    pass[id] = c.passable;
     final rn = reportNote(link, o.ownReports[id]);
     if (rn != null) reportNotes[id] = rn;
-    if (!c.passable) blocked.addAll(c.reasons.map((r) => Reason(r.kind, r.text, id)));
+    if (!c.passable) {
+      barred.add(id);
+      shut.add(link);
+      legal += c.reasons.where((r) => r.kind != 'preference').length;
+    }
     notes.addAll(c.notes);
     for (final rule in jList(link['timeRules'])) {
       if (rule['kind'] == 'oneway' && timeRuleActive(rule, o.departAt)) arcBlocked.add('$id:${rule['allowed'] == 'f' ? 'r' : 'f'}');
     }
   }
-  return Ctx(graph: g, vehicle: v, options: o, params: params, pass: pass, arcBlocked: arcBlocked, load: LoadTable(g, v, o, params), blocked: blocked, notes: notes, reportNotes: reportNotes);
+  return Ctx(graph: g, vehicle: v, options: o, params: params, barred: barred, arcBlocked: arcBlocked, load: LoadTable(g, v, o, params), shut: shut, legal: legal, notes: notes, reportNotes: reportNotes);
 }
 
 ({double lambdaLoad, double lambdaYen}) _lambdas(J profile, J params, RouteOptions o) {
@@ -129,7 +159,7 @@ List<Arc>? search(Ctx c, String fromId, String toId, ({double lambdaLoad, double
   final heap = _Heap();
   c.expanded = 0;
   for (final arc in g.out[fromId]!) {
-    if (c.pass[arc.linkId] != true || c.arcBlocked.contains(arc.id)) continue;
+    if (c.barred.contains(arc.linkId) || c.arcBlocked.contains(arc.id)) continue;
     if (startArc != null && identical(arc.link, startArc.link)) continue; // 経由地で U ターンしない
     final c0 = (startArc != null ? _turnCost(c, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, c.options, c.params)) + _arcCost(c, arc, lam);
     if (c0 < (dist[arc.id] ?? double.infinity)) {
@@ -152,7 +182,7 @@ List<Arc>? search(Ctx c, String fromId, String toId, ({double lambdaLoad, double
     }
     for (final b in g.out[a.to]!) {
       if (identical(b.link, a.link)) continue; // その場での U ターンは候補にしない
-      if (c.pass[b.linkId] != true || c.arcBlocked.contains(b.id)) continue;
+      if (c.barred.contains(b.linkId) || c.arcBlocked.contains(b.id)) continue;
       final nc = cost + _turnCost(c, a, b, lam) + _arcCost(c, b, lam);
       if (nc < (dist[b.id] ?? double.infinity)) {
         dist[b.id] = nc;
@@ -248,7 +278,7 @@ class _CostParts {
   _CostParts(Ctx c) : t = Float64List(c.graph.arcCount), l = Float64List(c.graph.arcCount), y = Float64List(c.graph.arcCount), ok = Uint8List(c.graph.arcCount) {
     for (final as in c.graph.out.values) {
       for (final a in as) {
-        if (c.pass[a.linkId] != true || (c.arcBlocked.isNotEmpty && c.arcBlocked.contains(a.id))) continue;
+        if (c.barred.contains(a.linkId) || (c.arcBlocked.isNotEmpty && c.arcBlocked.contains(a.id))) continue;
         ok[a.i] = 1;
         t[a.i] = linkTimeS(a.link);
         l[a.i] = roadPoints(a.link, c.vehicle, c.options, c.params);
@@ -527,17 +557,18 @@ Plan planRoutes(RoadGraph g, List<String> stopsIn, Vehicle v, RouteOptions optio
   }
   final rec = found.where((x) => x.id == 'recommended').firstOrNull;
   if (rec != null && rec.r.tollYen > 0 && options.tollPolicy != 'never') {
-    final pass = Map<String, bool>.from(c.pass);
-    for (final l in g.links.values) {
-      if (l['tollRoad'] == true) pass[l['id'] as String] = false;
-    }
-    final arcs = findPath(c.withPass(pass), stops, profiles['recommended'] as J);
+    final arcs = findPath(
+      c.without([
+        for (final l in g.links.values)
+          if (l['tollRoad'] == true) l['id'] as String,
+      ]),
+      stops, profiles['recommended'] as J,
+    );
     if (arcs != null) add('noToll', '有料道路回避', arcs);
   }
   final opts = c.options.copyWith(endpoints: const {});
   if (found.isEmpty) {
-    final legal = c.blocked.where((b) => b.kind != 'preference').length;
-    return Plan.fail(legal > 0 ? '条件に合う経路が見つかりません。車両の寸法・規制・狭い道路の設定で通れない区間があります。除外の理由を確認してください。' : '条件に合う経路が見つかりません。高速道路・有料道路の設定を変えて再計算してください。', c.blocked, c.notes, v, opts);
+    return Plan.fail(c.legal > 0 ? '条件に合う経路が見つかりません。車両の寸法・規制・狭い道路の設定で通れない区間があります。除外の理由を確認してください。' : '条件に合う経路が見つかりません。高速道路・有料道路の設定を変えて再計算してください。', c.blocked, c.notes, v, opts);
   }
   _addReasons(found, params);
   return Plan.ok(found, c.blocked, c.notes, v, opts);

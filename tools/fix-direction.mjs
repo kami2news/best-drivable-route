@@ -1,4 +1,4 @@
-// 一方通行の向きの誤りを直す（DEC-070）。REGION=<id> node --max-old-space-size=11000 tools/fix-direction.mjs [--dry] [--list]
+// 一方通行の向きの誤りを直す（DEC-071）。REGION=<id> node --max-old-space-size=11000 tools/fix-direction.mjs [--dry] [--list]
 // 元の規制データ（JARTIC）は「点の並びが、通れる向きか禁止の向きか」をコードで示す。福岡県と群馬県はこのコードが実際と逆で、宮城県などは混じっている（tools/check-jartic-dir.mjs で確かめられる）。
 //   1. 国道・県道: 同じ番号の一方通行を、交差点をまたいでたどったひと続きごとに、OpenStreetMap の向きと、左側通行の決まり（上下の線が並ぶ道では、反対側の線は進む向きの右にある）で決める。両方が食い違うひと続きは触らない
 //   2. 番号のない道: 1 区間ずつ、OSM の向きで決める

@@ -13,7 +13,7 @@ step build $N tools/build-metro.mjs --no-db --minutes 600
 step enrich $N tools/enrich-roads.mjs --minutes 600
 step gaps $N tools/fix-gaps.mjs
 step oneway $N tools/fix-oneway.mjs
-# 規制データの向きの印が逆の県（福岡・群馬）や混じった県を、OpenStreetMap の向きで直す（DEC-070）
+# 規制データの向きの印が逆の県（福岡・群馬）や混じった県を、OpenStreetMap の向きで直す（DEC-071）
 step direction $N tools/fix-direction.mjs
 step exp1 $N tools/gen-expressway.mjs
 step joins $N tools/fix-joins.mjs

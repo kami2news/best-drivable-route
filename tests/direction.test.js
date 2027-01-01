@@ -21,7 +21,7 @@ test('規制データの向き: コード 2 は点の並び、1 はその逆', (
   assert.ok(jarticOneways(rec('1'), [130, 33])(line, 8)[1] > 170);
 });
 
-test('福岡・前橋の上下が分かれた国道は、左側通行の向きになっている（DEC-070）', () => {
+test('福岡・前橋の上下が分かれた国道は、左側通行の向きになっている（DEC-071）', () => {
   for (const [region, road, box] of [['fukuoka', '国道3号', [130.44, 33.55, 130.48, 33.59]], ['shutoken', '国道17号', [139.3, 36.15, 139.41, 36.21]]]) {
     const ix = JSON.parse(fs.readFileSync(`data/regions/${region}/index.json`)), n = 2 ** ix.z, X = (lon) => Math.floor(((lon + 180) / 360) * n), Y = (lat) => { const r = (lat * Math.PI) / 180; return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n); };
     const vote = osmOneways(gz(`data/regions/${region}-osmroads.json.gz`), ix.origin); let g = 0, b = 0; const seen = new Set();

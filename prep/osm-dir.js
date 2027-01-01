@@ -1,4 +1,4 @@
-// OpenStreetMap の一方通行の向きで、線の向きを確かめる（DEC-070）
+// OpenStreetMap の一方通行の向きで、線の向きを確かめる（DEC-071）
 /** osm: 圧縮した道（fields の順は enrich.js と同じ）。返り値の関数: 点の列 [[x, y]…]（m）→ [同じ向きの長さ, 逆の長さ]。R m 以内のいちばん近い線で、反対向きの線がそれより 5 m 以上遠いときだけ数える */
 export function osmOneways(osm, origin) {
   const og = new Map(), mLon = 111320 * Math.cos((origin[1] * Math.PI) / 180), [L0, A0] = osm.meta.base, K = osm.meta.scale;

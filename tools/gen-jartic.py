@@ -14,7 +14,7 @@ ZIP は https://www.jartic.or.jp/service/opendata/ の「交通規制情報」�
 import csv, gzip, io, json, os, sys, zipfile
 
 KEEP = {1, 3, 5, 11, 12, 63, 85, 112}
-# 一方通行の「指定・禁止方向コード」が、点の並びと逆の県（DEC-070。tools/check-jartic-dir.mjs で確かめる）
+# 一方通行の「指定・禁止方向コード」が、点の並びと逆の県（DEC-071。tools/check-jartic-dir.mjs で確かめる）
 DIR_FIX = {'fukuoka', 'gumma'}
 BASE = (138.9, 34.6)
 K = 100000

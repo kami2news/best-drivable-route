@@ -1,4 +1,4 @@
-// JARTIC の一方通行の点の並びが、都府県ごとの「指定・禁止方向コード」のとおりかを、OpenStreetMap の一方通行の向きで確かめる（DEC-070）
+// JARTIC の一方通行の点の並びが、都府県ごとの「指定・禁止方向コード」のとおりかを、OpenStreetMap の一方通行の向きで確かめる（DEC-071）
 // 使い方: REGION=<id> node --max-old-space-size=6000 tools/check-jartic-dir.mjs → 都府県ごとに「並びが通れる向き」の割合
 import fs from 'node:fs'; import zlib from 'node:zlib';
 import { DIR, F } from './region.mjs'; import { osmOneways } from '../prep/osm-dir.js';

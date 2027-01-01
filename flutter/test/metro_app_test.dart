@@ -22,7 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 Future<({int status, Uint8List body})> fromDisk(Uri u) async {
   if (u.host == 'msearch.gsi.go.jp') return (status: 200, body: Uint8List.fromList(utf8.encode('[]')));
-  final f = File('../data/regions/${u.path.split('/data/regions/').last}');
+  final f = File('../data/${u.path.split('/data/').last}');
   return f.existsSync() ? (status: 200, body: f.readAsBytesSync()) : (status: 404, body: Uint8List(0));
 }
 

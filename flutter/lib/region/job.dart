@@ -2,16 +2,19 @@
 import '../engine/core.dart';
 import '../engine/router.dart';
 import '../engine/scoring.dart';
+import '../guide/drive.dart';
 import 'closures.dart';
 import 'loader.dart';
 import 'trip.dart';
 import 'util.dart';
 
 class TripRequest {
-  TripRequest({required this.input, required this.from, required this.to, this.vias = const [], required this.vehicle, required this.options, required this.params, required this.traffic});
+  TripRequest({required this.input, required this.from, required this.to, this.vias = const [], this.viaNames = const [], this.onExpressway = false, required this.vehicle, required this.options, required this.params, required this.traffic});
   final NetInput? input; // null なら、前に作った道路網を使い回す
   final LonLat from, to;
   final List<LonLat> vias; // 寄る所（順番どおり）
+  final List<String> viaNames;
+  final bool onExpressway; // 高速道路を走っている間の探し直し（出発地を高速道路の上に付ける）
   final Vehicle vehicle;
   final RouteOptions options;
   final J params;
@@ -19,8 +22,9 @@ class TripRequest {
 }
 
 class TripReply {
-  TripReply({required this.plan, required this.graph, required this.stops, required this.groups, required this.snapViasM, required this.snapFromM, required this.snapToM, required this.closed, required this.between, required this.needsWider, required this.stats});
+  TripReply({required this.plan, required this.graph, required this.stops, required this.groups, required this.snapViasM, required this.snapFromM, required this.snapToM, required this.closed, required this.between, required this.needsWider, required this.stats, this.models = const {}});
   final Plan plan;
+  final Map<String, DriveModel> models; // 候補ごとの、走行中の案内のもと
   final RoadGraph graph; // 画面に描く分だけの道路網
   final List<Object> stops;
   final List<List<int>> groups; // 区間の終わりごとの、寄る所の番号（Trip.groups）
@@ -42,10 +46,15 @@ class TripEngine {
       _net = null; // 前の道路網を先に手放す（2 つ持つとメモリーが足りなくなる）
       _net = buildNet(q.input!);
     }
-    final net = _net!, t = planTrip(net, q.from, q.to, q.vehicle, q.options, q.params, traffic: q.traffic, vias: q.vias), g = displayGraph(net, t);
+    final net = _net!, t = planTrip(net, q.from, q.to, q.vehicle, q.options, q.params, traffic: q.traffic, vias: q.vias, onExpressway: q.onExpressway), g = displayGraph(net, t);
     final p = t.plan, b = p.blocked, near = b is Blocked ? b.only(g.links.containsKey) : b;
     final plan = p.ok ? Plan.ok(p.candidates, near, const [], p.vehicle, p.options) : Plan.fail(p.message, near, const [], p.vehicle, p.options);
-    return TripReply(plan: plan, graph: g, stops: t.stops, groups: t.groups, snapViasM: [for (final s in t.vias) s.distM], snapFromM: t.from.distM, snapToM: t.to.distM, closed: t.closedTo ?? t.closedFrom, between: t.between, needsWider: t.needsWider(net), stats: net.stats);
+    final coordsOf = coordsIn(net.graph, net.origin), names = [
+      for (final x in t.groups)
+        if (x.isNotEmpty && q.viaNames.isNotEmpty) x.map((i) => q.viaNames[i]).join('・'),
+    ];
+    final models = {for (final c in p.candidates) c.id: buildDriveModel(net.graph, c.r, coordsOf, q.vehicle, q.params, viaNames: names)};
+    return TripReply(models: models, plan: plan, graph: g, stops: t.stops, groups: t.groups, snapViasM: [for (final s in t.vias) s.distM], snapFromM: t.from.distM, snapToM: t.to.distM, closed: t.closedTo ?? t.closedFrom, between: t.between, needsWider: t.needsWider(net), stats: net.stats);
   }
 }
 

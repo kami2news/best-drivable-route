@@ -99,13 +99,13 @@ class Snap {
 
 Pt _xy(RegionNet net, LonLat p) => ((p.lon - net.origin[0]) * mLonAt(net.origin[1]), (p.lat - net.origin[1]) * mLat);
 
-/// いちばん近い交差点。高速道路の上は選ばない。行き来できる節（core）を優先する
-Snap nearestNode(RegionNet net, LonLat p) {
+/// いちばん近い交差点。高速道路の上は選ばない（expressway なら選ぶ）。行き来できる節（core）を優先する
+Snap nearestNode(RegionNet net, LonLat p, {bool expressway = false}) {
   final (x, y) = _xy(net, p);
   String? best, core;
   var bd = double.infinity, cd = double.infinity;
   for (final n in net.nodes) {
-    if (n['hw'] == true) continue;
+    if (n['hw'] == true && !expressway) continue;
     final dist = hyp(d(n['x']) - x, d(n['y']) - y);
     if (dist < bd) {
       bd = dist;
@@ -200,7 +200,7 @@ List<Closure> closuresBetween(List<Closure> all, LonLat a, LonLat b) {
   ];
 }
 
-Trip planTrip(RegionNet net, LonLat from, LonLat to, Vehicle v, RouteOptions o, J params, {String traffic = 'free', List<LonLat> vias = const []}) {
+Trip planTrip(RegionNet net, LonLat from, LonLat to, Vehicle v, RouteOptions o, J params, {String traffic = 'free', List<LonLat> vias = const [], bool onExpressway = false}) {
   final key = [v.widthM, v.heightM, v.lengthM, o.useExpressway, o.hasEtc, o.tollPolicy, o.narrowPolicy, o.departAt, o.ownReports.length].join(',');
   if (net.coreKey != key) {
     markCore(net, (l) => checkPassable(l, v, o, params).passable);
@@ -258,7 +258,7 @@ Trip planTrip(RegionNet net, LonLat from, LonLat to, Vehicle v, RouteOptions o, 
       final n = gate(c, isTo ? from : to);
       if (n != null) return [Snap(n, 0)];
     }
-    final near = nearestNode(net, p);
+    final near = nearestNode(net, p, expressway: !isTo && onExpressway);
     if (near.distM <= _farM) return [near];
     final f = facilityNodes(net, p, toArea: isTo);
     return f.isEmpty ? [near] : f;

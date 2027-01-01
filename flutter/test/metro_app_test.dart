@@ -1,4 +1,5 @@
 // 都市圏の画面の通し確認: 場所を探す → 候補 → 案内 → 到着。道路データは通信せず、リポジトリの data/regions/ から読む
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -8,6 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navi/engine/router.dart';
 import 'package:navi/engine/scoring.dart';
+import 'package:navi/guide/controller.dart';
+import 'package:navi/guide/device.dart';
+import 'package:navi/guide/session.dart';
 import 'package:navi/km1/km1_widgets.dart';
 import 'package:navi/main.dart';
 import 'package:navi/region/job.dart';
@@ -26,8 +30,24 @@ Future<({int status, Uint8List body})> fromDisk(Uri u) async {
   return f.existsSync() ? (status: 200, body: f.readAsBytesSync()) : (status: 404, body: Uint8List(0));
 }
 
+class FakeSpeaker extends Speaker {
+  final said = <String>[];
+  @override
+  bool get talking => false;
+  @override
+  Future<void> say(String text) async => said.add(text);
+  @override
+  Future<void> stop() async {}
+}
+
 void main() {
   late Bundle bundle;
+  late StreamController<DriveFix> gps;
+  late FakeSpeaker speaker;
+  setUp(() {
+    gps = StreamController<DriveFix>.broadcast();
+    speaker = FakeSpeaker();
+  });
   setUpAll(() async => bundle = await loadBundle((p) async => File(p).readAsStringSync()));
 
   Future<void> pump(WidgetTester t, RegionSource src, [Size size = const Size(1366, 2400)]) async {
@@ -35,7 +55,7 @@ void main() {
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
-    await t.pumpWidget(ProviderScope(overrides: [bundleProvider.overrideWith((ref) async => bundle), regionSourceProvider.overrideWithValue(src)], child: const NaviApp()));
+    await t.pumpWidget(ProviderScope(overrides: [bundleProvider.overrideWith((ref) async => bundle), regionSourceProvider.overrideWithValue(src), positionProvider.overrideWithValue(() => gps.stream), speakerProvider.overrideWithValue(speaker), keepAwakeProvider.overrideWithValue((_) async {})], child: const NaviApp()));
     await t.pumpAndSettle();
   }
 
@@ -98,10 +118,38 @@ void main() {
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
     expect(state(t).guide!.steps.where((x) => x.kind == 'via').map((x) => x.text), ['手稲駅に到着']);
-    for (var i = 0; i < 200 && find.text('案内中').evaluate().isNotEmpty; i++) {
-      await t.tap(find.text('次の案内地点へ'));
-      await t.pumpAndSettle();
+    expect(speaker.said.first, startsWith('おすすめの経路で案内を開始します。次は'));
+    DriveView drive() => ProviderScope.containerOf(t.element(find.byType(NaviHome))).read(driveProvider)!;
+    // GPS: 経路の上を進む
+    final m = drive().session.model;
+    for (var a = 0.0; a < 300; a += 50) {
+      gps.add(DriveFix(m.pointAt(a).pos, speed: 10));
+      await t.pump(const Duration(seconds: 1));
     }
+    expect(drive().session.along, closeTo(250, 5));
+    expect(find.text('36 km/h'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    // 経路から外れたまま 6 秒続くと、現在地から探し直す
+    final far = m.pointAt(2500).pos, away = DriveFix(LonLat(far.lon + 0.004, far.lat + 0.004));
+    gps.add(away);
+    await t.pump();
+    await t.pump();
+    expect(find.textContaining('経路から外れています'), findsOneWidget);
+    drive().session.offSince = DateTime.now().subtract(const Duration(seconds: 7));
+    gps.add(away);
+    await t.pump();
+    await t.pump();
+    expect(find.textContaining('現在地から探し直しています'), findsOneWidget);
+    await until(t, () => !identical(drive().session.model, m));
+    await t.pump();
+    expect((state(t).geoFrom!.name, drive().rerouting, speaker.said.last), ('現在地', false, 'ルートを探し直しました'));
+    expect(state(t).geoVias.map((p) => p.name), ['手稲駅']);
+    // 試走で、寄る所を通って目的地まで
+    await t.tap(find.text('試走'));
+    for (var i = 0; i < 2000 && find.text('案内中').evaluate().isNotEmpty; i++) {
+      await t.pump(const Duration(milliseconds: 500));
+    }
+    expect(speaker.said, containsAllInOrder(['手稲駅に着きました', '目的地へ向かいます', '目的地に到着しました。案内を終了します']));
     expect(find.textContaining('小樽駅に到着しました'), findsOneWidget);
     expect(t.takeException(), isNull);
   });

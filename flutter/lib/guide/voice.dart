@@ -14,7 +14,7 @@ const _act = {'straight': 'まっすぐです', 'slight-left': '左方向です'
 /// 声にするときの読み（IC・JCT などの略を開く）
 String _sayName(String t) => t.replaceAll('IC', 'インター').replaceAll('JCT', 'ジャンクション').replaceFirst(RegExp(r'SA(?=$|出口)'), 'サービスエリア').replaceFirst(RegExp(r'PA(?=$|出口)'), 'パーキングエリア');
 String _roundM(double m) => m >= 1000 ? '${(m / 1000).toStringAsFixed(1)}キロ' : '${math.max(50, jsRound(m / 50) * 50)}メートル';
-String spokenDist(double m) => 'およそ${_roundM(m)}';
+String spokenDist(double m) => m >= 995 ? '${(m / 1000).toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '')}キロ' : '${math.max(10, jsRound(m / 10) * 10)}メートル';
 String _key(Hazard h) => 'h:${h.kind}:${jsRound(h.at0)}';
 
 /// 曲がる所のすぐ手前（または同じ場所）にある、声の対象の一時停止

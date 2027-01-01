@@ -11,9 +11,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'guide/controller.dart';
 import 'km1/km1_theme.dart';
 import 'km1/km1_widgets.dart';
 import 'state.dart';
+import 'ui/drive_panel.dart';
 import 'ui/map_view.dart';
 import 'ui/panels.dart';
 
@@ -41,6 +43,7 @@ class NaviHome extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final b = ref.watch(bundleProvider);
     final st = ref.watch(naviProvider);
+    final drive = ref.watch(driveProvider);
     final c = context.km1;
     if (b.hasError) {
       return Scaffold(
@@ -57,7 +60,7 @@ class NaviHome extends ConsumerWidget {
     final panel = switch (st.screen) {
       Screen.search => SearchPanel(st: st),
       Screen.compare => ComparePanel(st: st),
-      Screen.guide => GuidePanel(st: st),
+      Screen.guide => drive != null ? DrivePanel(st: st, view: drive) : GuidePanel(st: st),
       Screen.arrive => ArrivePanel(st: st),
     };
     final w = MediaQuery.sizeOf(context).width;

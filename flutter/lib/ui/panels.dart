@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../engine/core.dart';
 import '../engine/router.dart';
 import '../engine/scoring.dart';
+import '../guide/controller.dart';
 import '../km1/km1_icons_b.dart';
 import '../km1/km1_theme.dart';
 import '../km1/km1_widgets.dart';
@@ -648,12 +649,17 @@ class _ComparePanelState extends ConsumerState<ComparePanel> {
           label: const Text('再計算'),
         ),
         FilledButton.icon(
-          onPressed: () => canStart ? n.start() : say(context, why),
+          onPressed: () => canStart ? _begin() : say(context, why),
           icon: Km1BIcon(Km1BIconName.play, size: Km1Size.iconSm, color: c.onBrand),
           label: const Text('案内開始'),
         ),
       ],
     );
+  }
+
+  void _begin() {
+    ref.read(naviProvider.notifier).start();
+    if (ref.read(naviProvider)!.def.metro) ref.read(driveProvider.notifier).begin(); // 都市圏は GPS と音声で案内する
   }
 
   Widget _select(BuildContext context, String label, String value, Map<String, String> choices, ValueChanged<String> onChanged) => Labeled(

@@ -22,8 +22,9 @@ class TripRequest {
 }
 
 class TripReply {
-  TripReply({required this.plan, required this.graph, required this.stops, required this.groups, required this.snapViasM, required this.snapFromM, required this.snapToM, required this.closed, required this.between, required this.needsWider, required this.stats, this.models = const {}});
+  TripReply({required this.plan, required this.graph, required this.stops, required this.groups, required this.snapViasM, required this.snapFromM, required this.snapToM, required this.closed, required this.between, required this.needsWider, required this.stats, this.models = const {}, this.origin = const [0, 0]});
   final Plan plan;
+  final List<double> origin; // 道路網の座標の原点（経度・緯度）
   final Map<String, DriveModel> models; // 候補ごとの、走行中の案内のもと
   final RoadGraph graph; // 画面に描く分だけの道路網
   final List<Object> stops;
@@ -54,7 +55,7 @@ class TripEngine {
         if (x.isNotEmpty && q.viaNames.isNotEmpty) x.map((i) => q.viaNames[i]).join('・'),
     ];
     final models = {for (final c in p.candidates) c.id: buildDriveModel(net.graph, c.r, coordsOf, q.vehicle, q.params, viaNames: names)};
-    return TripReply(models: models, plan: plan, graph: g, stops: t.stops, groups: t.groups, snapViasM: [for (final s in t.vias) s.distM], snapFromM: t.from.distM, snapToM: t.to.distM, closed: t.closedTo ?? t.closedFrom, between: t.between, needsWider: t.needsWider(net), stats: net.stats);
+    return TripReply(models: models, origin: net.origin, plan: plan, graph: g, stops: t.stops, groups: t.groups, snapViasM: [for (final s in t.vias) s.distM], snapFromM: t.from.distM, snapToM: t.to.distM, closed: t.closedTo ?? t.closedFrom, between: t.between, needsWider: t.needsWider(net), stats: net.stats);
   }
 }
 

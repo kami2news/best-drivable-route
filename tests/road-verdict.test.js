@@ -12,5 +12,7 @@ test('時間の根拠が弱い道だけ、理由を出す（DEC-067）', () => {
 test('つながりに疑いのある区間は「要確認」になっている（DEC-067）', () => {
   const { rows } = JSON.parse(fs.readFileSync('data/eval/road-verdict-2027-01-01.json'));
   assert.equal(rows.length, 9497);
-  assert.ok(rows.every((r) => (r[4] === '要確認') === !!r[6]));
+  assert.ok(rows.every((r) => /^(要確認|回り道あり)$/.test(r[4]) === !!r[6]));
+  // 回り道あり は、理由がすべて分かっている区間だけ（DEC-076）
+  assert.ok(rows.filter((r) => r[4] === '回り道あり').every((r) => r[6].every((b) => /^(本物の一方通行|道幅)$/.test(b[6]))));
 });

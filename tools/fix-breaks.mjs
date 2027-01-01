@@ -33,7 +33,7 @@ const heading = (a, end) => { const s = a.dir === 'f' ? a.link.shape ?? [] : [..
 const found = new Map(), st = { 見た向き: 0, もうつながっている: 0, つなぐ: 0, 見つからない: 0 };
 for (const [reg, road, kind, d, a, b, go, back] of JSON.parse(fs.readFileSync('data/eval/road-ref.json')).rows) {
   if (reg !== REG) continue;
-  const A = nearest(a), B = nearest(b), R = kind === '切れ目' ? 4 : 60, Na = around(A, R, road), Nb = around(B, R, road); if (!Na.length || !Nb.length) continue;
+  const A = nearest(a), B = nearest(b), R = kind === '切れ目' ? Math.min(4, d / 2.5) : 60, Na = around(A, R, road), Nb = around(B, R, road); if (!Na.length || !Nb.length) continue;
   for (const [S, E, ref] of [[Na, Nb, go], [Nb, Na, back]]) {
     st.見た向き++;
     const lim = Math.max(ref, d) * 1.25 + 300, f = reach(S, lim, false), r = reach(E, lim, true);
@@ -53,6 +53,8 @@ for (const [reg, road, kind, d, a, b, go, back] of JSON.parse(fs.readFileSync('d
         best = { t, u, v, x };
       }
     }
+    // 70 m より長い切れ目: 参照がほぼまっすぐ（1.2 倍 ＋15 m まで）同じ 2 点を結ぶときだけ、そのままつなぐ（DEC-076）
+    if (!best && kind === '切れ目' && d <= 300 && ref <= d * 1.2 + 15 && S[0][1] !== E[0][1]) best = { t: d, u: S[0][1], v: E[0][1], x: dist(P(S[0][1]), P(E[0][1])) };
     if (!best) { st.見つからない++; if (LIST) console.log('見つからない', road, kind, d, a, b, '参照', ref); continue; }
     st.つなぐ++; found.set(`${best.u}|${best.v}`, { ...best, road });
   }

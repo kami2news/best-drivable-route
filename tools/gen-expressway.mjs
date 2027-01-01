@@ -189,7 +189,7 @@ for (const f of index.main) {
   for (const n of c.nodes) b = [Math.min(b[0], n.x), Math.min(b[1], n.y), Math.max(b[2], n.x), Math.max(b[3], n.y)];
   const g = idxAll.localGrid([b[0] - 40, b[1] - 40, b[2] + 40, b[3] + 40]), gs = idxSurface.localGrid([b[0] - 40, b[1] - 40, b[2] + 40, b[3] + 40]), gm = idxM.localGrid([b[0] - 40, b[1] - 40, b[2] + 40, b[3] + 40]);
   for (const l of c.links) {
-    if (l.roadClass === 'residential') continue;
+    if (l.roadClass === 'residential' || l.id.startsWith('brk#')) continue; // brk#: 一般道の切れ目をつないだ短い道（DEC-072）
     const A = nd.get(l.from), B = nd.get(l.to), pts = [[A.x, A.y], ...(l.shape || []), [B.x, B.y]];
     if (l.roadClass === 'expressway') {
       // 元のデータで高速に分類されているが、OpenStreetMap では一般の国道など（横浜新道の無料の部分など）: 消さずに国道として残す

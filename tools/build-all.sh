@@ -28,6 +28,15 @@ step newjoins $N tools/fix-new-joins.mjs
 step kinks $N tools/fix-kinks.mjs
 step jogs $N tools/mark-jogs.mjs
 step direction2 $N tools/fix-direction.mjs
+step ends $N tools/fix-direction-ends.mjs
+step mainends $N tools/main-ends.mjs --fix
+step breaks $N tools/fix-breaks.mjs
+# 高速の出入口は一般道の向きを見てつなぐ相手を選ぶので、向きが決まってから作り直す（DEC-072）
+step exp3 $N tools/gen-expressway.mjs
+step newjoins2 $N tools/fix-new-joins.mjs
+step kinks2 $N tools/fix-kinks.mjs
+step jogs2 $N tools/mark-jogs.mjs
+step drops $N tools/fix-drops.mjs
 step traffic $N tools/gen-traffic.mjs "$CENSUS"
 [ -e "$D-closures.json" ] || echo '{"checkedOn":"2026-12-31","items":[]}' > "$D-closures.json"
 touch "$T/step-all"; echo "[$(date +%T)] $REGION: できました $(du -sh "$D" | cut -f1)"

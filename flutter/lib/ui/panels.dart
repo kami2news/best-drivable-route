@@ -275,7 +275,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
       '駅・施設・住所',
       TextField(
         textInputAction: TextInputAction.search,
-        decoration: const InputDecoration(helperText: '例：札幌駅、大阪城、船橋市湊町。都市圏ごとに探せます。', helperMaxLines: 2),
+        decoration: const InputDecoration(helperText: '例：札幌駅、大阪城、海老名SA、船橋市湊町。都市圏ごとに探せます。', helperMaxLines: 2),
         onChanged: (s) => q = s.trim(),
         onSubmitted: (_) => _find(),
       ),
@@ -304,7 +304,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
           // 下のお知らせは「目的地に決定」に重なるので、ここに出す
           setState(() {
             found = null;
-            chosen = '${p.name}を${pick == 'origin' ? '出発地' : '目的地'}にしました。';
+            chosen = pick == 'via' ? '${p.name}に寄ります。' : '${p.name}を${pick == 'origin' ? '出発地' : '目的地'}にしました。';
           });
         },
       ),
@@ -318,7 +318,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
     final metro = st.def.metro;
     final canGo = metro ? st.geoFrom != null && st.geoTo != null : st.origin != null && st.dest != null;
     final list = st.places.where((p) => p.id != st.origin && (q.isEmpty || p.name.contains(q) || p.kind.contains(q))).toList();
-    Widget place(String kind, String? id, {bool active = false, VoidCallback? onTap, String? name}) => InkWell(
+    Widget place(String kind, String? id, {bool active = false, VoidCallback? onTap, String? name, List<Widget> actions = const []}) => InkWell(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(Km1Space.md),
@@ -341,6 +341,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
                 ],
               ),
             ),
+            ...actions,
             if (active) Km1Badge(metro ? '選んでいる側' : '地図で選ぶ', appearance: Km1BadgeAppearance.subtle),
           ],
         ),
@@ -389,7 +390,28 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
         if (metro) ...[
           Section('出発地と目的地', [
             place('出発地', null, name: st.geoFrom?.name, active: st.pick == 'origin', onTap: () => n.setPick('origin')),
+            for (final (i, v) in st.geoVias.indexed)
+              place(
+                '寄る所 ${i + 1}',
+                null,
+                name: v.name,
+                actions: [
+                  if (i > 0) IconButton(tooltip: '寄る所 ${i + 1} を前へ', onPressed: () => n.geoViaUp(i), icon: const Km1BIcon(Km1BIconName.arrowUp)),
+                  IconButton(tooltip: '寄る所 ${i + 1} を外す', onPressed: () => n.removeGeoVia(i), icon: const Km1BIcon(Km1BIconName.dismiss)),
+                ],
+              ),
+            if (st.pick == 'via') place('足す寄る所', null, active: true),
             place('目的地', null, name: st.geoTo?.name, active: st.pick == 'dest', onTap: () => n.setPick('dest')),
+            if (st.pick != 'via' && st.geoVias.length < maxVias)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  onPressed: () => n.setPick('via'),
+                  icon: const Km1BIcon(Km1BIconName.add, size: Km1Size.iconSm),
+                  label: const Text('寄る所を足す'),
+                ),
+              ),
+            const SizedBox(height: Km1Space.sm),
             const Hint('「選んでいる側」の付いたほうを、下の検索で決めます。違う都市圏どうしも選べます（間は高速道路を通ります）。'),
           ]),
           Section('場所を探す', _metroSearch(n, st.pick)),
@@ -510,7 +532,7 @@ class _ComparePanelState extends ConsumerState<ComparePanel> {
     final maxLoad = st.candidates.isEmpty ? 1.0 : st.candidates.map((x) => x.r.load).reduce((a, b) => a > b ? a : b);
     return PanelFrame(
       title: 'ルートの条件と候補',
-      lead: st.def.metro ? '${st.geoFrom?.name ?? ''} → ${st.geoTo?.name ?? ''}' : st.stops.map(st.nodeName).join(' → '),
+      lead: st.def.metro ? [st.geoFrom, ...st.geoVias, st.geoTo].map((p) => p?.name ?? '').join(' → ') : st.stops.map(st.nodeName).join(' → '),
       body: [
         if (busy)
           Semantics(
@@ -558,7 +580,8 @@ class _ComparePanelState extends ConsumerState<ComparePanel> {
             Alert(kind: 'warning', title: '${x.name}は冬期閉鎖中です', text: '${x.label.replaceAll(' 冬期閉鎖', '')}の予定です（${x.estimated ? '前の冬の日付から推定' : '県の発表'}）。閉鎖区間の手前までの経路を出しています。')
           else if (st.trip!.between.isNotEmpty)
             Alert(kind: 'info', title: '冬期閉鎖の道を避けています', text: st.trip!.between.take(3).map((x) => '${x.name} ${x.label.replaceAll(' 冬期閉鎖', '')}').join('、')),
-          for (final (side, m) in [('出発地', st.trip!.snapFromM), ('目的地', st.trip!.snapToM)])
+          if (st.geoVias.isNotEmpty) const Hint('寄る所にいる時間は、所要時間と到着の見込みに入れていません。'),
+          for (final (side, m) in [('出発地', st.trip!.snapFromM), for (final (i, m) in st.trip!.snapViasM.indexed) (st.geoVias[i].name, m), ('目的地', st.trip!.snapToM)])
             if (m > 300) Alert(kind: 'info', title: '$sideは、車で行き来できる道から約 ${fmtDist(m)} 離れています', text: 'いちばん近い道の上の交差点で計算しています。'),
         ],
         if (stale && !busy && r != null) const Alert(kind: 'warning', title: '条件が変わりました。', text: '再計算すると、候補と所要時間に反映されます。案内は再計算のあとに始められます。'),
@@ -1024,7 +1047,7 @@ class _GuidePanelState extends ConsumerState<GuidePanel> {
             title: '${fmtDist(next.distanceM)} 先',
             child: Row(
               children: [
-                Km1BIcon(next.kind == 'arrive' ? Km1BIconName.flag : (_arrow[next.maneuver] ?? Km1BIconName.arrowUp), size: Km1Size.iconXl, color: c.onBrand),
+                Km1BIcon(next.kind == 'arrive' || next.maneuver == null ? Km1BIconName.flag : (_arrow[next.maneuver] ?? Km1BIconName.arrowUp), size: Km1Size.iconXl, color: c.onBrand),
                 const SizedBox(width: Km1Space.md),
                 Expanded(
                   child: Text(next.text, style: Km1Text.subtitle1.copyWith(color: c.onBrand)),

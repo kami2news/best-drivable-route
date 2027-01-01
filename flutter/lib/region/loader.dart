@@ -56,6 +56,14 @@ class RegionNet {
   final bool wide, across;
   final Map<String, int> stats;
   late final RoadGraph graph = RoadGraph(nodes: nodes, links: links, pois: pois);
+  /// 高速道路の連絡路の端。スマート IC で一般道とつながる側は、高速道路の節ではなく一般道の交差点になっている
+  late final List<J> hwEnds = [
+    for (final id in {
+      for (final l in links)
+        if (l['ramp'] == true) ...[l['from'] as String, l['to'] as String],
+    })
+      graph.node(id),
+  ];
   final Set<String> core = {}; // 行き来できる節（markCore）
   String? coreKey;
   String trafficPeriod = 'free';

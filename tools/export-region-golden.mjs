@@ -4,11 +4,12 @@
 import fs from 'node:fs';
 import { loadRegionChunks } from '../app/loader.js';
 import { planTrip } from '../app/trip.js';
+import { loadServiceAreas } from '../app/serviceareas.js';
 import { RoadGraph, DEFAULT_VEHICLE, buildGuidance } from '../engine/index.js';
 import { VEHICLE_SPECS, specToVehicle } from '../data/vehicles.js';
 
 const ALPHARD = specToVehicle(VEHICLE_SPECS.find((s) => s.id === 'toyota-alphard'));
-// [名前, 出発地, 目的地, 混雑, 経路の設定]
+// [名前, 出発地, 目的地, 混雑, 経路の設定, 寄る所]。寄る所を文字で書くと、その名前のサービスエリア
 const CASES = [
   ['札幌駅→小樽駅', [141.3508, 43.0686], [140.9936, 43.1975], 'day'],
   ['札幌 円山→白石', [141.3180, 43.0550], [141.4040, 43.0480], 'peak'],
@@ -22,6 +23,9 @@ const CASES = [
   ['京都駅→伏見', [135.7588, 34.9858], [135.7720, 34.9360], 'peak'],
   ['博多駅→久留米', [130.4207, 33.5902], [130.5080, 33.3190], 'day'],
   ['名古屋駅→大阪駅（都市圏またぎ）', [136.8816, 35.1709], [135.4959, 34.7025], 'day'],
+  ['札幌駅→円山→手稲→小樽駅（寄る所 2 つ）', [141.3508, 43.0686], [140.9936, 43.1975], 'day', {}, [[141.3180, 43.0550], [141.2450, 43.1220]]],
+  ['鶴ヶ峰→海老名SA→御殿場', [139.5455, 35.4745], [138.9350, 35.3000], 'day', {}, ['海老名SA']],
+  ['御殿場→海ほたる→海老名SA', [138.9350, 35.3000], '海老名SA', 'day', {}, [[139.8755, 35.4640]]],
 ];
 const DATE = '2026-12-30T10:00:00+09:00';
 
@@ -46,18 +50,20 @@ const sum = (rows, f) => rows.reduce((a, x) => (a + fnv([x.id, ...f(x)].join('|'
 
 const fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
 const dump = process.argv.indexOf('--dump');
-const one = async ([name, from, to, traffic, options = {}]) => {
-  const points = [from, to].map(([lon, lat]) => ({ lon, lat })), t0 = performance.now();
+const areas = await loadServiceAreas(new URL('../', import.meta.url).href, fetchFn);
+const spot = (p) => { if (typeof p !== 'string') return { lon: p[0], lat: p[1] }; const a = areas.find((x) => x[2] === p); return { lon: a[0], lat: a[1], label: p, sides: a[4] }; };
+const one = async ([name, from, to, traffic, options = {}, via = []]) => {
+  const vias = via.map(spot), points = [spot(from), ...vias, spot(to)], t0 = performance.now();
   const net = await loadRegionChunks(points, { fetchFn, base: new URL('../', import.meta.url).href, date: new Date(DATE) });
-  net.graph = new RoadGraph(net.area);
+  net.graph = new RoadGraph(net.area); net.areas = areas;
   const t1 = performance.now(), routes = [];
   for (const [car, vehicle] of [['freed', DEFAULT_VEHICLE], ['alphard', ALPHARD]]) {
-    const { res, nodes } = planTrip(net, points[0], points[1], vehicle, options, { traffic });
-    routes.push({ car, vehicle, stops: nodes, ok: res.ok, candidates: (res.candidates ?? []).map((c) => ({ id: c.id, signature: c.signature, distanceM: c.distanceM, timeS: c.timeS, load: c.load, tollYen: c.tollYen, steps: buildGuidance(net.graph, c).map((x) => x.text) })) });
+    const { res, nodes } = planTrip(net, points[0], points.at(-1), vehicle, options, { traffic, vias: vias.map((v) => ({ ...v, stayMin: 20 })) });
+    routes.push({ car, vehicle, stops: nodes, ok: res.ok, candidates: (res.candidates ?? []).map((c) => ({ id: c.id, signature: c.signature, distanceM: c.distanceM, timeS: c.timeS, load: c.load, tollYen: c.tollYen, legStarts: c.legStarts, steps: vias.length ? null : buildGuidance(net.graph, c).map((x) => x.text) })) });
   }
   if (dump > 0) fs.writeFileSync('/tmp/region-js.txt', net.area.links.map((l) => [l.id, ...Object.values(LINK).flatMap((f) => f(l))].join('|')).sort().join('\n'));
   console.log(name, net.area.links.length, `読み込み ${Math.round(t1 - t0)} ms・経路 ${Math.round(performance.now() - t1)} ms`);
-  return { name, from, to, traffic, options, date: DATE, nodes: net.area.nodes.length, links: net.area.links.length, origin: net.origin, closures: net.closures.map((c) => c.name).sort(),
+  return { name, points, traffic, options, date: DATE, nodes: net.area.nodes.length, links: net.area.links.length, origin: net.origin, closures: net.closures.map((c) => c.name).sort(),
     sums: Object.fromEntries([...Object.entries(LINK).map(([k, f]) => [k, sum(net.area.links, f)]), ...Object.entries(NODE).map(([k, f]) => [k, sum(net.area.nodes, f)])]), routes };
 };
 const out = [];

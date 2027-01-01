@@ -9,6 +9,10 @@ import 'scoring.dart';
 
 const maxVias = 5; // v0.9 §50
 
+/// 通る地点は、交差点の番号か、(入口, 出口) の組（サービスエリアのように、入る所と出る所が違う寄り道。DEC-036・042）
+String stopIn(Object s) => s is (String, String) ? s.$1 : s as String;
+String stopOut(Object s) => s is (String, String) ? s.$2 : s as String;
+
 class _Heap {
   final List<(double, Arc)> a = [];
   int get size => a.length;
@@ -85,7 +89,8 @@ class Ctx {
   late final blocked = Blocked(this);
   int expanded = 0;
   _CostParts? _parts;
-  final Map<String, _GoalTable> _goals = {};
+  final Map<String, Float64List> _own = {}; // 重みごとの、弧の手間
+  final Map<String, _GoalTable> _goals = {}; // 新しいものから 3 つだけ（都市圏では 1 つ数 MB になる）
 
   /// ほかの区間も通れないことにしたもの
   Ctx without(Iterable<String> more) =>
@@ -115,8 +120,12 @@ class Blocked extends ListBase<Reason> {
 }
 
 /// 探索の準備: 条件に応じた通行可否と、リンクごとの負荷をまとめて求める
-Ctx prepare(RoadGraph g, Vehicle v, RouteOptions options, J params, [List<String> stops = const []]) {
-  final o = options.copyWith(endpoints: stops.toSet());
+Ctx prepare(RoadGraph g, Vehicle v, RouteOptions options, J params, [List<Object> stops = const []]) {
+  final o = options.copyWith(
+    endpoints: {
+      for (final s in stops) ...[stopIn(s), stopOut(s)],
+    },
+  );
   final barred = HashSet<String>(), reportNotes = <String, String>{};
   final shut = <J>[], notes = <String>[], arcBlocked = <String>{};
   var legal = 0;
@@ -334,16 +343,19 @@ class _GoalTable {
 /// search と同じ答えを、ゴールからの表を見積もりに使って求める。広い道路網向け
 List<Arc>? searchToGoal(Ctx c, String fromId, String toId, ({double lambdaLoad, double lambdaYen}) lam, {Arc? startArc}) {
   final g = c.graph, rev = _reverse[g] ??= _Reverse(g);
-  final goal = c._goals['${lam.lambdaLoad}|${lam.lambdaYen}|$toId'] ??= () {
+  final lk = '${lam.lambdaLoad}|${lam.lambdaYen}', gk = '$lk|$toId', had = c._goals.remove(gk);
+  final own = c._own[lk] ??= () {
     final p = c._parts ??= _CostParts(c), own = Float64List(g.arcCount);
     for (var i = 0; i < own.length; i++) {
       own[i] = p.ok[i] == 1 ? p.t[i] + lam.lambdaLoad * p.l[i] + lam.lambdaYen * p.y[i] : double.infinity;
     }
-    return _GoalTable(rev, own, toId);
+    return own;
   }();
+  final goal = c._goals[gk] = had ?? _GoalTable(rev, own, toId);
+  if (c._goals.length > 3) c._goals.remove(c._goals.keys.first);
   c.expanded = 0;
   if (!goal.reach(fromId)) return null;
-  final own = goal.own, dist = Float64List(g.arcCount)..fillRange(0, g.arcCount, double.infinity), prev = Int32List(g.arcCount), heap = _NumHeap();
+  final dist = Float64List(g.arcCount)..fillRange(0, g.arcCount, double.infinity), prev = Int32List(g.arcCount), heap = _NumHeap();
   void relax(Arc b, double cost, int from) {
     if (!(cost < dist[b.i])) return;
     dist[b.i] = cost;
@@ -378,17 +390,23 @@ List<Arc>? searchToGoal(Ctx c, String fromId, String toId, ({double lambdaLoad, 
 /// これより弧の多い道路網（都市圏）は searchToGoal を使う
 const _wideArcs = 20000;
 
+bool _leavesFree(Ctx c, Object stop) => stop is! String || c.options.stay.contains(stop);
+
 /// 経由地を含む経路を求める
-List<Arc>? findPath(Ctx c, List<String> stops, J profile, {bool useHeuristic = true}) {
+List<Arc>? findPath(Ctx c, List<Object> stops, J profile, {bool useHeuristic = true}) => findLegs(c, stops, profile, useHeuristic: useHeuristic)?.expand((x) => x).toList();
+
+/// 経由地で分けた区間ごとの経路
+List<List<Arc>>? findLegs(Ctx c, List<Object> stops, J profile, {bool useHeuristic = true}) {
   final lam = _lambdas(profile, c.params, c.options);
-  final arcs = <Arc>[];
+  final legs = <List<Arc>>[];
   for (var i = 0; i < stops.length - 1; i++) {
-    final start = arcs.isEmpty ? null : arcs.last;
-    final seg = useHeuristic && c.graph.arcCount > _wideArcs ? searchToGoal(c, stops[i], stops[i + 1], lam, startArc: start) : search(c, stops[i], stops[i + 1], lam, startArc: start, useHeuristic: useHeuristic);
+    final from = stopOut(stops[i]), to = stopIn(stops[i + 1]);
+    final start = legs.isEmpty || _leavesFree(c, stops[i]) ? null : legs.last.last;
+    final seg = useHeuristic && c.graph.arcCount > _wideArcs ? searchToGoal(c, from, to, lam, startArc: start) : search(c, from, to, lam, startArc: start, useHeuristic: useHeuristic);
     if (seg == null) return null;
-    arcs.addAll(seg);
+    legs.add(seg);
   }
-  return arcs;
+  return legs;
 }
 
 class Maneuver {
@@ -422,9 +440,11 @@ class Candidate {
 int _jsRound(double x) => (x + 0.5).floor();
 
 class RouteSummary {
-  RouteSummary({required this.arcs, required this.stops});
+  RouteSummary({required this.arcs, required this.stops, this.legStarts = const [0], this.freeAt = const {}});
   final List<Arc> arcs;
-  final List<String> stops;
+  final List<String> stops; // 着く側の交差点
+  final List<int> legStarts; // 寄る所で分けた区間の始まり（arcs の何番目か）
+  final Set<int> freeAt; // 止まってから出る所（arcs の何番目か）
   late List<String> nodeIds;
   double distanceM = 0, timeS = 0, tollYen = 0, load = 0, roadPts = 0, interPts = 0;
   final Map<String, double> breakdown = {'width': 0, 'residential': 0, 'curve': 0, 'grade': 0, 'visibility': 0, 'confidence': 0};
@@ -440,9 +460,17 @@ class RouteSummary {
 }
 
 /// 経路を集計し、推奨理由と案内のもとになる情報を作る
-RouteSummary summarize(Ctx c, List<Arc> arcs, [List<String> stops = const []]) {
+RouteSummary summarize(Ctx c, List<Arc> arcs, [List<Object> stops = const [], List<int> legStarts = const [0]]) {
   final g = c.graph;
-  final s = RouteSummary(arcs: arcs, stops: stops);
+  final s = RouteSummary(
+    arcs: arcs,
+    stops: [for (final x in stops) stopIn(x)],
+    legStarts: legStarts,
+    freeAt: {
+      for (var k = 1; k < legStarts.length; k++)
+        if (_leavesFree(c, stops[k])) legStarts[k],
+    },
+  );
   final confM = {'high': 0.0, 'medium': 0.0, 'low': 0.0};
   final unknownAttrs = <String>{};
   NarrowSpot? spot;
@@ -493,7 +521,8 @@ RouteSummary summarize(Ctx c, List<Arc> arcs, [List<String> stops = const []]) {
       final t = '${arc.name}: ${r['kind']}${r['windows'] != null ? '（${r['windows']}）' : ''}の規制あり（対象の車種は未確認）';
       if (!s.regulationNotes.contains(t)) s.regulationNotes.add(t);
     }
-    if (i > 0) {
+    if (i > 0 && !s.freeAt.contains(i)) {
+      // 止まって用事をした所の前後は、曲がる動作に数えない
       final a = arcs[i - 1];
       final turn = drivenTurn(g, a, arc);
       final il = intersectionLoad(g, a, arc, turn, c.vehicle, c.params);
@@ -533,8 +562,8 @@ class Plan {
 }
 
 /// 候補を作って比較する（v0.9 §15）
-Plan planRoutes(RoadGraph g, List<String> stopsIn, Vehicle v, RouteOptions options, J params) {
-  final stops = <String>[
+Plan planRoutes(RoadGraph g, List<Object> stopsIn, Vehicle v, RouteOptions options, J params) {
+  final stops = <Object>[
     for (var i = 0; i < stopsIn.length; i++)
       if (i == 0 || stopsIn[i] != stopsIn[i - 1]) stopsIn[i],
   ];
@@ -543,8 +572,12 @@ Plan planRoutes(RoadGraph g, List<String> stopsIn, Vehicle v, RouteOptions optio
   final c = prepare(g, v, options, params, stops);
   final profiles = params['profiles'] as J;
   final found = <Candidate>[];
-  void add(String id, String label, List<Arc> arcs) {
-    final s = summarize(c, arcs, stops);
+  void add(String id, String label, List<List<Arc>> legs) {
+    final arcs = [for (final l in legs) ...l], starts = [0];
+    for (final l in legs.take(legs.length - 1)) {
+      starts.add(starts.last + l.length);
+    }
+    final s = summarize(c, arcs, stops, starts);
     final sig = arcs.map((a) => a.id).join('>');
     final same = found.where((f) => f.signature == sig).firstOrNull;
     found.add(Candidate(id: id, label: label, signature: sig, sameAs: same?.id, r: s));
@@ -552,12 +585,12 @@ Plan planRoutes(RoadGraph g, List<String> stopsIn, Vehicle v, RouteOptions optio
 
   for (final id in ['recommended', 'fast', 'easy']) {
     final profile = profiles[id] as J;
-    final arcs = findPath(c, stops, profile);
+    final arcs = findLegs(c, stops, profile);
     if (arcs != null) add(id, profile['label'] as String, arcs);
   }
   final rec = found.where((x) => x.id == 'recommended').firstOrNull;
   if (rec != null && rec.r.tollYen > 0 && options.tollPolicy != 'never') {
-    final arcs = findPath(
+    final arcs = findLegs(
       c.without([
         for (final l in g.links.values)
           if (l['tollRoad'] == true) l['id'] as String,
@@ -566,7 +599,7 @@ Plan planRoutes(RoadGraph g, List<String> stopsIn, Vehicle v, RouteOptions optio
     );
     if (arcs != null) add('noToll', '有料道路回避', arcs);
   }
-  final opts = c.options.copyWith(endpoints: const {});
+  final opts = c.options.copyWith(endpoints: const {}, stay: const {});
   if (found.isEmpty) {
     return Plan.fail(c.legal > 0 ? '条件に合う経路が見つかりません。車両の寸法・規制・狭い道路の設定で通れない区間があります。除外の理由を確認してください。' : '条件に合う経路が見つかりません。高速道路・有料道路の設定を変えて再計算してください。', c.blocked, c.notes, v, opts);
   }
@@ -671,17 +704,23 @@ class Step {
   final J? landmark;
 }
 
-/// 案内の手順。曲がる場所は交差点名 → 「◯つ目の信号」 → 目印の地物で伝える（v0.9 §18）
-List<Step> buildGuidance(RoadGraph g, RouteSummary route) {
+/// 案内の手順。viaNames は寄る所の名前（止まる所に着くことを伝える）。曲がる場所は交差点名 → 「◯つ目の信号」 → 目印の地物で伝える（v0.9 §18）
+List<Step> buildGuidance(RoadGraph g, RouteSummary route, {List<String> viaNames = const []}) {
   final steps = <Step>[];
+  var turns = 0;
   var sinceM = 0.0;
   var signals = 0;
   final first = route.arcs.first;
   steps.add(Step(kind: 'start', text: '${first.name}を進みます', roadName: first.name, nodeId: first.from, city: g.node(first.from)['city'] as String?, distanceM: 0));
   for (var i = 0; i < route.arcs.length; i++) {
     final arc = route.arcs[i];
-    if (i > 0) {
-      final m = route.maneuvers[i - 1];
+    if (route.freeAt.contains(i)) {
+      final k = route.legStarts.indexOf(i) - 1, at = route.arcs[i - 1].to;
+      steps.add(Step(kind: 'via', text: '${k < viaNames.length ? viaNames[k] : '寄る所'}に到着', roadName: arc.name, nodeId: at, city: g.node(at)['city'] as String?, distanceM: sinceM));
+      sinceM = 0;
+      signals = 0;
+    } else if (i > 0) {
+      final m = route.maneuvers[turns++];
       final nameChanged = m.from.name != arc.name;
       final isVia = route.stops.length > 2 && route.stops.sublist(1, route.stops.length - 1).contains(m.nodeId);
       if (m.turn.maneuver != 'straight' || nameChanged || isVia) {

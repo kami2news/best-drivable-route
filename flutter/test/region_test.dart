@@ -175,8 +175,15 @@ void main() {
     }
     for (final g in jList(jsonDecode(f.readAsStringSync()))) {
       test(g['name'], () async {
-        final from = LonLat(d((g['from'] as List)[0]), d((g['from'] as List)[1])), to = LonLat(d((g['to'] as List)[0]), d((g['to'] as List)[1]));
-        final input = await RegionLoader(regions, disk()).fetchNet([from, to], date: DateTime.parse(g['date'] as String));
+        final points = [
+          for (final p in jList(g['points']))
+            p['sides'] == null
+                ? LonLat(d(p['lon']), d(p['lat']))
+                : AreaSpot(d(p['lon']), d(p['lat']), [
+                    for (final s in p['sides'] as List) [for (final v in s as List) d(v)],
+                  ]),
+        ];
+        final input = await RegionLoader(regions, disk()).fetchNet(points, date: DateTime.parse(g['date'] as String));
         final sw = Stopwatch()..start(), net = buildNet(input), built = sw.elapsedMilliseconds;
         if (Platform.environment['DUMP'] == g['name']) File('/tmp/region-dart.txt').writeAsStringSync((net.links.map((l) => [l['id'], for (final f in linkItems.values) ...f(l)].join('|')).toList()..sort()).join('\n'));
         expect((net.nodes.length, net.links.length), (g['nodes'], g['links']));
@@ -186,12 +193,12 @@ void main() {
         var first = true;
         for (final r in jList(g['routes'])) {
           final v = r['vehicle'] as J, vehicle = Vehicle(id: '', name: '', lengthM: d(v['lengthM']), widthM: d(v['widthM']), heightM: d(v['heightM']), minTurnRadiusM: d(v['minTurnRadiusM']));
-          final trip = planTrip(net, from, to, vehicle, options, params, traffic: g['traffic'] as String);
+          final trip = planTrip(net, points.first, points.last, vehicle, options, params, traffic: g['traffic'] as String, vias: points.sublist(1, points.length - 1));
           if (first) {
             expect({for (final e in linkItems.entries) e.key: sum(net.links, e.value), '交差点': sum(net.nodes, nodeItems)}, sums);
             first = false;
           }
-          expect(trip.stops, r['stops'], reason: '${r['car']}');
+          expect([for (final s in trip.stops) s is (String, String) ? [s.$1, s.$2] : s], r['stops'], reason: '${r['car']}');
           expect(trip.plan.ok, r['ok']);
           final want = jList(r['candidates']);
           expect(trip.plan.candidates.map((c) => c.id), want.map((c) => c['id']));
@@ -202,7 +209,13 @@ void main() {
             expect(c.r.load, closeTo(d(w['load']), 0.05), reason: why);
             expect(c.r.tollYen, w['tollYen'], reason: why);
             expect(c.signature, w['signature'], reason: why);
-            expect(buildGuidance(net.graph, c.r).map((x) => x.text).toList(), w['steps'], reason: why);
+            expect(c.r.legStarts, w['legStarts'], reason: why);
+            final steps = buildGuidance(net.graph, c.r, viaNames: const ['寄る所 1', '寄る所 2']);
+            if (w['steps'] != null) {
+              expect(steps.map((x) => x.text).toList(), w['steps'], reason: why);
+            } else {
+              expect(steps.where((x) => x.kind == 'via').map((x) => x.text), [for (var i = 1; i < points.length - 1; i++) '寄る所 $i に到着'.replaceFirst(' に', 'に')], reason: why);
+            }
           }
         }
         // ignore: avoid_print

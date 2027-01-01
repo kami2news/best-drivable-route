@@ -187,14 +187,16 @@ class RouteOptions {
     this.today,
     this.ownReports = const {},
     this.endpoints = const {},
+    this.stay = const {},
   });
   final bool useExpressway, hasEtc;
   final String tollPolicy, narrowPolicy;
   final String? departAt, today;
   final Map<String, OwnReport> ownReports;
   final Set<String> endpoints;
+  final Set<String> stay; // 止まって用事をする所: 着いた向きに関係なく、どちらへも出られる（DEC-036）
 
-  RouteOptions copyWith({bool? useExpressway, String? tollPolicy, String? narrowPolicy, bool? hasEtc, String? departAt, Set<String>? endpoints, bool clearDepart = false}) => RouteOptions(
+  RouteOptions copyWith({bool? useExpressway, String? tollPolicy, String? narrowPolicy, bool? hasEtc, String? departAt, Set<String>? endpoints, Set<String>? stay, bool clearDepart = false}) => RouteOptions(
     useExpressway: useExpressway ?? this.useExpressway,
     tollPolicy: tollPolicy ?? this.tollPolicy,
     narrowPolicy: narrowPolicy ?? this.narrowPolicy,
@@ -203,6 +205,7 @@ class RouteOptions {
     today: today,
     ownReports: ownReports,
     endpoints: endpoints ?? this.endpoints,
+    stay: stay ?? this.stay,
   );
 }
 

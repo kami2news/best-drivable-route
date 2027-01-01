@@ -61,13 +61,13 @@ class RegionService {
   }
 
   /// 経路を出す。前の計算が終わるまで待ってから始める（計算側の道路網は 1 つだけなので）
-  Future<TripReply> plan({required GeoPlace from, required GeoPlace to, List<GeoPlace> vias = const [], required Vehicle vehicle, required RouteOptions options, required J params, required DateTime start, required void Function(String) say, required bool Function() stale}) {
-    final job = _queue.then((_) => _plan([for (final p in [from, ...vias, to]) _spot(p)], vehicle, options, params, start, say, stale));
+  Future<TripReply> plan({required GeoPlace from, required GeoPlace to, List<GeoPlace> vias = const [], required Vehicle vehicle, required RouteOptions options, required J params, required DateTime start, bool onExpressway = false, required void Function(String) say, required bool Function() stale}) {
+    final job = _queue.then((_) => _plan([for (final p in [from, ...vias, to]) _spot(p)], [for (final v in vias) v.name], onExpressway, vehicle, options, params, start, say, stale));
     _queue = job.then((_) {}, onError: (_) {});
     return job;
   }
 
-  Future<TripReply> _plan(List<LonLat> points, Vehicle vehicle, RouteOptions options, J params, DateTime start, void Function(String) say, bool Function() stale) async {
+  Future<TripReply> _plan(List<LonLat> points, List<String> viaNames, bool onExpressway, Vehicle vehicle, RouteOptions options, J params, DateTime start, void Function(String) say, bool Function() stale) async {
     Future<TripReply> go(bool wide) async {
       if (stale()) throw const StaleRequest();
       final key = '${points.map((p) => '${p.lon},${p.lat}').join(',')},${start.year}-${start.month}-${start.day}-${start.hour}';
@@ -79,7 +79,7 @@ class RegionService {
         _netKey = null;
       }
       say('経路を計算中');
-      final r = await _worker.run(TripRequest(input: input, from: points.first, to: points.last, vias: points.sublist(1, points.length - 1), vehicle: vehicle, options: options, params: params, traffic: periodAt(start)));
+      final r = await _worker.run(TripRequest(input: input, from: points.first, to: points.last, vias: points.sublist(1, points.length - 1), viaNames: viaNames, onExpressway: onExpressway, vehicle: vehicle, options: options, params: params, traffic: periodAt(start)));
       if (input != null) {
         _netKey = key;
         _wide = wide;

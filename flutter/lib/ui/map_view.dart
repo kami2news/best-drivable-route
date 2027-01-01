@@ -7,8 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../engine/core.dart';
 import '../engine/router.dart';
 import '../engine/scoring.dart';
+import '../guide/controller.dart';
+import '../km1/km1_icons_b.dart';
 import '../km1/km1_theme.dart';
 import '../km1/km1_widgets.dart';
+import '../region/util.dart';
 import '../state.dart';
 import 'road_info_view.dart';
 
@@ -23,6 +26,28 @@ class _MapViewState extends ConsumerState<MapView> {
   final ctl = TransformationController();
   final _zoom = ValueNotifier<double>(1); // 段階に丸めた拡大率（指を動かすたびに全部を描き直さない）
   String? _area;
+  final _me = ValueNotifier<({Offset at, double bearing})?>(null); // 現在地（地図の座標）
+  _Fit? _fit;
+  Size _size = Size.zero;
+  bool _follow = true; // 現在地を真ん中に保つ。指で動かしたら止める
+
+  /// 現在地の印を動かし、追っている間は地図の真ん中に置く
+  void _track(DriveView? v) {
+    final fit = _fit, trip = widget.st.trip;
+    if (v == null || fit == null || trip == null || _size.isEmpty) {
+      _me.value = null;
+      _follow = true;
+      return;
+    }
+    final m = v.session.marker, o = trip.origin, at = fit.xy((m.pos.lon - o[0]) * mLonAt(o[1]), (m.pos.lat - o[1]) * mLat);
+    _me.value = (at: at, bearing: m.bearing);
+    if (!_follow) return;
+    final k = (0.3 / fit.scale).clamp(1.0, 60.0); // 画面の 1 px が約 3 m。速い道でも次の曲がり角が入る
+    double to(double p, double side) => (side / 2 - p * k).clamp(side * (1 - k), 0.0);
+    ctl.value = Matrix4.identity()
+      ..translateByDouble(to(at.dx, _size.width), to(at.dy, _size.height), 0, 1)
+      ..scaleByDouble(k, k, 1, 1);
+  }
 
   @override
   void initState() {
@@ -34,6 +59,7 @@ class _MapViewState extends ConsumerState<MapView> {
   void dispose() {
     ctl.dispose();
     _zoom.dispose();
+    _me.dispose();
     super.dispose();
   }
 
@@ -47,6 +73,8 @@ class _MapViewState extends ConsumerState<MapView> {
   Widget build(BuildContext context) {
     final st = widget.st;
     _area = st.area;
+    final driving = ref.watch(driveProvider.select((v) => v != null));
+    ref.listen(driveProvider, (_, v) => _track(v));
     if (st.graph.nodes.isEmpty) {
       return ColoredBox(
         color: context.km1.canvas,
@@ -66,6 +94,10 @@ class _MapViewState extends ConsumerState<MapView> {
       builder: (context, box) {
         final size = Size(box.maxWidth, box.maxHeight);
         final fit = _Fit.of(st.graph, size, st.area == 'sample');
+        final moved = _fit?.scale != fit.scale || _size != size;
+        _fit = fit;
+        _size = size;
+        if (moved && driving) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _track(ref.read(driveProvider)) : null);
         return Stack(
           children: [
             Positioned.fill(
@@ -77,6 +109,9 @@ class _MapViewState extends ConsumerState<MapView> {
                   child: InteractiveViewer(
                     transformationController: ctl,
                     minScale: 1,
+                    onInteractionUpdate: (e) {
+                      if (driving && _follow && (e.focalPointDelta.distance > 2 || e.scale != 1)) setState(() => _follow = false);
+                    },
                     maxScale: st.def.metro ? 60 : 12,
                     child: GestureDetector(
                       onTapUp: (e) {
@@ -96,7 +131,14 @@ class _MapViewState extends ConsumerState<MapView> {
                         valueListenable: pickedRoad,
                         builder: (context, picked, _) => ValueListenableBuilder<double>(
                           valueListenable: _zoom,
-                          builder: (context, z, _) => CustomPaint(size: size, painter: _MapPainter(st, fit, c, sel, picked, st.def.metro ? z : 1)),
+                          builder: (context, z, _) => Stack(
+                            children: [
+                              RepaintBoundary(
+                                child: CustomPaint(size: size, painter: _MapPainter(st, fit, c, sel, picked, st.def.metro ? z : 1)),
+                              ),
+                              if (driving) CustomPaint(size: size, painter: _MePainter(_me, c, z)),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -105,6 +147,19 @@ class _MapViewState extends ConsumerState<MapView> {
               ),
             ),
             Positioned(left: Km1Space.sm, bottom: Km1Space.xs, right: Km1Space.sm, child: _Attribution(st.def.attribution)),
+            if (driving && !_follow)
+              Positioned(
+                left: Km1Space.sm,
+                top: Km1Space.sm,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    setState(() => _follow = true);
+                    _track(ref.read(driveProvider));
+                  },
+                  icon: Km1BIcon(Km1BIconName.location, size: Km1Size.iconSm, color: c.onBrand),
+                  label: const Text('現在地に合わせる'),
+                ),
+              ),
             Positioned(
               top: Km1Space.sm,
               right: Km1Space.sm,
@@ -115,6 +170,44 @@ class _MapViewState extends ConsumerState<MapView> {
       },
     );
   }
+}
+
+/// 現在地の印。進む向きの矢じり
+class _MePainter extends CustomPainter {
+  _MePainter(this.me, this.c, this.z) : super(repaint: me);
+  final ValueNotifier<({Offset at, double bearing})?> me;
+  final Km1Colors c;
+  final double z;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final m = me.value;
+    if (m == null) return;
+    canvas
+      ..translate(m.at.dx, m.at.dy)
+      ..scale(1 / z)
+      ..rotate(m.bearing * math.pi / 180)
+      ..drawCircle(Offset.zero, 20, Paint()..color = c.surface)
+      ..drawCircle(
+        Offset.zero,
+        20,
+        Paint()
+          ..color = c.brand
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3,
+      )
+      ..drawPath(
+        Path()
+          ..moveTo(0, -13)
+          ..lineTo(9, 10)
+          ..lineTo(0, 5)
+          ..lineTo(-9, 10)
+          ..close(),
+        Paint()..color = c.brand,
+      );
+  }
+
+  @override
+  bool shouldRepaint(covariant _MePainter old) => old.z != z || old.c != c;
 }
 
 class _Attribution extends StatelessWidget {
@@ -381,7 +474,7 @@ class _MapPainter extends CustomPainter {
       canvas.drawPath(path, _stroke(c.surface, 44 * k));
       canvas.drawPath(path, _stroke(c.brand, 26 * k));
       final gd = st.guide;
-      if (gd != null && st.screen == Screen.guide) {
+      if (gd != null && st.screen == Screen.guide && !metro) {
         final step = gd.steps[gd.idx];
         final upto = sel!.r.nodeIds.indexOf(step.nodeId);
         if (upto > 0) canvas.drawPath(_routePath(sel!.r.arcs.sublist(0, upto)), _stroke(c.inkSecondary, 26 * k));

@@ -179,7 +179,7 @@ const idxSurface = new OsmRoadIndex({ meta: osm.meta, ways: osm.ways.filter((_, 
 const mSet = new Set([...inM].map((i) => idxAll.ways[i]));
 const idxM = new OsmRoadIndex({ meta: osm.meta, ways: osm.ways.filter((_, i) => inM.has(i)) }, origin);
 const drop = new Set(), free = new Set(), keep = new Set(), fix = {};
-// 通行止め・廃止で OSM の高速道路から消えた都心の線（首都高 八重洲線の地下、東京高速道路の高架など）。真上・真下の一般道と重なって「一般道として残す」に当たるので、トンネル（2）・高架（1）は残さない（DEC-068）
+// 通行止め・廃止で OSM の高速道路から消えた都心の線（首都高 八重洲線の地下、東京高速道路の高架など）。真上・真下の一般道と重なって「一般道として残す」に当たるので、トンネル（2）・高架（1）は残さない（DEC-069）
 const CLOSED_HW = [139.742, 35.664, 139.7715, 35.687], closedHw = (l, n) => { const s = l.gsi?.state; return (s === 1 || s === 2) && n.lon > CLOSED_HW[0] && n.lon < CLOSED_HW[2] && n.lat > CLOSED_HW[1] && n.lat < CLOSED_HW[3]; };
 const GENERIC = { national: '国道', prefectural: '県道', major_local: '県道', municipal: '市道' };
 let dropKm = 0;

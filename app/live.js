@@ -67,6 +67,7 @@ const showSigns = () => {
 };
 nm.map.on('moveend', showSigns);
 showSigns();
+loadExits(BASE).then((x) => nm.setPlaces(x.places())).catch((e) => console.warn('IC・JCT の名前を読めませんでした', e));
 globalThis.navMap = nm.map; // 確認用（開発者ツールから地図を動かす）
 const detailCtl = attachMapDetail(nm, { base: BASE });
 const inset = nm.createInset(document.getElementById('inset'));

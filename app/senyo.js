@@ -51,3 +51,16 @@ export const senyoPoiFilter = (sets) => kinds(...(sets.includes('fuel') ? ['fuel
 /** 重ねる層の書体を、専用マップが持つ書体に替える */
 const FONTS = { 'Noto Sans Regular': 'BIZ UDPGothic Regular', 'Noto Sans Bold': 'BIZ UDPGothic Bold' };
 export const senyoFont = (l) => (l.layout?.['text-font'] ? { ...l, layout: { ...l.layout, 'text-font': l.layout['text-font'].map((f) => FONTS[f] ?? f) } } : l);
+
+/** 専用マップを読めるか確かめる。一覧と、3 つのデータの先頭が ms 以内に届けばよい。届かないまま待たされることもあるので、時間で区切る（DEC-070） */
+export async function checkSenyo({ ms = 10000, fetchFn = fetch } = {}) {
+  const ac = new AbortController();
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => { ac.abort(); no(new Error('専用マップの返事が来ません')); }, ms); });
+  const read = async (u, headers) => { const r = await fetchFn(`${SENYO_URL}/data/${u}`, { signal: ac.signal, ...(headers ? { headers } : { cache: 'no-cache' }) }); if (!r.ok) throw new Error(`専用マップを読めません（${r.status}）`); return r; };
+  const all = (async () => {
+    const list = await (await read('parts.json')).json();
+    await Promise.all(['base', 'roads', 'labels'].map(async (n) => (await read(`parts/${list[n].dir}/0.bin`, { range: 'bytes=0-16383' })).arrayBuffer()));
+  })();
+  try { await Promise.race([all, late]); } finally { clearTimeout(timer); all.catch(() => {}); }
+}

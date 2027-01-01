@@ -14,15 +14,29 @@ final _kana = RegExp('[ァ-ヶ]'), _ke = RegExp('[ヶケヵカヶがゖゕ]'), _
 String norm(String s) => nfkc(s).toLowerCase().replaceAllMapped(_kana, (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - 0x60)).replaceAll(_ke, 'け').replaceAll(_skip, '');
 
 class GeoPlace extends LonLat {
-  const GeoPlace(this.name, this.sub, super.lon, super.lat);
+  const GeoPlace(this.name, this.sub, super.lon, super.lat, [this.sides]);
   final String name, sub;
+  final List<List<double>>? sides; // サービスエリアの、上り・下りごとの入口と出口（AreaSpot.sides）
 }
 
 class SearchItem {
-  const SearchItem(this.name, this.kind, this.place, this.lon, this.lat, this.key, this.all);
+  const SearchItem(this.name, this.kind, this.place, this.lon, this.lat, this.key, this.all, [this.sides]);
   final String name, kind, place, key, all;
   final double lon, lat;
+  final List<List<double>>? sides;
 }
+
+/// サービスエリア・パーキングエリアの表（data/regions/japan-sapa.json）を、索引に混ぜる形にする
+List<SearchItem> readAreas(Uint8List bytes) => [
+  for (final x in jsonDecode(utf8.decode(bytes)) as List)
+    if (x case [final num lon, final num lat, final String name, final String road, final List sides])
+      () {
+        final kind = name.endsWith('SA') ? 'サービスエリア' : 'パーキングエリア', short = name.replaceFirst(RegExp(r'(SA|PA)$'), '');
+        return SearchItem(name, kind, road, lon.toDouble(), lat.toDouble(), norm(name), norm('$name$short$kind$road'), [
+          for (final s in sides) [for (final v in s as List) d(v)],
+        ]);
+      }(),
+];
 
 List<SearchItem> readIndex(Uint8List bytes) {
   final j = decodeJson(bytes), meta = j['meta'] as J, base = meta['base'] as List, l0 = d(base[0]), a0 = d(base[1]), k = d(meta['scale']);
@@ -56,7 +70,7 @@ List<GeoPlace> searchIndex(List<SearchItem> items, String q, LonLat near, {int l
     if (kept.any((k) => k.name == it.name && k.kind == it.kind && hyp((k.lon - it.lon) * 91000, (k.lat - it.lat) * 111000) < 500)) continue;
     kept.add(it);
   }
-  return [for (final it in kept) GeoPlace(it.kind == '駅' && !it.name.endsWith('駅') ? '${it.name}駅' : it.name, [it.kind, it.place].where((x) => x.isNotEmpty).join('・'), it.lon, it.lat)];
+  return [for (final it in kept) GeoPlace(it.kind == '駅' && !it.name.endsWith('駅') ? '${it.name}駅' : it.name, [it.kind, it.place].where((x) => x.isNotEmpty).join('・'), it.lon, it.lat, it.sides)];
 }
 
 /// 国土地理院の住所・地名検索

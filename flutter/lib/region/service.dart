@@ -10,6 +10,7 @@ import 'regions.dart';
 import 'search.dart';
 import 'source.dart';
 import 'traffic.dart';
+import 'trip.dart';
 import 'util.dart';
 import 'worker_io.dart' if (dart.library.js_interop) 'worker_web.dart';
 
@@ -37,35 +38,48 @@ class RegionService {
     }
   }();
 
+  List<SearchItem>? _areaList;
+
+  /// 全国のサービスエリア。読めなくても、ほかの検索はできる
+  Future<List<SearchItem>> _areas() async {
+    try {
+      return _areaList ??= readAreas(await source.need('japan-sapa.json', 'サービスエリアの表'));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static LonLat _spot(GeoPlace p) => p.sides == null ? LonLat(p.lon, p.lat) : AreaSpot(p.lon, p.lat, p.sides!);
+
   /// 都市圏の施設・駅と、住所を探す
   Future<List<GeoPlace>> search(Region r, String q) async {
     final near = LonLat(r.center[0], r.center[1]);
     // 住所の検索は外の仕組みなので、だめでも施設の結果は出す
     final address = searchAddress(q, source.get).then((a) => a.where((p) => regions.at(p).contains(r)).take(6).toList()).catchError((_) => <GeoPlace>[]);
-    final hits = searchIndex(await _load(r.id), q, near);
+    final hits = searchIndex([...await _load(r.id), ...await _areas()], q, near);
     return [...hits, ...await address];
   }
 
   /// 経路を出す。前の計算が終わるまで待ってから始める（計算側の道路網は 1 つだけなので）
-  Future<TripReply> plan({required LonLat from, required LonLat to, required Vehicle vehicle, required RouteOptions options, required J params, required DateTime start, required void Function(String) say, required bool Function() stale}) {
-    final job = _queue.then((_) => _plan(from, to, vehicle, options, params, start, say, stale));
+  Future<TripReply> plan({required GeoPlace from, required GeoPlace to, List<GeoPlace> vias = const [], required Vehicle vehicle, required RouteOptions options, required J params, required DateTime start, required void Function(String) say, required bool Function() stale}) {
+    final job = _queue.then((_) => _plan([for (final p in [from, ...vias, to]) _spot(p)], vehicle, options, params, start, say, stale));
     _queue = job.then((_) {}, onError: (_) {});
     return job;
   }
 
-  Future<TripReply> _plan(LonLat from, LonLat to, Vehicle vehicle, RouteOptions options, J params, DateTime start, void Function(String) say, bool Function() stale) async {
+  Future<TripReply> _plan(List<LonLat> points, Vehicle vehicle, RouteOptions options, J params, DateTime start, void Function(String) say, bool Function() stale) async {
     Future<TripReply> go(bool wide) async {
       if (stale()) throw const StaleRequest();
-      final key = '${from.lon},${from.lat},${to.lon},${to.lat},${start.year}-${start.month}-${start.day}-${start.hour}';
+      final key = '${points.map((p) => '${p.lon},${p.lat}').join(',')},${start.year}-${start.month}-${start.day}-${start.hour}';
       NetInput? input;
       if (_netKey != key || (wide && !_wide)) {
         say('道路データを読み込み中');
-        input = await _loader.fetchNet([from, to], date: start, wide: wide, onProgress: (a, b) => say('道路データを読み込み中（$a/$b）'));
+        input = await _loader.fetchNet(points, date: start, wide: wide, onProgress: (a, b) => say('道路データを読み込み中（$a/$b）'));
         if (stale()) throw const StaleRequest();
         _netKey = null;
       }
       say('経路を計算中');
-      final r = await _worker.run(TripRequest(input: input, from: from, to: to, vehicle: vehicle, options: options, params: params, traffic: periodAt(start)));
+      final r = await _worker.run(TripRequest(input: input, from: points.first, to: points.last, vias: points.sublist(1, points.length - 1), vehicle: vehicle, options: options, params: params, traffic: periodAt(start)));
       if (input != null) {
         _netKey = key;
         _wide = wide;

@@ -75,13 +75,20 @@ void main() {
     await t.tap(find.widgetWithText(Km1ListItem, '小樽駅').first);
     await t.pumpAndSettle();
     expect(state(t).geoTo?.name, '小樽駅');
+    // 途中に寄る所を足す
+    await t.tap(find.text('寄る所を足す'));
+    await t.pumpAndSettle();
+    await search(t, '手稲駅');
+    await t.tap(find.widgetWithText(Km1ListItem, '手稲駅').first);
+    await t.pumpAndSettle();
+    expect(state(t).geoVias.map((p) => p.name), ['手稲駅']);
     await t.tap(find.text('目的地に決定'));
     await t.pump();
     await until(t, () => state(t).loading == null);
     await t.pumpAndSettle();
     expect(state(t).error, isNull);
     expect(state(t).result?.ok, isTrue);
-    expect(find.text('札幌駅 → 小樽駅'), findsOneWidget);
+    expect(find.text('札幌駅 → 手稲駅 → 小樽駅'), findsOneWidget);
     expect(find.text('おすすめ'), findsWidgets);
     // スマホの大きさでも、比べる画面と案内の画面が崩れない
     t.view.physicalSize = const Size(390, 844);
@@ -90,6 +97,7 @@ void main() {
     await t.tap(find.text('案内開始'));
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
+    expect(state(t).guide!.steps.where((x) => x.kind == 'via').map((x) => x.text), ['手稲駅に到着']);
     for (var i = 0; i < 200 && find.text('案内中').evaluate().isNotEmpty; i++) {
       await t.tap(find.text('次の案内地点へ'));
       await t.pumpAndSettle();
@@ -115,6 +123,31 @@ void main() {
     await t.pumpAndSettle();
     expect((state(t).screen, state(t).error, state(t).result), (Screen.search, null, null));
     expect(t.takeException(), isNull);
+  });
+
+  test('サービスエリアは、どの都市圏で探しても名前で見つかり、進む向きの側に寄る', () async {
+    final service = RegionService(bundle.regions, RegionSource(get: fromDisk, waits: const []));
+    addTearDown(service.dispose);
+    final kanto = bundle.regions.all.firstWhere((x) => x.id == 'shutoken');
+    final ebina = (await service.search(kanto, '海老名サービスエリア')).first;
+    expect((ebina.name, ebina.sub), ('海老名SA', 'サービスエリア・東名高速道路'));
+    final r = await service.plan(
+      from: const GeoPlace('鶴ヶ峰', '', 139.5455, 35.4745),
+      to: const GeoPlace('厚木', '', 139.3650, 35.4430),
+      vias: [ebina],
+      vehicle: bundle.specs.first.toVehicle(bundle.checked),
+      options: const RouteOptions(),
+      params: bundle.params,
+      start: DateTime(2027, 1, 12, 10),
+      say: (_) {},
+      stale: () => false,
+    );
+    expect(r.plan.ok, isTrue);
+    expect(r.stops[1], isA<(String, String)>());
+    expect(r.groups, [
+      [0],
+      <int>[],
+    ]);
   });
 
   test('地図用に減らした道路網でも、案内の文は全体の道路網と同じ', () async {

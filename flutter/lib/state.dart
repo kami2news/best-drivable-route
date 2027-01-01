@@ -104,6 +104,7 @@ class NaviState {
     this.rev = 0,
     this.geoFrom,
     this.geoTo,
+    this.geoVias = const [],
     this.loading,
     this.error,
     this.trip,
@@ -115,7 +116,7 @@ class NaviState {
   final Screen screen;
   final String? origin, dest, specId;
   final List<String?> vias;
-  final String pick; // 地図で選ぶのは出発地か目的地か
+  final String pick; // 選ぶのは出発地（origin）・目的地（dest）・足す寄る所（via）のどれか
   final bool showNarrow;
   final Vehicle vehicle;
   final RouteOptions options;
@@ -126,6 +127,7 @@ class NaviState {
   final List<J> reports;
   final int rev;
   final GeoPlace? geoFrom, geoTo; // 都市圏の出発地・目的地
+  final List<GeoPlace> geoVias; // 都市圏の寄る所（順番どおり）
   final String? loading, error; // 都市圏の読み込み・計算の途中と、止まった理由
   final TripReply? trip;
 
@@ -141,7 +143,7 @@ class NaviState {
     options.tollPolicy,
     options.narrowPolicy,
     options.departAt,
-    if (def.metro) ...[geoFrom?.lon, geoFrom?.lat, geoTo?.lon, geoTo?.lat] else stops,
+    if (def.metro) ...[geoFrom?.lon, geoFrom?.lat, geoTo?.lon, geoTo?.lat, for (final v in geoVias) ...[v.lon, v.lat]] else stops,
     reports.length,
   ]);
   bool get stale => calcKey == null || calcKey != key;
@@ -180,6 +182,7 @@ class NaviState {
     List<J>? reports,
     Object? geoFrom = _keep,
     Object? geoTo = _keep,
+    List<GeoPlace>? geoVias,
     Object? loading = _keep,
     Object? error = _keep,
     Object? trip = _keep,
@@ -205,6 +208,7 @@ class NaviState {
     rev: rev + 1,
     geoFrom: geoFrom == _keep ? this.geoFrom : geoFrom as GeoPlace?,
     geoTo: geoTo == _keep ? this.geoTo : geoTo as GeoPlace?,
+    geoVias: geoVias ?? this.geoVias,
     loading: loading == _keep ? this.loading : loading as String?,
     error: error == _keep ? this.error : error as String?,
     trip: trip == _keep ? this.trip : trip as TripReply?,
@@ -284,6 +288,7 @@ class NaviStore extends Notifier<NaviState?> {
       screen: Screen.search,
       geoFrom: null,
       geoTo: null,
+      geoVias: const [],
       loading: null,
       error: null,
       trip: null,
@@ -324,16 +329,25 @@ class NaviStore extends Notifier<NaviState?> {
 
   int _seq = 0;
 
-  void setGeo(GeoPlace p) {
-    final from = s.pick == 'origin';
+  void setGeo(GeoPlace p) => switch (s.pick) {
+    'origin' => _geo(from: p, pick: s.geoTo == null ? 'dest' : 'origin'),
+    'via' => _geo(vias: [...s.geoVias, p], pick: s.geoTo == null || s.geoVias.length + 1 >= maxVias ? 'dest' : 'via'),
+    _ => _geo(to: p),
+  };
+  void removeGeoVia(int i) => _geo(vias: [...s.geoVias]..removeAt(i));
+  void geoViaUp(int i) => _geo(vias: [...s.geoVias]..insert(i - 1, s.geoVias[i])..removeAt(i + 1));
+
+  void _geo({GeoPlace? from, GeoPlace? to, List<GeoPlace>? vias, String? pick}) {
     _seq++;
     state = s.copyWith(
-      geoFrom: from ? p : s.geoFrom,
-      geoTo: from ? s.geoTo : p,
-      pick: from && s.geoTo == null ? 'dest' : s.pick,
+      geoFrom: from ?? s.geoFrom,
+      geoTo: to ?? s.geoTo,
+      geoVias: vias,
+      pick: pick,
       graph: RoadGraph(nodes: const [], links: const []), // 前の経路の地図は消す
       origin: null,
       dest: null,
+      vias: const [],
       result: null,
       calcKey: null,
       trip: null,
@@ -375,6 +389,7 @@ class NaviStore extends Notifier<NaviState?> {
           .plan(
             from: from,
             to: to,
+            vias: s.geoVias,
             vehicle: s.vehicle,
             options: opts,
             params: s.b.params,
@@ -387,7 +402,7 @@ class NaviStore extends Notifier<NaviState?> {
       if (stale()) return;
       final p = r.plan;
       final sel = p.ok && !p.candidates.any((c) => c.id == s.selected) ? p.candidates.first.id : s.selected;
-      state = s.copyWith(graph: r.graph, origin: r.stops.first, dest: r.stops.last, trip: r, result: p, calcKey: key, selected: sel, loading: null);
+      state = s.copyWith(graph: r.graph, origin: stopOut(r.stops.first), dest: stopIn(r.stops.last), vias: [for (final x in r.stops.sublist(1, r.stops.length - 1)) stopIn(x)], trip: r, result: p, calcKey: key, selected: sel, loading: null);
     } on StaleRequest {
       return;
     } catch (e) {
@@ -411,7 +426,11 @@ class NaviStore extends Notifier<NaviState?> {
   void start() {
     final r = s.selectedRoute;
     if (r == null) return;
-    state = s.copyWith(screen: Screen.guide, guide: Guide(r, buildGuidance(s.graph, r.r), r.label));
+    final names = [
+      for (final g in s.trip?.groups ?? const <List<int>>[])
+        if (g.isNotEmpty) g.map((i) => s.geoVias[i].name).join('・'),
+    ];
+    state = s.copyWith(screen: Screen.guide, guide: Guide(r, buildGuidance(s.graph, r.r, viaNames: names), r.label));
   }
 
   /// 次の案内地点へ（試作：案内地点ごとに位置を進める）
@@ -427,7 +446,7 @@ class NaviStore extends Notifier<NaviState?> {
   }
 
   void endGuide() => state = s.copyWith(screen: Screen.compare, guide: null);
-  void newSearch() => state = s.copyWith(screen: Screen.search, dest: null, vias: const [], result: null, calcKey: null, guide: null, geoTo: null, trip: null);
+  void newSearch() => state = s.copyWith(screen: Screen.search, dest: null, vias: const [], result: null, calcKey: null, guide: null, geoTo: null, geoVias: const [], trip: null, pick: 'dest');
 
   void addReport(J r) {
     final list = [...s.reports, r];

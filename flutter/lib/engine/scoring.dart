@@ -107,16 +107,29 @@ WidthRes resolveWidthByClass(J link, String clsId, J params) {
   return WidthRes(cls: clsId, status: 'measured', level: level, passLevel: level, widthM: mn, maxM: mx, hardBlocked: hard, note: '幅員 ${_n(mn)} m${capped ? '（建物のすき間 ${_n(upper)} m で抑えた）' : ''}');
 }
 
-/// 同じリンク・同じ区分の結果は覚えておく（探索で何度も呼ぶため）
-final Expando<(J, String, WidthRes)> _widthCache = Expando();
+/// 同じリンク・同じ区分の結果は覚えておく（探索で何度も呼ぶため）。小さい入れ物（WidthMemo）ならその中に、ほかは外の表に置く
+typedef WidthOf = (J params, String cls, WidthRes w);
+mixin WidthMemo {
+  WidthOf? widthMemo;
+}
+final Expando<WidthOf> _widthCache = Expando();
+
+/// 同じ中身の結果は 1 つにまとめる（都市圏は 30 万区間あっても、中身は千種類ほど）
+final _sameWidth = <(String, String, int, int?, double?, double?, bool), WidthOf>{};
+WidthOf _shared(J params, String cls, WidthRes w) {
+  final k = (cls, w.note, w.level, w.passLevel, w.widthM, w.maxM, w.hardBlocked), had = _sameWidth[k];
+  if (had != null && identical(had.$1, params)) return had;
+  if (_sameWidth.length > 20000) _sameWidth.clear();
+  return _sameWidth[k] = (params, cls, w);
+}
 
 WidthRes resolveWidth(J link, Vehicle v, J params) {
   final clsId = classOfWidth(v.widthM).id;
-  final had = _widthCache[link]; // 車は 1 回の計算で 1 種類なので、最後の 1 つだけ覚える
+  final memo = link is WidthMemo ? link as WidthMemo : null, had = memo != null ? memo.widthMemo : _widthCache[link]; // 車は 1 回の計算で 1 種類なので、最後の 1 つだけ覚える
   if (had != null && identical(had.$1, params) && had.$2 == clsId) return had.$3;
-  final w = resolveWidthByClass(link, clsId, params);
-  _widthCache[link] = (params, clsId, w);
-  return w;
+  final now = _shared(params, clsId, resolveWidthByClass(link, clsId, params));
+  memo != null ? memo.widthMemo = now : _widthCache[link] = now;
+  return now.$3;
 }
 
 ({String lengthCls, double turnFactor, int narrowTurnFromLevel}) lengthRule(Vehicle v, J params) {
@@ -174,14 +187,16 @@ class RouteOptions {
     this.today,
     this.ownReports = const {},
     this.endpoints = const {},
+    this.stay = const {},
   });
   final bool useExpressway, hasEtc;
   final String tollPolicy, narrowPolicy;
   final String? departAt, today;
   final Map<String, OwnReport> ownReports;
   final Set<String> endpoints;
+  final Set<String> stay; // 止まって用事をする所: 着いた向きに関係なく、どちらへも出られる（DEC-036）
 
-  RouteOptions copyWith({bool? useExpressway, String? tollPolicy, String? narrowPolicy, bool? hasEtc, String? departAt, Set<String>? endpoints, bool clearDepart = false}) => RouteOptions(
+  RouteOptions copyWith({bool? useExpressway, String? tollPolicy, String? narrowPolicy, bool? hasEtc, String? departAt, Set<String>? endpoints, Set<String>? stay, bool clearDepart = false}) => RouteOptions(
     useExpressway: useExpressway ?? this.useExpressway,
     tollPolicy: tollPolicy ?? this.tollPolicy,
     narrowPolicy: narrowPolicy ?? this.narrowPolicy,
@@ -190,6 +205,7 @@ class RouteOptions {
     today: today,
     ownReports: ownReports,
     endpoints: endpoints ?? this.endpoints,
+    stay: stay ?? this.stay,
   );
 }
 

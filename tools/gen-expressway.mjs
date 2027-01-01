@@ -254,7 +254,7 @@ for (const [k, set] of need) {
   const f = `${DIR}/c/${k}.json.gz`;
   if (!fs.existsSync(f)) continue;
   const c = readChunk(f), nd = new Map(c.nodes.map((n) => [n.id, n]));
-  const cand = c.links.filter((l) => (l.roadClass !== 'expressway' || keep.has(l.id)) && !drop.has(l.id) && !gone.has(l.id)).map((l) => {
+  const cand = c.links.filter((l) => (l.roadClass !== 'expressway' || keep.has(l.id)) && !drop.has(l.id) && !gone.has(l.id) && !l.noMotor).map((l) => {
     const A = nd.get(l.from), B = nd.get(l.to), p = [[A.x, A.y], ...(l.shape || []), [B.x, B.y]];
     let b = [Infinity, Infinity, -Infinity, -Infinity];
     for (const q of p) b = [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])];

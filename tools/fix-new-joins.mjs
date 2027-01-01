@@ -26,7 +26,7 @@ const put = (m, k, v) => (m.get(k) ?? m.set(k, []).get(k)).push(v);
 const at = new Map(), out = new Map(), cells = new Map(), C = 12;
 const arc = (l) => { put(out, l.from, [l.to, l.lengthM, l]); if (!l.oneway) put(out, l.to, [l.from, l.lengthM, l]); };
 for (const l of links.values()) {
-  if (highway(l)) continue;
+  if (highway(l) || l.noMotor) continue; // noMotor: 車が通れない印の付いた道（DEC-081）
   arc(l);
   const a = nodes.get(l.from), b = nodes.get(l.to), p = [[a.x, a.y], ...(l.shape ?? []), [b.x, b.y]];
   for (const q of [...nums(l), '*']) { // * は番号に関係なく全部の道
@@ -41,9 +41,13 @@ const spread = (g, from, max) => { const D = new Map([[from, 0]]), h = [[0, from
 
 // ---- OpenStreetMap の、番号ごとの線のつながり（一方通行の向きつき）
 const graphs = new Map();
+// 車が通れない印の付いた道（data/eval/noaccess-<id>.json）は、つなぐ道筋に使わない（DEC-081）
+const banPts = new Set(JSON.parse(fs.readFileSync(`data/eval/noaccess-${process.env.REGION ?? 'shutoken'}.json`)).ways.flatMap((w) => w.geom.map(([x, y]) => `${Math.round(x * 2e4)},${Math.round(y * 2e4)}`)));
+const isBan = (c) => { let x = 0, y = 0, n = 0; for (let k = 0; k < c.length; k += 2) { x += c[k]; y += c[k + 1]; const u = Math.round((L0 + x / K) * 2e4), v = Math.round((A0 + y / K) * 2e4); let hit = false; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) hit ||= banPts.has(`${u + a},${v + b}`); if (hit) n++; } return n >= (c.length / 2) * 0.8; };
 for (const w of osm.ways) {
   if (!w[1] || !/^(trunk|primary|secondary)(_link)?$/.test(w[0])) continue;
   const c = w.at(-1), one = w[5] ?? 0;
+  if (isBan(c)) continue;
   for (const q of String(w[1]).split(/[;,]/).map((s) => s.trim()).filter((s) => /^\d+$/.test(s)).map((s) => (/^trunk/.test(w[0]) ? 'n' : 'p') + s)) {
     const g = graphs.get(q) ?? graphs.set(q, new Map()).get(q);
     let x = 0, y = 0, prev = null;
@@ -104,14 +108,17 @@ const byQ = new Map();
 for (const k of at.keys()) { const [id, q] = k.split('|'); put(byQ, q, id); }
 /** 点 n から道 l に沿って 15 m ほど進んだ向き */
 const head = (l, n) => { const a = nodes.get(l.from), b = nodes.get(l.to), p = [[a.x, a.y], ...(l.shape ?? []), [b.x, b.y]]; if (l.from !== n.id) p.reverse(); let t = p.at(-1); for (const q of p) if (Math.hypot(q[0] - n.x, q[1] - n.y) >= 15) { t = q; break; } const dx = t[0] - n.x, dy = t[1] - n.y, m = Math.hypot(dx, dy) || 1; return [dx / m, dy / m]; };
-let shorts = 0;
+// 判定で要確認になった所（data/eval/road-gaps.json）の 100 m 以内では、元の道どうしのすき間も同じ条件でつなぐ（DEC-081）
+const flags = JSON.parse(fs.readFileSync('data/eval/road-gaps.json')).points.filter((p) => p[0] === process.env.REGION).map(([, q, la, lo]) => [q, (lo - ox) * mx, (la - oy) * my]);
+const flagged = (q, ...ns) => flags.some(([f, x, y]) => f === q && ns.some((n) => Math.hypot(n.x - x, n.y - y) < 100));
+let shorts = 0; const pairs = [];
 for (const [q, es] of ends) {
   const g = graphs.get(q); if (!g) continue;
   const pts = [...g.keys()].map((id) => [id, ...XY(id)]);
   const snap = (n, max) => { let bd = max, r = null; for (const [id, x, y] of pts) { const d = Math.hypot(x - n.x, y - n.y); if (d < bd) { bd = d; r = id; } } return r; };
   for (const e of es) {
-    if (!e.l.newRoad) continue;
-    const eo = snap(e.n, LIM.newSnapM), h = head(e.l, e.n); if (!eo) continue;
+    const old = !e.l.newRoad; if (old && !flags.some((f) => f[0] === q && Math.hypot(e.n.x - f[1], e.n.y - f[2]) < 360)) continue;
+    const eo = snap(e.n, old ? LIM.snapM : LIM.newSnapM), h = head(e.l, e.n); if (!eo) continue;
     const near = byQ.get(q).map((id) => nodes.get(id)).map((n) => ({ n, d: Math.hypot(n.x - e.n.x, n.y - e.n.y) })).filter((b) => b.d >= 2 && b.d <= LIM.gapM && b.n.id !== e.l.from && b.n.id !== e.l.to)
       .filter((b) => (h[0] * (b.n.x - e.n.x) + h[1] * (b.n.y - e.n.y)) / b.d < 0).sort((x, y) => x.d - y.d);
     for (const dir of ['out', 'in']) { // e から出ていく向き・e へ入ってくる向き
@@ -120,13 +127,17 @@ for (const [q, es] of ends) {
         // 続く道が、e から離れる向きへ走れること
         const go = at.get(`${b.n.id}|${q}`).filter((l) => !l.oneway || (l.from === b.n.id) === (dir === 'out')).filter((l) => { const v = head(l, b.n); return (v[0] * (b.n.x - e.n.x) + v[1] * (b.n.y - e.n.y)) / b.d > -0.2; });
         if (!go.length) continue;
+        if (old && !flagged(q, e.n, b.n)) continue;
         const bo = snap(b.n, LIM.snapM); if (!bo) continue;
         const [f, t, fo, to] = dir === 'out' ? [e.n, b.n, eo, bo] : [b.n, e.n, bo, eo];
         if (spread(out, f.id, b.d * 2 + 60).D.has(t.id)) break; // もうつながっている
-        const sp = spread(g, fo, b.d * 1.5 + 40); if (fo !== to && !sp.D.has(to)) continue;
+        const sp = spread(g, fo, b.d * 1.8 + 40); if (fo !== to && !sp.D.has(to)) continue;
         const path = []; if (b.d > 30 && fo !== to) { path.push(to); for (let x = to; x !== fo; x = sp.via.get(x)[0]) path.push(sp.via.get(x)[0]); path.reverse(); }
         const w = g.get(eo)?.[0]?.[2] ?? g.get(bo)?.[0]?.[2]; if (!w) continue;
         const both = !e.l.oneway && go.some((l) => !l.oneway) && !w[5];
+        // 上りと下りの端が数 m で並ぶ所を、両方向に 1 本ずつでつなぐと U ターンの道になる
+        if (old && !both && pairs.includes(`${t.id}|${f.id}`)) { add.splice(add.findIndex((c) => c.short && c.a.n === t && c.b.n === f), 1); shorts--; break; }
+        pairs.push(`${f.id}|${t.id}`);
         arc({ from: f.id, to: t.id, lengthM: b.d, oneway: !both, ref: e.l.ref }); shorts++;
         const A = { n: f, l: dir === 'out' ? e.l : go[0], o: fo }, B = { n: t, l: dir === 'out' ? go[0] : e.l, o: to };
         add.push({ q, a: A, b: B, m: Math.max(b.d, sp.D.get(to) ?? 0), path, ways: [w], one: !both, short: true });

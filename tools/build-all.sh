@@ -25,6 +25,12 @@ step gaps2 $N tools/fix-gaps.mjs
 step new $N tools/find-new-roads.mjs "$PREF"
 # 住宅地を通るバイパスなど、横の細い道に隠れて抜けていた幹線を足す（DEC-080）。$CENSUS の場所の muni.json を使う
 step mains $N tools/find-missing-mains.mjs "$CENSUS/muni.json"
+# 車が通れない印の付いた道を外し、行き止まりになった端を延ばす（DEC-081）
+step noaccess $N tools/fix-noaccess.mjs
+step newends $N tools/extend-new-ends.mjs
+step newends2 $N tools/extend-new-ends.mjs
+step newends3 $N tools/extend-new-ends.mjs
+step noaccess2 $N tools/fix-noaccess.mjs
 step exp2 $N tools/gen-expressway.mjs
 step newjoins $N tools/fix-new-joins.mjs
 step kinks $N tools/fix-kinks.mjs

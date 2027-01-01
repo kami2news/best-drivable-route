@@ -83,8 +83,13 @@ void main() {
     expect(state(t).result?.ok, isTrue);
     expect(find.text('札幌駅 → 小樽駅'), findsOneWidget);
     expect(find.text('おすすめ'), findsWidgets);
+    // スマホの大きさでも、比べる画面と案内の画面が崩れない
+    t.view.physicalSize = const Size(390, 844);
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
     await t.tap(find.text('案内開始'));
     await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
     for (var i = 0; i < 200 && find.text('案内中').evaluate().isNotEmpty; i++) {
       await t.tap(find.text('次の案内地点へ'));
       await t.pumpAndSettle();

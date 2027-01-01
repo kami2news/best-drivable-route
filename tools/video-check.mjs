@@ -10,8 +10,9 @@ import { largestComponent } from '../prep/gsi-rdcl.js';
 import { applyTraffic } from '../prep/traffic.js';
 import { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS, PARAMS } from '../engine/index.js';
 import { prepare, search, summarize } from '../engine/router.js';
-import { linkTimeS } from '../engine/scoring.js';
+import { linkTimeS, resolveWidth } from '../engine/scoring.js';
 import { DIR, F, EVAL } from './region.mjs';
+import { featuresOf } from './road-features.mjs';
 
 const arg = (k, d = null) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const [si, sn] = arg('--shard', '0/1').split('/').map(Number), only = arg('--only')?.split(',');
@@ -93,6 +94,7 @@ for (const v of videos.filter((v, i) => (only ? only.includes(v.id) : i % sn ===
       own: +(links.filter(test).reduce((s, l) => s + l.lengthM, 0) / c.m).toFixed(2), narrowM: Math.round(c.r.narrowM), driveS: Math.round(links.reduce((s, l) => s + linkTimeS(l), 0)),
       limit: Math.round(links.reduce((s, l) => s + (l.speedLimitKmh ?? 0) * l.lengthM, 0) / Math.max(1, links.reduce((s, l) => s + (l.speedLimitKmh ? l.lengthM : 0), 0))), curveM: Math.round(links.filter((l) => (l.curveRadiusM ?? 1e9) < 150).reduce((s, l) => s + l.lengthM, 0)), lanes4: +(links.filter((l) => l.laneCount >= 4 || (l.oneway && l.laneCount >= 2)).reduce((s, l) => s + l.lengthM, 0) / c.m).toFixed(2),
       ...(mine ? { mineS: Math.round(summarize(CTX, mine).timeS), mineM: Math.round(mine.reduce((s, x) => s + x.link.lengthM, 0)), same: +(mine.filter((x) => set.has(x.link.id)).reduce((s, x) => s + x.link.lengthM, 0) / mine.reduce((s, x) => s + x.link.lengthM, 0)).toFixed(2) } : {}) };
+    leg.feat = featuresOf(links, G0, index.origin, traffic, (l) => resolveWidth(l, DEFAULT_VEHICLE).level >= 3);
     leg.links = links; legs.push(leg);
   }
   const all = { ...base, links: [...new Set(legs.flatMap((l) => l.links ?? []))] };

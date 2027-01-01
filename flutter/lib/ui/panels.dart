@@ -1105,7 +1105,7 @@ class _GuidePanelState extends ConsumerState<GuidePanel> {
               ),
             ),
         ]),
-        const Hint('試作のため、案内地点ごとに位置を進めて再現しています。GPS で現在地を追う案内・交差点拡大図・音声案内は次の段階で Flutter に移します。'),
+        const Hint('試作のため、案内地点ごとに位置を進めて再現しています。GPS で現在地を追う案内と音声は、エリアで「都市圏と全国の高速道路」を選ぶと使えます。'),
       ],
       foot: [
         TextButton(

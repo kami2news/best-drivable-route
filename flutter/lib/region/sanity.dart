@@ -130,7 +130,7 @@ J sanitizeLink(J link) {
   }
   final speed = r1(curveSpeed(l, highway ? d(l['speedKmh']) : math.min(_flowSpeed(l), widthSpeedCap(l))));
   if (speed != d(l['speedKmh'])) own()['speedKmh'] = speed;
-  if (_noEntry(l) && _closureDoubt(l)) l = _withoutNoEntry(l);
+  if (_noEntry(l) && !truthy(l['noMotor']) && _closureDoubt(l)) l = _withoutNoEntry(l);
   final delay = highway ? 0 : crossingDelay(l);
   if (delay > 0) own()['delayS'] = delay;
   return l;
@@ -169,7 +169,7 @@ final _digits = RegExp(r'\d+');
   // 番号のある国道・県道の途中にある、名前の付いていない 200 m 未満の通行止め（DEC-037）
   final gaps = [
     for (final l in links.values)
-      if (_noEntry(l) && !truthy(l['seasonal']) && d(l['lengthM']) < 200 && _isArterial(l) && !truthy(l['ref'])) l,
+      if (_noEntry(l) && !truthy(l['seasonal']) && !truthy(l['noMotor']) && d(l['lengthM']) < 200 && _isArterial(l) && !truthy(l['ref'])) l,
   ];
   if (gaps.isNotEmpty) {
     final ends = <String, Set<String>>{

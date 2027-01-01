@@ -186,3 +186,20 @@ test('祝日・振替休日・年末年始は、平日の朝夕の混雑にし�
   assert.equal(rest(2026), '1/1 1/2 1/12 2/11 2/23 3/20 4/29 5/4 5/5 5/6 7/20 8/11 9/21 9/22 9/23 10/12 11/3 11/23 12/29 12/30 12/31');
   assert.equal(rest(2027), '1/1 1/11 2/11 2/23 3/22 4/29 5/3 5/4 5/5 7/19 8/11 9/20 9/23 10/11 11/3 11/23 12/29 12/30 12/31');
 });
+
+test('車が通れない印の付いた道（OpenStreetMap の motor_vehicle=no など）を、足した道に含まない（DEC-081）', async () => {
+  const { decodeExpressway } = await import('../prep/expressway.js'), C = 8;
+  for (const r of REGIONS) {
+    const url = (f) => new URL(`../data/${f}`, import.meta.url), D = decodeExpressway(JSON.parse(zlib.gunzipSync(fs.readFileSync(url(`regions/${r.id}-expressway.json.gz`)))));
+    const N = D.nodes instanceof Map ? D.nodes : new Map(D.nodes.map((n) => [n.id, n])), [ox, oy] = JSON.parse(fs.readFileSync(url(`regions/${r.id}/index.json`))).origin, mx = 111320 * Math.cos((oy * Math.PI) / 180), cells = new Set();
+    const walk = (p, f) => { for (let i = 1; i < p.length; i++) { const [a, b] = [p[i - 1], p[i]], m = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4)); for (let k = 0; k <= m; k++) f(a[0] + ((b[0] - a[0]) * k) / m, a[1] + ((b[1] - a[1]) * k) / m); } };
+    const num = (l) => `${l.ref ?? ''}`.match(/\d+/)?.[0];
+    for (const w of JSON.parse(fs.readFileSync(url(`eval/noaccess-${r.id}.json`))).ways) if (w.tags.ref) walk(w.geom.map(([x, y]) => [(x - ox) * mx, (y - oy) * 111320]), (x, y) => { for (const q of w.tags.ref.split(';')) cells.add(`${q}|${Math.round(x / C)},${Math.round(y / C)}`); });
+    const bad = D.links.filter((l) => {
+      const a = N.get(l.from), b = N.get(l.to), q = num(l); if (!a || !b || !q || !/^(national|prefectural|major_local)$/.test(l.roadClass)) return false;
+      let t = 0, n = 0; walk([[a.x, a.y], ...(l.shape ?? []), [b.x, b.y]], (x, y) => { t++; if (cells.has(`${q}|${Math.round(x / C)},${Math.round(y / C)}`)) n++; });
+      return n > t * 0.8 && l.lengthM > 60;
+    });
+    assert.deepEqual(bad.map((l) => `${l.ref} ${N.get(l.from).lat.toFixed(5)},${N.get(l.from).lon.toFixed(5)}`), [], r.id);
+  }
+});

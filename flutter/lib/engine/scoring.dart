@@ -108,13 +108,15 @@ WidthRes resolveWidthByClass(J link, String clsId, J params) {
 }
 
 /// 同じリンク・同じ区分の結果は覚えておく（探索で何度も呼ぶため）
-final Expando<Map<String, WidthRes>> _widthCache = Expando();
+final Expando<(J, String, WidthRes)> _widthCache = Expando();
 
 WidthRes resolveWidth(J link, Vehicle v, J params) {
   final clsId = classOfWidth(v.widthM).id;
-  final cache = _widthCache[link] ??= {};
-  final key = '${identityHashCode(params)}|$clsId';
-  return cache[key] ??= resolveWidthByClass(link, clsId, params);
+  final had = _widthCache[link]; // 車は 1 回の計算で 1 種類なので、最後の 1 つだけ覚える
+  if (had != null && identical(had.$1, params) && had.$2 == clsId) return had.$3;
+  final w = resolveWidthByClass(link, clsId, params);
+  _widthCache[link] = (params, clsId, w);
+  return w;
 }
 
 ({String lengthCls, double turnFactor, int narrowTurnFromLevel}) lengthRule(Vehicle v, J params) {
@@ -245,6 +247,9 @@ class RoadLoad {
   final List<String> unknown;
   final Map<String, double> parts;
 }
+
+/// Road Score の点だけ。探索は全部の区間を見るので、内訳は残さない
+double roadPoints(J link, Vehicle v, RouteOptions o, J params) => roadLoad(link, v, o, params).points;
 
 /// Road Score: リンクの運転負荷（点）と内訳
 RoadLoad roadLoad(J link, Vehicle v, RouteOptions o, J params) {

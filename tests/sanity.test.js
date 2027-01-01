@@ -168,7 +168,7 @@ test('今はない道の表: 6 都市圏にあり、番号が重ならず範囲�
 test('Flutter 版に載せた道路データの範囲に、今はない道はない（DEC-052）', () => {
   const pts = JSON.parse(fs.readFileSync(new URL('../flutter/assets/data/tsurugamine-area.json', import.meta.url))).nodes;
   const gone = REGIONS.flatMap((r) => JSON.parse(fs.readFileSync(new URL(`../data/regions/${r.id}-gone.json`, import.meta.url))).ids);
-  // 範囲を広げて入るようになったら、removeGone と同じ処理を Flutter 版にも入れる
+  // アプリに入れた鶴ヶ峰のデータには removeGone を通さない。都市圏の区画は flutter/lib/region/ が通信で読み、そこで外す（DEC-063）
   assert.deepEqual(gone.filter(([, x, y]) => pts.some((n) => Math.hypot((n.lon - x) * 91000, (n.lat - y) * 111000) < 1000)), []);
 });
 

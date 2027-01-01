@@ -2,9 +2,9 @@ name: flutter
 # Flutter 版（flutter/）の検査：エンジンが JavaScript 版と同じ結果になるか、画面が組み立てられるか
 on:
   push:
-    paths: ['flutter/**', 'engine/**', 'data/**', 'tools/export-flutter-*.mjs', '.github/workflows/flutter.yml']
+    paths: ['flutter/**', 'engine/**', 'data/**', 'app/**', 'prep/**', 'tools/export-flutter-*.mjs', 'tools/export-region-golden.mjs', '.github/workflows/flutter.yml']
   pull_request:
-    paths: ['flutter/**', 'engine/**', 'data/**', 'tools/export-flutter-*.mjs', '.github/workflows/flutter.yml']
+    paths: ['flutter/**', 'engine/**', 'data/**', 'app/**', 'prep/**', 'tools/export-flutter-*.mjs', 'tools/export-region-golden.mjs', '.github/workflows/flutter.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +22,8 @@ jobs:
           node tools/export-flutter-data.mjs
           node tools/export-flutter-golden.mjs
           git diff --exit-code -- flutter/assets/data flutter/test/fixtures || (echo "data/ か engine/ を変えたら、node tools/export-flutter-data.mjs と node tools/export-flutter-golden.mjs を流してください" && exit 1)
+      - name: 都市圏の道路網と経路の見本を、ページ版の処理で作る（flutter/test/region_test.dart が照合する）
+        run: node tools/export-region-golden.mjs
       - uses: subosito/flutter-action@v2
         with:
           channel: stable

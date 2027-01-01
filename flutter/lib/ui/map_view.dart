@@ -21,18 +21,43 @@ class MapView extends ConsumerStatefulWidget {
 
 class _MapViewState extends ConsumerState<MapView> {
   final ctl = TransformationController();
+  final _zoom = ValueNotifier<double>(1); // 段階に丸めた拡大率（指を動かすたびに全部を描き直さない）
   String? _area;
+
+  @override
+  void initState() {
+    super.initState();
+    ctl.addListener(() => _zoom.value = math.pow(1.5, (math.log(ctl.value.getMaxScaleOnAxis()) / math.log(1.5)).round()).toDouble());
+  }
+
+  @override
+  void dispose() {
+    ctl.dispose();
+    _zoom.dispose();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(MapView old) {
     super.didUpdateWidget(old);
-    if (_area != widget.st.area) ctl.value = Matrix4.identity();
+    if (_area != widget.st.area || !identical(old.st.graph, widget.st.graph)) ctl.value = Matrix4.identity();
   }
 
   @override
   Widget build(BuildContext context) {
     final st = widget.st;
     _area = st.area;
+    if (st.graph.nodes.isEmpty) {
+      return ColoredBox(
+        color: context.km1.canvas,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(Km1Space.xxl),
+            child: Text(st.loading ?? '出発地と目的地を決めると、経路と、そのまわりの道路を表示します。', textAlign: TextAlign.center, style: Km1Text.body1Para.copyWith(color: context.km1.inkSecondary)),
+          ),
+        ),
+      );
+    }
     final c = context.km1;
     final picking = st.screen == Screen.search && st.def.pickOnMap;
     final sel = st.screen == Screen.guide || st.screen == Screen.arrive ? st.guide?.route : (st.stale ? null : st.selectedRoute);
@@ -52,7 +77,7 @@ class _MapViewState extends ConsumerState<MapView> {
                   child: InteractiveViewer(
                     transformationController: ctl,
                     minScale: 1,
-                    maxScale: 12,
+                    maxScale: st.def.metro ? 60 : 12,
                     child: GestureDetector(
                       onTapUp: (e) {
                         if (picking) {
@@ -69,7 +94,10 @@ class _MapViewState extends ConsumerState<MapView> {
                       },
                       child: ValueListenableBuilder<Set<String>>(
                         valueListenable: pickedRoad,
-                        builder: (context, picked, _) => CustomPaint(size: size, painter: _MapPainter(st, fit, c, sel, picked)),
+                        builder: (context, picked, _) => ValueListenableBuilder<double>(
+                          valueListenable: _zoom,
+                          builder: (context, z, _) => CustomPaint(size: size, painter: _MapPainter(st, fit, c, sel, picked, st.def.metro ? z : 1)),
+                        ),
                       ),
                     ),
                   ),
@@ -129,7 +157,7 @@ class _Legend extends StatelessWidget {
           row(c.brand, '選んだ経路'),
           if (st.screen == Screen.compare) row(c.brandStroke, 'ほかの候補', dash: true),
           if (st.showNarrow) ...[row(c.warningInk, '狭路 L2'), row(c.danger, '狭路 L3'), row(c.dangerInk, '狭路 L4'), row(c.ink, '狭路 L5')],
-          row(c.inkSecondary, '幅員不明', dash: true),
+          if (!st.def.metro) row(c.inkSecondary, '幅員不明', dash: true),
         ],
       ),
     );
@@ -221,12 +249,13 @@ class _Fit {
 }
 
 class _MapPainter extends CustomPainter {
-  _MapPainter(this.st, this.fit, this.c, this.sel, [this.picked = const {}]);
+  _MapPainter(this.st, this.fit, this.c, this.sel, [this.picked = const {}, this.z = 1]);
   final NaviState st;
   final _Fit fit;
   final Km1Colors c;
   final Candidate? sel;
   final Set<String> picked; // 押した道路・選んだ区間（DEC-031）
+  final double z; // 都市圏の地図の拡大率。線と文字の太さを、拡大しても同じに見せる
 
   static const _width = {'expressway': 30, 'motorway': 30, 'national': 34, 'major_local': 34, 'prefectural': 24, 'municipal': 18, 'residential': 14, 'alley': 10};
 
@@ -254,6 +283,32 @@ class _MapPainter extends CustomPainter {
     return _path(pts);
   }
 
+  /// 都市圏の道路: 種別ごとに 1 本の線の束にまとめて描く（1 区間ずつ描くと重い）
+  void _metroRoads(Canvas canvas, List<J> links, Map<int, Color> narrowColor) {
+    final by = <int, Path>{}, narrow = <int, Path>{};
+    for (final l in links) {
+      final rank = switch (l['roadClass']) {
+        'expressway' || 'motorway' => 3,
+        'national' => 2,
+        'prefectural' || 'major_local' => 1,
+        _ => 0,
+      };
+      final path = _path(_pts(l));
+      (by[rank] ??= Path()).addPath(path, Offset.zero);
+      if (st.showNarrow) {
+        final lv = resolveWidth(l, st.vehicle, st.b.params).level;
+        if (narrowColor.containsKey(lv)) (narrow[lv] ??= Path()).addPath(path, Offset.zero);
+      }
+    }
+    const w = [0.8, 1.4, 2.2, 3.0];
+    for (var i = 0; i < 4; i++) {
+      if (by[i] != null) canvas.drawPath(by[i]!, _stroke(i == 0 ? c.stroke : (i == 3 ? c.inkSecondary : c.strokeStrong), w[i] / z));
+    }
+    for (final e in narrow.entries) {
+      canvas.drawPath(e.value, _stroke(narrowColor[e.key]!, 1.6 / z));
+    }
+  }
+
   void _dashed(Canvas canvas, Path path, Paint paint, double on, double off) {
     for (final m in path.computeMetrics()) {
       var dist = 0.0;
@@ -274,17 +329,20 @@ class _MapPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     // 線は地図の縮尺に合わせ、文字・旗・印は小さくなりすぎないよう下限を置く
-    final k = fit.k * 1.5;
-    final ks = math.max(fit.k, 0.3);
     final g = st.graph;
+    // 都市圏は数十〜数百 km を描くので、線の太さは縮尺でなく画面の大きさで決める
+    final metro = st.def.metro;
+    final k = metro ? 0.2 / z : fit.k * 1.5;
+    final ks = metro ? 0.3 / z : math.max(fit.k, 0.3);
     final narrowColor = {2: c.warningInk, 3: c.danger, 4: c.dangerInk, 5: c.ink};
     final links = g.links.values.toList();
     // 縁 → 塗り の順に描く（交差点で縁が上に出ないように）
-    for (final l in links) {
+    if (metro) _metroRoads(canvas, links, narrowColor);
+    for (final l in metro ? const <J>[] : links) {
       final w = (_width[l['roadClass']] ?? 16) * k;
       canvas.drawPath(_path(_pts(l)), _stroke(c.strokeStrong, w + 10 * k));
     }
-    for (final l in links) {
+    for (final l in metro ? const <J>[] : links) {
       final w = (_width[l['roadClass']] ?? 16) * k;
       final path = _path(_pts(l));
       canvas.drawPath(path, _stroke(l['expressway'] == true ? c.surfaceSunken : c.surface, w));
@@ -314,7 +372,8 @@ class _MapPainter extends CustomPainter {
       }
       final blocked = {for (final b in st.result!.blocked) b.linkId};
       for (final l in links) {
-        if (blocked.contains(l['id'])) _dashed(canvas, _path(_pts(l)), _stroke(c.danger, 10 * k), 12 * k, 14 * k);
+        if (metro && blocked.contains(l['id'])) canvas.drawPath(_path(_pts(l)), _stroke(c.danger, 6 * k));
+        if (!metro && blocked.contains(l['id'])) _dashed(canvas, _path(_pts(l)), _stroke(c.danger, 10 * k), 12 * k, 14 * k);
       }
     }
     if (sel != null) {
@@ -343,7 +402,7 @@ class _MapPainter extends CustomPainter {
       }
     }
     // 信号（観測は塗り、推定は縁だけ）・地物
-    if (g.pois.isNotEmpty) {
+    if (g.pois.isNotEmpty && !metro) {
       for (final n in g.nodes.values) {
         final at = fit.p(n);
         final r = Rect.fromCenter(center: at, width: 20 * ks, height: 20 * ks);
@@ -360,7 +419,7 @@ class _MapPainter extends CustomPainter {
     }
     // 地名
     final pinned = {...st.stops};
-    for (final n in g.nodes.values) {
+    for (final n in metro ? const <J>[] : g.nodes.values) {
       if (n['name'] == null) continue;
       final major = n['poi'] == true;
       final below = pinned.contains(n['id']);
@@ -391,16 +450,16 @@ class _MapPainter extends CustomPainter {
   }
 
   void _tag(Canvas canvas, Offset at, String t, double k) {
-    final fs = math.max(34 * k, 12.0);
+    final fs = math.max(34 * k, 12.0 / z);
     final tp = TextPainter(text: TextSpan(text: t, style: TextStyle(fontSize: fs, fontWeight: FontWeight.w600, color: c.ink)), textDirection: TextDirection.ltr)..layout();
-    final r = RRect.fromRectAndRadius(Rect.fromCenter(center: at, width: tp.width + fs * 1.2, height: tp.height + fs * 0.6), Radius.circular(Km1Radius.md));
+    final r = RRect.fromRectAndRadius(Rect.fromCenter(center: at, width: tp.width + fs * 1.2, height: tp.height + fs * 0.6), Radius.circular(Km1Radius.md / z));
     canvas.drawRRect(r, Paint()..color = c.surface);
-    canvas.drawRRect(r, _stroke(c.strokeStrong, 1));
+    canvas.drawRRect(r, _stroke(c.strokeStrong, 1 / z));
     tp.paint(canvas, at.translate(-tp.width / 2, -tp.height / 2));
   }
 
   void _text(Canvas canvas, String t, Offset at, double size, {bool minor = false, Color? color, bool center = false, bool halo = true}) {
-    final fs = math.max(size, 12.0);
+    final fs = math.max(size, 12.0 / z);
     final style = TextStyle(
       fontSize: fs,
       fontWeight: minor ? FontWeight.w400 : FontWeight.w600,
@@ -430,5 +489,5 @@ class _MapPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _MapPainter old) => old.st.rev != st.rev || old.fit.scale != fit.scale || old.c != c || old.picked != picked;
+  bool shouldRepaint(covariant _MapPainter old) => old.st.rev != st.rev || old.fit.scale != fit.scale || old.c != c || old.picked != picked || old.z != z;
 }

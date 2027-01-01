@@ -13,11 +13,11 @@ typedef J = Map<String, dynamic>;
 double? numOrNull(dynamic v) => v is num && v.isFinite ? v.toDouble() : null;
 bool isNum(dynamic v) => v is num && v.isFinite;
 double d(dynamic v) => (v as num).toDouble();
-J? jOf(dynamic v) => v is Map ? v.cast<String, dynamic>() : null;
+J? jOf(dynamic v) => v is J ? v : (v is Map ? v.cast<String, dynamic>() : null); // JSON の入れ物はそのまま返す（包み直すと、広い道路網で遅い）
 List<J> jList(dynamic v) => v is List
     ? [
         for (final x in v)
-          if (x is Map) x.cast<String, dynamic>(),
+          if (x is Map) x is J ? x : x.cast<String, dynamic>(),
       ]
     : const [];
 
@@ -116,9 +116,11 @@ class VehicleSpec {
 // ---------------------------------------------------------------------------
 
 class Arc {
-  Arc(this.link, this.from, this.to, this.dir) : id = '${link['id']}:$dir';
+  Arc(this.link, this.from, this.to, this.dir, [this.i = 0]);
   final J link;
-  final String from, to, dir, id;
+  final String from, to, dir;
+  late final String id = '${link['id']}:$dir'; // 使うときだけ作る（広い道路網では、ほとんど使わない）
+  final int i; // 弧の通し番号（探索で配列を引くため）
   (double, double)? headings; // 始まりと終わりの向き（1 度計算したら持っておく）
   bool? naturalExit, naturalEntry; // 折り返さずに先へ進める・ここへ入れる道があるか（isHairpin で使う）
   String get linkId => link['id'] as String;
@@ -136,8 +138,8 @@ class RoadGraph {
       if (!this.nodes.containsKey(l['from']) || !this.nodes.containsKey(l['to'])) {
         throw StateError('リンク ${l['id']} の端点が見つかりません。ノードの ID を確認してください。');
       }
-      out[l['from']]!.add(Arc(l, l['from'] as String, l['to'] as String, 'f'));
-      if (l['oneway'] != true) out[l['to']]!.add(Arc(l, l['to'] as String, l['from'] as String, 'r'));
+      out[l['from']]!.add(Arc(l, l['from'] as String, l['to'] as String, 'f', arcCount++));
+      if (l['oneway'] != true) out[l['to']]!.add(Arc(l, l['to'] as String, l['from'] as String, 'r', arcCount++));
     }
     maxSpeedMps = links.map((l) => d(l['speedKmh']) / 3.6).fold(0.0, math.max);
     var ratio = 1.0;
@@ -156,6 +158,7 @@ class RoadGraph {
   final Map<String, J> nodes = {};
   final Map<String, J> links = {};
   final Map<String, List<Arc>> out = {};
+  int arcCount = 0;
   late final double maxSpeedMps, lengthRatio;
   Map<String, int>? _legs;
   Map<String, List<Arc>>? _into;

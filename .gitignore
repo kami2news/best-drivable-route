@@ -3,3 +3,4 @@ shots/
 .DS_Store
 data/navi.sqlite
 data/shutoken.sqlite
+flutter/test/fixtures/region-golden.json

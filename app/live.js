@@ -12,6 +12,7 @@ import { planTripAsync, closuresBetween, needsWider } from './trip.js';
 import { MAX_VIAS, STAY_MIN, tradeoff, legsOf, timetable, darkDrive, bestOrder, stopGroups, parsePlace, encodePlan, decodePlan } from './plan.js';
 import { TRAFFIC_PERIODS, periodAt } from '../prep/traffic.js';
 import { roadInfo, routeSections, linkNear, roadTitle } from './roadinfo.js';
+import { errorText } from './net.js';
 import { createNavMap } from './navmap.js';
 import { attachMapDetail } from './mapdetail.js';
 import { loadSearchIndex, searchIndex } from './search.js';
@@ -174,7 +175,7 @@ async function onMapClick([lon, lat]) {
     } else slot.innerHTML = roadInfoHtml(info);
     if (div.isConnected) nm.setPicked(hit.coords);
   } catch (e) {
-    slot.innerHTML = `<p class="note">道路の情報を読めませんでした（${esc(e.message || e)}）。</p>`;
+    slot.innerHTML = `<p class="note">道路の情報を読めませんでした（${esc(errorText(e).replace(/。$/, ''))}）。</p>`;
   }
 }
 
@@ -357,7 +358,7 @@ async function findRoutes() {
     say(res.ok ? `候補が ${res.candidates.filter((c) => !c.sameAs).length} 件見つかりました。` : res.message);
   } catch (e) {
     stale = e instanceof Stale;
-    if (!stale) state.error = String(e.message || e);
+    if (!stale) state.error = errorText(e);
   } finally {
     if (!stale) { state.loading = null; drawRoutes(); drawRegulationsLater(); render(); if (toTop) { toTop = false; document.getElementById('panel').scrollTop = 0; if (state.result?.ok && focusHeld()) focusOn('#lead-title'); } }
   }
@@ -622,7 +623,7 @@ async function autoReroute() {
     drawRegulationsLater();
   } catch (e) {
     if (e instanceof Stale) return;
-    if (state.nav) { state.nav.rerouting = false; state.nav.offSince = Date.now(); state.nav.rerouteError = String(e.message || e); renderDrive(); }
+    if (state.nav) { state.nav.rerouting = false; state.nav.offSince = Date.now(); state.nav.rerouteError = errorText(e); renderDrive(); }
   }
 }
 

@@ -1,9 +1,10 @@
 // サービスエリア・パーキングエリア（DEC-042）。名前と位置は国土地理院の注記、入口・出口は高速道路の線の行き止まりから作った表（tools/gen-service-areas.mjs）
+import { fetchData } from './net.js';
 import { norm } from './search.js';
 
 let cache = null;
 /** 表を読む: [[経度, 緯度, 名前, 路線名, [[入口の経度, 緯度, 出口の経度, 緯度], …]], …] */
-export function loadServiceAreas(base, fetchFn = fetch.bind(globalThis)) {
+export function loadServiceAreas(base, fetchFn = fetchData) {
   cache ??= fetchFn(new URL('data/regions/japan-sapa.json', base).href).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).catch((e) => { cache = null; throw e; });
   return cache;
 }

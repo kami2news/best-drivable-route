@@ -187,13 +187,21 @@ void main() {
     expect((before.rows.length, before.stayMin), (4, 30));
     expect(before.end.difference(before.start).inSeconds, closeTo(before.driveS + 1800, 2));
     expect(find.textContaining('日の入り（'), findsOneWidget);
-    // いる時間だけなら計算し直さず、着く時刻だけ変わる
+    // いる時間を変えると着く時刻が変わり、そのあとの道の規制の時間も変わるので、経路も出し直す（DEC-080）
     final trip = state(t).trip;
     await t.tap(find.text('15 分いる').first);
     await t.pumpAndSettle();
     await t.tap(find.text('1 時間いる').last);
-    await t.pumpAndSettle();
-    expect((identical(state(t).trip, trip), tt().end.difference(before.end).inMinutes), (true, 45));
+    await settled();
+    expect(identical(state(t).trip, trip), isFalse);
+    expect(tt().end.difference(before.end).inMinutes, closeTo(45, 3));
+    // 着く時刻から決めると、見込みでなく、求めた出発の時刻で規制を見る
+    n.setWhen(PlanWhen('arrive', DateTime.utc(day.year, 12, 20, 9).toLocal()));
+    await settled();
+    final at = state(t).result!.options.departAt!.split(':').map(int.parse).toList(), from = tt().start;
+    expect((at[0] * 60 + at[1] - from.hour * 60 - from.minute).abs(), lessThanOrEqualTo(4));
+    n.setWhen(PlanWhen('depart', DateTime.utc(day.year, 12, 20, 6).toLocal()));
+    await settled();
     // 「通るだけ」にすると、経路も出し直す
     n.setStay(1, 0);
     await settled();

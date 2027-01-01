@@ -2,6 +2,7 @@
 // 画面が関東に収まっているときだけ使い、ほかの都市圏と、関東の外まで見渡すときは、今までの地図（navstyle.js）のまま
 import { mapStyle } from './vendor/navi-map/style/style.mjs';
 import { MINZOOM } from './vendor/navi-map/style/tokens.mjs';
+import { WARDS } from './wards.js';
 import { regionById } from './regions.js';
 
 export const SENYO_URL = 'https://kami2news.github.io/navi-map';
@@ -30,6 +31,7 @@ const IS_KU = ['==', ['slice', ['coalesce', ['get', 'name'], ''], -1], '区'];
 export function senyoStyle({ dark = false, driving = false }) {
   const st = mapStyle({ mode: driving ? 'drive' : 'plan', night: dark, url: SENYO_URL, ...(driving ? {} : { show: { ...MINZOOM.plan, narrow: 14 } }) }); // 狭い道を 15 まで出さないと、14 では道が切れ切れに見える
   delete st.sources.route;
+  st.sources.wards = { type: 'geojson', data: { type: 'FeatureCollection', features: WARDS.map(([name, lon, lat]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { name } })) } };
   for (const [id, s] of Object.entries(st.sources)) { if (LINK[id]) s.attribution = LINK[id]; else delete s.attribution; }
   st.layers = st.layers.filter((l) => !OWN.has(l.id)).flatMap((l) => {
     if (l.id === 'buildings') return [{ ...l, id: 'bldg', minzoom: 14, paint: { ...l.paint, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, 1] } },
@@ -37,8 +39,9 @@ export function senyoStyle({ dark = false, driving = false }) {
       { id: 'bldg-3d', type: 'fill-extrusion', source: 'base', 'source-layer': 'buildings', minzoom: 16, paint: { 'fill-extrusion-color': l.paint['fill-color'], 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 16, 0, 16.6, 6], 'fill-extrusion-opacity': 0.7 } }];
     // 施設は、この画面の設定（種類ごとに出す・出さない）に合わせて 3 つに分ける
     if (l.id === 'poi') return [['poi-info', 16.8, kinds('hospital', 'police', 'townhall', 'post_office')], ['poi-parking', 18, kinds('parking')], ['poi-drive', 15.5, kinds('fuel', 'charging_station', 'convenience', 'supermarket')]].map(([id, minzoom, filter]) => ({ ...l, id, minzoom, filter }));
-    // 区の名前は、データでは市と別の種類なので、名前で拾って市と同じ見せ方にする
-    if (l.id === 'ward') return [{ ...l, filter: ['any', l.filter, IS_KU] }];
+    // 区の名前: 広い縮尺のタイルには入っていないので、13 までは手元の位置（wards.js）で、13 からはタイルのもので出す。都の名前は近くでは要らないので出さない
+    if (l.id === 'ward') { const city = ['all', l.filter, ['!', IS_KU], ['!=', ['get', 'name'], '東京都']], { 'source-layer': _, filter: __, ...rest } = l;
+      return [{ ...rest, id: 'ward-wide', source: 'wards', minzoom: 10.5, maxzoom: 13 }, { ...l, filter: ['step', ['zoom'], city, 13, ['any', city, IS_KU]] }]; }
     if (l.id === 'town') return [{ ...l, filter: ['all', l.filter, ['!', IS_KU]] }];
     return [l];
   });

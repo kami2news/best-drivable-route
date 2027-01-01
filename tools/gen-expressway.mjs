@@ -124,12 +124,14 @@ const ends = fs.existsSync(ENDS) ? JSON.parse(fs.readFileSync(ENDS)) : { source:
   const dead = [...use].filter(([k, e]) => e.end && !e.other.length && !aliased.has(k) && (e.surface ? e.m === 1 : !(outOf.has(k) && into.has(k))) && (outOf.has(k) || into.has(k)))
     .map(([k]) => [(L0 + unkey(k)[0] / K).toFixed(5), (A0 + unkey(k)[1] / K).toFixed(5), k]).filter(([x, y]) => x > bw && x < be && y > bs && y < bn);
   const todo = dead.filter(([x, y]) => !ends.points[`${x},${y}`]);
-  for (let i = 0; i < todo.length; i += 40) {
+  // 問い合わせ先に届かない環境では NO_OVERPASS=1 で流す。取っていない点は、つながない（数だけ出す）
+  if (process.env.NO_OVERPASS && todo.length) console.log(`OpenStreetMap に聞いていない行き止まり ${todo.length}: ${todo.slice(0, 12).map(([x, y]) => `${y},${x}`).join(' ')}`);
+  for (let i = 0; i < (process.env.NO_OVERPASS ? 0 : todo.length); i += 40) {
     const part = todo.slice(i, i + 40);
     const q = `[out:json][timeout:60];(${part.map(([x, y]) => `node(around:2,${y},${x});`).join('')})->.n;way(bn.n)[highway];out tags geom;`;
     let j = null;
     for (let t = 0; t < 6 && !j; t++) {
-      const res = await fetch(process.env.OVERPASS ?? 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'best-drivable-route/0.1 (https://github.com/kami2news/best-drivable-route)' } }).catch(() => null);
+      const res = await fetch(process.env.OVERPASS ?? 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'road-data-tool/0.1' } }).catch(() => null);
       const txt = res?.ok ? await res.text() : '';
       if (txt.trim().startsWith('{')) j = JSON.parse(txt); else await new Promise((r) => setTimeout(r, 4000 * (t + 1)));
     }
@@ -246,12 +248,13 @@ function surfaceDirs(e, seg, node, touch) {
   return { out, in: inn };
 }
 const FAR = 120; // 一般道を探す範囲（m）
+const gone = new Set(JSON.parse(fs.readFileSync(F('gone.json'))).ids.map(([id]) => id)); // 今はない道（読み込みのとき先に外す）には、出入口をつながない
 const best = new Map(); // 接する点 → { score, link, t, node, d }
 for (const [k, set] of need) {
   const f = `${DIR}/c/${k}.json.gz`;
   if (!fs.existsSync(f)) continue;
   const c = readChunk(f), nd = new Map(c.nodes.map((n) => [n.id, n]));
-  const cand = c.links.filter((l) => (l.roadClass !== 'expressway' || keep.has(l.id)) && !drop.has(l.id)).map((l) => {
+  const cand = c.links.filter((l) => (l.roadClass !== 'expressway' || keep.has(l.id)) && !drop.has(l.id) && !gone.has(l.id)).map((l) => {
     const A = nd.get(l.from), B = nd.get(l.to), p = [[A.x, A.y], ...(l.shape || []), [B.x, B.y]];
     let b = [Infinity, Infinity, -Infinity, -Infinity];
     for (const q of p) b = [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])];

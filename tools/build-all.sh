@@ -23,6 +23,8 @@ step joins2 $N tools/fix-joins.mjs
 step seams $N tools/fix-seams.mjs
 step gaps2 $N tools/fix-gaps.mjs
 step new $N tools/find-new-roads.mjs "$PREF"
+# 住宅地を通るバイパスなど、横の細い道に隠れて抜けていた幹線を足す（DEC-080）。$CENSUS の場所の muni.json を使う
+step mains $N tools/find-missing-mains.mjs "$CENSUS/muni.json"
 step exp2 $N tools/gen-expressway.mjs
 step newjoins $N tools/fix-new-joins.mjs
 step kinks $N tools/fix-kinks.mjs

@@ -4,13 +4,14 @@
 // （例: 三重県伊賀市の国道422号 三田坂バイパス 263 m。ここで国道が切れ、6 km の区間が 10 km の大回りになっていた）。
 // 同じ番号の道の端どうしが、同じ番号の OpenStreetMap の道でつながっていて（30〜600 m）、今の道路網では近くを通ってつながらず（番号のない細い旧道でだけつながる所も含む）、
 // 間の道の半分より多くが今の道路網の同じ番号の道から 12 m より離れているときだけ、OpenStreetMap の線で足す
+// 新しい道の端から 250 m 以内に同じ番号の道があり、大回りしないと行けない所（数 m のすき間や、元の道の途中へ付く所）も足す（DEC-080）
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { readChunk } from './chunk-io.mjs';
 import { applyExpressway } from '../prep/expressway.js';
 import { DIR, F } from './region.mjs';
 
-const DRY = process.argv.includes('--dry'), LIM = { minM: 30, maxM: 600, snapM: 25, newSnapM: 50, apartM: 12, share: 0.5, bareNew: 0.3 };
+const DRY = process.argv.includes('--dry'), LIM = { minM: 30, maxM: 600, snapM: 25, newSnapM: 50, apartM: 12, share: 0.5, bareNew: 0.3, gapM: 250 };
 const gz = (f) => JSON.parse(zlib.gunzipSync(fs.readFileSync(f)));
 const index = JSON.parse(fs.readFileSync(`${DIR}/index.json`)), OUT = F('expressway.json.gz'), hw = gz(OUT), osm = gz(F('osmroads.json.gz'));
 const [ox, oy] = index.origin, mx = 111320 * Math.cos((oy * Math.PI) / 180), my = 111320, [L0, A0] = osm.meta.base, K = osm.meta.scale;
@@ -98,22 +99,58 @@ for (const c of cand.sort((x, y) => x.m - y.m)) {
   arc({ from: c.a.n.id, to: c.b.n.id, lengthM: c.m, oneway: c.one, ref: c.a.l.ref });
   add.push(c);
 }
+// ---- 新しい道の端の、短いすき間（DEC-080）。同じ番号の道の途中の点ともつなぐ。OpenStreetMap で続いていて、向きがそろい、今の網では大回りになる所だけ
+const byQ = new Map();
+for (const k of at.keys()) { const [id, q] = k.split('|'); put(byQ, q, id); }
+/** 点 n から道 l に沿って 15 m ほど進んだ向き */
+const head = (l, n) => { const a = nodes.get(l.from), b = nodes.get(l.to), p = [[a.x, a.y], ...(l.shape ?? []), [b.x, b.y]]; if (l.from !== n.id) p.reverse(); let t = p.at(-1); for (const q of p) if (Math.hypot(q[0] - n.x, q[1] - n.y) >= 15) { t = q; break; } const dx = t[0] - n.x, dy = t[1] - n.y, m = Math.hypot(dx, dy) || 1; return [dx / m, dy / m]; };
+let shorts = 0;
+for (const [q, es] of ends) {
+  const g = graphs.get(q); if (!g) continue;
+  const pts = [...g.keys()].map((id) => [id, ...XY(id)]);
+  const snap = (n, max) => { let bd = max, r = null; for (const [id, x, y] of pts) { const d = Math.hypot(x - n.x, y - n.y); if (d < bd) { bd = d; r = id; } } return r; };
+  for (const e of es) {
+    if (!e.l.newRoad) continue;
+    const eo = snap(e.n, LIM.newSnapM), h = head(e.l, e.n); if (!eo) continue;
+    const near = byQ.get(q).map((id) => nodes.get(id)).map((n) => ({ n, d: Math.hypot(n.x - e.n.x, n.y - e.n.y) })).filter((b) => b.d >= 2 && b.d <= LIM.gapM && b.n.id !== e.l.from && b.n.id !== e.l.to)
+      .filter((b) => (h[0] * (b.n.x - e.n.x) + h[1] * (b.n.y - e.n.y)) / b.d < 0).sort((x, y) => x.d - y.d);
+    for (const dir of ['out', 'in']) { // e から出ていく向き・e へ入ってくる向き
+      if (e.l.oneway && (e.l.to === e.n.id) !== (dir === 'out')) continue;
+      for (const b of near) {
+        // 続く道が、e から離れる向きへ走れること
+        const go = at.get(`${b.n.id}|${q}`).filter((l) => !l.oneway || (l.from === b.n.id) === (dir === 'out')).filter((l) => { const v = head(l, b.n); return (v[0] * (b.n.x - e.n.x) + v[1] * (b.n.y - e.n.y)) / b.d > -0.2; });
+        if (!go.length) continue;
+        const bo = snap(b.n, LIM.snapM); if (!bo) continue;
+        const [f, t, fo, to] = dir === 'out' ? [e.n, b.n, eo, bo] : [b.n, e.n, bo, eo];
+        if (spread(out, f.id, b.d * 2 + 60).D.has(t.id)) break; // もうつながっている
+        const sp = spread(g, fo, b.d * 1.5 + 40); if (fo !== to && !sp.D.has(to)) continue;
+        const path = []; if (b.d > 30 && fo !== to) { path.push(to); for (let x = to; x !== fo; x = sp.via.get(x)[0]) path.push(sp.via.get(x)[0]); path.reverse(); }
+        const w = g.get(eo)?.[0]?.[2] ?? g.get(bo)?.[0]?.[2]; if (!w) continue;
+        const both = !e.l.oneway && go.some((l) => !l.oneway) && !w[5];
+        arc({ from: f.id, to: t.id, lengthM: b.d, oneway: !both, ref: e.l.ref }); shorts++;
+        const A = { n: f, l: dir === 'out' ? e.l : go[0], o: fo }, B = { n: t, l: dir === 'out' ? go[0] : e.l, o: to };
+        add.push({ q, a: A, b: B, m: Math.max(b.d, sp.D.get(to) ?? 0), path, ways: [w], one: !both, short: true });
+        break;
+      }
+    }
+  }
+}
 /** 線の形から、まっすぐな途中の点（ずれ 1 m まで）を外す。両端は含めない */
 const thin = (path) => { const p = path.map(XY), keep = new Set(), st = [[0, p.length - 1]]; while (st.length) { const [a, b] = st.pop(), dx = p[b][0] - p[a][0], dy = p[b][1] - p[a][1], L = Math.hypot(dx, dy) || 1; let m = 1, mi = -1; for (let i = a + 1; i < b; i++) { const d = Math.abs((p[i][0] - p[a][0]) * dy - (p[i][1] - p[a][1]) * dx) / L; if (d > m) { m = d; mi = i; } } if (mi > 0) { keep.add(mi); st.push([a, mi], [mi, b]); } } return path.filter((_, i) => keep.has(i)); };
 let km = 0;
 const str = (s) => { if (s == null) return -1; let i = hw.strings.indexOf(s); if (i < 0) i = hw.strings.push(s) - 1; return i; };
 const byPos = new Map(hw.nodes.map(([, x, y], i) => [`${x},${y}`, i])), [H0, HA] = hw.meta.base, HK = hw.meta.scale;
 const nodeIdx = (n) => { const x = Math.round((n.lon - H0) * HK), y = Math.round((n.lat - HA) * HK), i = byPos.get(`${x},${y}`); return i ?? (byPos.set(`${x},${y}`, hw.nodes.length), hw.nodes.push([n.id, x, y, 1]) - 1); };
-for (const { q, a, b, m, path, ways, one, old } of add) {
+for (const { q, a, b, m, path, ways, one, old, short } of add) {
   km += m / 1000;
-  console.log(`${q}\t${Math.round(m)} m${one ? ' 一方通行' : ''}${old ? ' 旧道の代わり' : ''}${process.argv.includes('--v') ? ` 端のずれ ${[a, b].map((e) => Math.round(Math.hypot(XY(e.o)[0] - e.n.x, XY(e.o)[1] - e.n.y))).join('/')} m` : ''}\t${a.n.lat.toFixed(5)},${a.n.lon.toFixed(5)} → ${b.n.lat.toFixed(5)},${b.n.lon.toFixed(5)}`);
+  console.log(`${q}\t${Math.round(m)} m${one ? ' 一方通行' : ''}${old ? ' 旧道の代わり' : ''}${short ? ' 短いすき間' : ''}${process.argv.includes('--v') ? ` 端のずれ ${[a, b].map((e) => Math.round(Math.hypot(XY(e.o)[0] - e.n.x, XY(e.o)[1] - e.n.y))).join('/')} m` : ''}\t${a.n.lat.toFixed(5)},${a.n.lon.toFixed(5)} → ${b.n.lat.toFixed(5)},${b.n.lon.toFixed(5)}`);
   const like = a.l.newRoad || !b.l.newRoad ? a.l : b.l, i = nodeIdx(a.n), j = nodeIdx(b.n), cls = /^national/.test(like.roadClass) ? 0 : /^(prefectural|major_local)$/.test(like.roadClass) ? 1 : 2, d = [];
   const speeds = ways.map((w) => +w[4]).filter((v) => v >= 20 && v <= 80), lanes = ways.map((w) => +w[3]).filter((v) => v > 0);
   let [, x, y] = hw.nodes[i];
-  for (const id of thin(path)) { const [px, py] = id.split(',').map(Number), X = Math.round((L0 + px / K - H0) * HK), Y = Math.round((A0 + py / K - HA) * HK); d.push(X - x, Y - y); [x, y] = [X, Y]; }
+  for (const id of path.length ? thin(path) : []) { const [px, py] = id.split(',').map(Number), X = Math.round((L0 + px / K - H0) * HK), Y = Math.round((A0 + py / K - HA) * HK); d.push(X - x, Y - y); [x, y] = [X, Y]; }
   const st = ways.some((w) => /tunnel|2/.test(w[6] ?? '')) ? 2 : ways.some((w) => /bridge|1/.test(w[6] ?? '')) ? 1 : 0;
   hw.links.push([i, j, 2 + cls + (one ? 0 : 3), str(like.name), str(like.ref), speeds.length ? Math.min(...speeds) : [50, 40, 30][cls], speeds.length ? 1 : 0, lanes.length ? Math.min(...lanes) : 0, -1, st, d]);
 }
 for (const k of Object.keys(hw)) if (k[0] === '_') delete hw[k]; // applyExpressway の取り置き
 if (!DRY && add.length) fs.writeFileSync(OUT, zlib.gzipSync(JSON.stringify(hw), { level: 9 }));
-console.log(`つないだ所 ${add.length}（${km.toFixed(1)} km、国道 ${add.filter((c) => c.q[0] === 'n').length}）`);
+console.log(`つないだ所 ${add.length}（うち短いすき間 ${shorts}、${km.toFixed(1)} km、国道 ${add.filter((c) => c.q[0] === 'n').length}）`);

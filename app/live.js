@@ -342,12 +342,17 @@ async function findRoutes() {
     state.loading = { msg: '経路を計算中', ratio: 0.5, eta: null };
     renderProgress();
     await new Promise((r) => setTimeout(r, 20));
-    const start = planStart(), traffic = state.traffic === 'auto' ? periodAt(start) : state.traffic;
-    const options = { ...DEFAULT_OPTIONS, ...(state.useTime ? { departAt: hhmm(start) } : {}) };
-    const go = () => planTripAsync(net, state.from, state.to, vehicle(), options, { traffic, vias: state.vias },
+    let start = planStart();
+    const traffic = state.traffic === 'auto' ? periodAt(start) : state.traffic;
+    const go = () => planTripAsync(net, state.from, state.to, vehicle(), { ...DEFAULT_OPTIONS, ...(state.useTime ? { departAt: hhmm(start) } : {}) }, { traffic, vias: state.vias },
       stepper(isStale, (done, total, eta) => { state.loading = { msg: '経路を計算中', ratio: 0.5 + (0.48 * done) / total, eta }; renderProgress(); }));
     let trip = await go();
     if (needsWider(net, trip)) { const areas = net.areas; net = await ensureNetwork(points, true); net.areas = areas; trip = await go(); }
+    // 着く時刻から決めるとき: 出る時刻は経路が決まるまで見込みなので、3 分より違えば、求めた時刻で規制を見直す（DEC-080）
+    if (state.when.kind === 'arrive' && state.useTime && trip.res.ok) {
+      const real = new Date(Math.max(Date.now(), state.when.at.getTime() - trip.res.candidates[0].timeS * 1000 - state.vias.reduce((t, v) => t + v.stayMin, 0) * 60000));
+      if (Math.abs(real - start) > 180000) { start = real; trip = await go(); }
+    }
     const { res, snap, facility } = trip;
     state.closed = { at: trip.closedAt?.to ?? trip.closedAt?.from ?? null, between: [...new Set(points.slice(1).flatMap((p, i) => closuresBetween(net, points[i], p)))] };
     state.trafficUsed = net.traffic ? traffic : null;
@@ -1129,8 +1134,8 @@ panel.addEventListener('change', (ev) => {
     const v = state.vias[+ev.target.dataset.i], was = v.stayMin;
     v.stayMin = +ev.target.value;
     store.set('navi-live.vias', state.vias);
-    // 「通るだけ」との切り替えは、出られる向きが変わるので経路も出し直す
-    if (!was !== !v.stayMin && state.result) tourChanged(); else render();
+    // 「通るだけ」との切り替えは、出られる向きが変わるので経路も出し直す。時間の違いでも、そのあとの道の規制の時間が変わる（DEC-080）
+    if (!was !== !v.stayMin && state.result) tourChanged(); else if (state.useTime) whenChanged(); else render();
   }
   if (a === 'when') {
     const soon = new Date(Math.ceil((Date.now() + 30 * 60000) / 600000) * 600000);

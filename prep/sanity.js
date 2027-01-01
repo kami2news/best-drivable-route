@@ -112,7 +112,7 @@ export function sanitizeLink(link) {
   }
   const speed = Math.round(curveSpeed(l, highway ? l.speedKmh : Math.min(flowSpeed(l), widthSpeedCap(l))) * 10) / 10;
   if (speed !== l.speedKmh) l = l === link ? { ...link, speedKmh: speed } : Object.assign(l, { speedKmh: speed });
-  if (l.restrictions?.noEntry && closureDoubt(l)) {
+  if (l.restrictions?.noEntry && !l.noMotor && closureDoubt(l)) { // noMotor: 車が通れない印を OpenStreetMap で確かめた道（DEC-081）
     const { noEntry, ...rest } = l.restrictions;
     l = { ...l, restrictions: rest, closureDoubt: true };
   }
@@ -134,7 +134,7 @@ export function sanitizeNetwork(nodes, links) {
     if (s !== l) { links.set(id, s); changed++; }
   }
   // 番号のある国道・県道の途中にある、名前の付いていない 200 m 未満の通行止め（丸子橋の 43 m など）: 両端が番号のある道に続いていれば、並行する歩道の規制の取り違えとみて外す（DEC-037）
-  const gaps = [...links.values()].filter((l) => l.restrictions?.noEntry && !l.seasonal && l.lengthM < 200 && /^(national|prefectural|major_local)$/.test(l.roadClass) && !l.ref);
+  const gaps = [...links.values()].filter((l) => l.restrictions?.noEntry && !l.seasonal && !l.noMotor && l.lengthM < 200 && /^(national|prefectural|major_local)$/.test(l.roadClass) && !l.ref);
   if (gaps.length) {
     const ends = new Map(gaps.flatMap((l) => [[l.from, new Set()], [l.to, new Set()]]));
     for (const l of links.values()) if (l.ref && !l.restrictions?.noEntry) for (const id of [l.from, l.to]) for (const r of ends.has(id) ? `${l.ref}`.match(/\d+/g) ?? [] : []) ends.get(id).add(r);

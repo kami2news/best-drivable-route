@@ -13,7 +13,7 @@ const rows = [];
 for (const [area, name, a, b, km, min] of JSON.parse(fs.readFileSync(arg('--in', 'data/eval/area-pairs.json'))).pairs.filter((p, i) => (region ? areaOf[p[0]]?.region === region : true) && (only ? p[0] === only : i >= +arg('--skip', 0) && i % sn === si))) {
   const pts = [a, b].map(([lon, lat]) => ({ lon, lat })), net = await loadRegionChunks(pts, { fetchFn, base: root }), g = new RoadGraph(net.area);
   net.graph = g;
-  const { res, snap } = planTrip(net, pts[0], pts[1], DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' });
+  const { res, snap } = planTrip(net, pts[0], pts[1], DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false, ...(arg('--depart') ? { departAt: arg('--depart') } : {}) }, { traffic: 'free' });
   const f = res.ok && res.candidates.find((c) => c.id === 'fast'), e = res.ok && res.candidates.find((c) => c.id === 'recommended');
   const row = { area, name, km, min, snap: [Math.round(snap?.from ?? -1), Math.round(snap?.to ?? -1)], ok: !!res.ok, ...(f ? { fast: +(f.distanceM / 1000).toFixed(1), fastMin: Math.round(f.timeS / 60), rec: +(e.distanceM / 1000).toFixed(1), narrowM: Math.round(e.narrowM), l4M: Math.round(e.levelM[4] + e.levelM[5]) } : {}) };
   rows.push(row);

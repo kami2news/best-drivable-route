@@ -27,19 +27,19 @@ test('上りと下りの一方通行の端が並んでいるだけの所はつ�
 test('新しい道のつなぎ目: 国道422号 三田坂バイパスが、元の国道422号とつながっている（DEC-057）', () => {
   const D = decodeExpressway(JSON.parse(gunzipSync(fs.readFileSync(new URL('../data/regions/nagoya-expressway.json.gz', import.meta.url)))));
   const N = D.nodes instanceof Map ? D.nodes : new Map(D.nodes.map((n) => [n.id, n])), near = (id, lat, lon) => Math.hypot(N.get(id).lat - lat, N.get(id).lon - lon) < 2e-5;
-  const l = D.links.find((x) => /422号/.test(x.ref ?? '') && [[x.from, x.to], [x.to, x.from]].some(([a, b]) => near(a, 34.79725, 136.13425) && near(b, 34.79767, 136.13161)));
-  assert.ok(l && !l.oneway && l.roadClass === 'national' && l.lengthM > 240 && l.lengthM < 290);
-  // トンネルの北の出口から、旧道（幅 3〜5.5 m）へ外れずに国道へ戻る。つなぐ位置は旧道の交差点ではなく、国道の線の上（DEC-058）
-  const e = D.links.find((x) => /422号/.test(x.ref ?? '') && [x.from, x.to].some((id) => near(id, 34.81798, 136.11797)));
-  assert.ok(e && !e.oneway && e.roadClass === 'national' && e.lengthM > 330 && e.lengthM < 430);
-  assert.ok(![e.from, e.to].some((id) => near(id, 34.81628, 136.12195)));
+  // 南の口（34.79725）からトンネルの北の出口（34.81798）まで、両方向に通れる国道422号だけで続く（DEC-080 で、つなぎ目の区間もバイパスの線に含めた）。旧道（幅 3〜5.5 m）へは外れない
+  const R = D.links.filter((x) => /422号/.test(x.ref ?? '') && !x.oneway && x.roadClass === 'national'), ids = [...new Set(R.flatMap((x) => [x.from, x.to]))];
+  const s = ids.find((id) => near(id, 34.79725, 136.13425)), t = ids.find((id) => near(id, 34.81798, 136.11797)), via = new Map([[s, null]]), q = [s];
+  while (q.length) { const n = q.shift(); for (const x of R) for (const [a, b] of [[x.from, x.to], [x.to, x.from]]) if (a === n && !via.has(b)) { via.set(b, [n, x]); q.push(b); } }
+  assert.ok(s && t && via.has(t));
+  const path = []; for (let n = t; via.get(n); n = via.get(n)[0]) path.push([n, via.get(n)[1]]);
+  const km = path.reduce((v, [, x]) => v + x.lengthM, 0) / 1000;
+  assert.ok(km > 2.5 && km < 4.5, `${km} km`);
   // まっすぐ進む所で「左折」と言わない: つなぎ目の両側 15 m の向きの差が 30 度以内
   const pts = (l, id) => { const p = [l.from, ...l.shape, l.to].map((v) => (Array.isArray(v) ? v : [N.get(v).x, N.get(v).y])); return l.from === id ? p : p.reverse(); };
   const dir = (p) => { let d = 15; for (let i = 1; i < p.length; i++) { const m = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); if (m >= d) return Math.atan2(p[i - 1][1] + ((p[i][1] - p[i - 1][1]) * d) / m - p[0][1], p[i - 1][0] + ((p[i][0] - p[i - 1][0]) * d) / m - p[0][0]); d -= m; } return NaN; };
-  for (const id of [near(e.from, 34.81798, 136.11797) ? e.to : e.from, near(l.from, 34.79767, 136.13161) ? l.from : l.to]) {
-    const two = D.links.filter((x) => /422号/.test(x.ref ?? '') && (x.from === id || x.to === id));
-    assert.equal(two.length, 2);
-    const [a, b] = two.map((x) => dir(pts(x, id))), d = (Math.abs(a - b) * 180) / Math.PI;
+  for (let i = 1; i < path.length; i++) {
+    const id = path[i][0], [a, b] = [path[i - 1][1], path[i][1]].map((x) => dir(pts(x, id))), d = (Math.abs(a - b) * 180) / Math.PI;
     assert.ok(Math.abs(180 - d) < 30, `${id} の折れ ${Math.abs(180 - d)} 度`);
   }
 });

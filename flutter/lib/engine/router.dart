@@ -74,13 +74,17 @@ class Ctx {
     required this.legal,
     required this.notes,
     required this.reportNotes,
-  });
+    this.timed = const {},
+    Map<String, String>? timedHit,
+  }) : timedHit = timedHit ?? {};
   final RoadGraph graph;
   final Vehicle vehicle;
   final RouteOptions options;
   final J params;
   final Set<String> barred; // 通れない区間
   final Set<String> arcBlocked;
+  final Map<int, List<J>> timed; // 弧の番号 → 時間帯の規制。着く見込みの時刻で見る（DEC-079）
+  final Map<String, String> timedHit; // 探索で当たった規制。経路が出ないときの説明に使う
   final LoadTable load;
   final List<J> shut; // 条件で除外した区間。理由の文は、見せる分だけ blocked で作る（都市圏では数万件になる）
   final int legal; // 規制・寸法で除外した理由の数
@@ -94,7 +98,7 @@ class Ctx {
 
   /// ほかの区間も通れないことにしたもの
   Ctx without(Iterable<String> more) =>
-      Ctx(graph: graph, vehicle: vehicle, options: options, params: params, barred: {...barred, ...more}, arcBlocked: arcBlocked, load: load, shut: shut, legal: legal, notes: notes, reportNotes: reportNotes);
+      Ctx(graph: graph, vehicle: vehicle, options: options, params: params, barred: {...barred, ...more}, arcBlocked: arcBlocked, load: load, shut: shut, legal: legal, notes: notes, reportNotes: reportNotes, timed: timed, timedHit: timedHit);
 }
 
 /// 除外した区間の理由。文は読むときに作る
@@ -127,7 +131,7 @@ Ctx prepare(RoadGraph g, Vehicle v, RouteOptions options, J params, [List<Object
     },
   );
   final barred = HashSet<String>(), reportNotes = <String, String>{};
-  final shut = <J>[], notes = <String>[], arcBlocked = <String>{};
+  final shut = <J>[], notes = <String>[], arcBlocked = <String>{}, timed = <int, List<J>>{};
   var legal = 0;
   for (final link in g.links.values) {
     final id = link['id'] as String;
@@ -135,16 +139,30 @@ Ctx prepare(RoadGraph g, Vehicle v, RouteOptions options, J params, [List<Object
     final rn = reportNote(link, o.ownReports[id]);
     if (rn != null) reportNotes[id] = rn;
     if (!c.passable) {
-      barred.add(id);
+      // 時間帯の規制は、出発の時刻ではなく、その道に着く見込みの時刻で見る（timed、DEC-079）
+      if (!c.reasons.every((r) => r.timed)) barred.add(id);
       shut.add(link);
       legal += c.reasons.where((r) => r.kind != 'preference').length;
     }
     notes.addAll(c.notes);
-    for (final rule in jList(link['timeRules'])) {
-      if (rule['kind'] == 'oneway' && timeRuleActive(rule, o.departAt)) arcBlocked.add('$id:${rule['allowed'] == 'f' ? 'r' : 'f'}');
+    if (o.departAt == null) continue;
+    final rules = [
+      for (final r in jList(link['timeRules']))
+        if (jList(r['windows']).isNotEmpty) r,
+    ];
+    if (rules.isEmpty) continue;
+    for (final (from, dir) in [(link['from'], 'f'), (link['to'], 'r')]) {
+      for (final a in g.out[from] ?? const <Arc>[]) {
+        if (!identical(a.link, link) || a.dir != dir) continue;
+        final own = [
+          for (final r in rules)
+            if (r['kind'] == 'closed' || (r['kind'] == 'oneway' && r['allowed'] != dir)) r,
+        ];
+        if (own.isNotEmpty) timed[a.i] = own;
+      }
     }
   }
-  return Ctx(graph: g, vehicle: v, options: o, params: params, barred: barred, arcBlocked: arcBlocked, load: LoadTable(g, v, o, params), shut: shut, legal: legal, notes: notes, reportNotes: reportNotes);
+  return Ctx(graph: g, vehicle: v, options: o, params: params, barred: barred, arcBlocked: arcBlocked, load: LoadTable(g, v, o, params), shut: shut, legal: legal, notes: notes, reportNotes: reportNotes, timed: timed);
 }
 
 ({double lambdaLoad, double lambdaYen}) _lambdas(J profile, J params, RouteOptions o) {
@@ -160,9 +178,23 @@ double _turnCost(Ctx c, Arc a, Arc b, ({double lambdaLoad, double lambdaYen}) la
   return turnDelayS(c.graph, a, turn, c.params) + lam.lambdaLoad * intersectionLoad(c.graph, a, b, turn, c.vehicle, c.params).points + (lam.lambdaYen > 0 ? lam.lambdaYen * tollEntryYen(a.link, b.link, c.options, c.params) : 0) + hairpinCostS(c.graph, a, b); // 走れない折り返しは重くする（DEC-049）
 }
 
+/// 出発から s 秒後に弧 a へ入る見込みで、時間帯の規制に当たるか
+bool _shutAt(Ctx c, Arc a, double s) {
+  for (final r in c.timed[a.i] ?? const <J>[]) {
+    if (timeRuleAhead(r, c.options.departAt, s, s + linkTimeS(a.link))) {
+      c.timedHit[a.linkId] = '${a.name}: ${r['label']}';
+      return true;
+    }
+  }
+  return false;
+}
+
+/// 曲がる時間（着く見込みの時刻に足す）
+double _turnS(Ctx c, Arc a, Arc b) => turnDelayS(c.graph, a, drivenTurn(c.graph, a, b), c.params);
+
 /// 1 区間の探索（A*）。startArc があれば、その弧で到着した状態から出発する（経由地の接続用）
-List<Arc>? search(Ctx c, String fromId, String toId, ({double lambdaLoad, double lambdaYen}) lam, {Arc? startArc, bool useHeuristic = true}) {
-  final g = c.graph;
+List<Arc>? search(Ctx c, String fromId, String toId, ({double lambdaLoad, double lambdaYen}) lam, {Arc? startArc, bool useHeuristic = true, double startS = 0}) {
+  final g = c.graph, timed = c.timed.isNotEmpty, at = HashMap<String, double>(); // at: 弧の終わりに着く見込み（出発からの秒）
   double h(String id) => useHeuristic ? g.lowerBoundS(id, toId) : 0;
   final dist = HashMap<String, double>(), prev = HashMap<String, Arc?>();
   final heap = _Heap();
@@ -171,6 +203,11 @@ List<Arc>? search(Ctx c, String fromId, String toId, ({double lambdaLoad, double
     if (c.barred.contains(arc.linkId) || c.arcBlocked.contains(arc.id)) continue;
     if (startArc != null && identical(arc.link, startArc.link)) continue; // 経由地で U ターンしない
     final c0 = (startArc != null ? _turnCost(c, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, c.options, c.params)) + _arcCost(c, arc, lam);
+    if (timed) {
+      final t = startS + (startArc != null ? _turnS(c, startArc, arc) : 0);
+      if (_shutAt(c, arc, t)) continue;
+      at[arc.id] = t + linkTimeS(arc.link);
+    }
     if (c0 < (dist[arc.id] ?? double.infinity)) {
       dist[arc.id] = c0;
       prev[arc.id] = null;
@@ -194,6 +231,11 @@ List<Arc>? search(Ctx c, String fromId, String toId, ({double lambdaLoad, double
       if (c.barred.contains(b.linkId) || c.arcBlocked.contains(b.id)) continue;
       final nc = cost + _turnCost(c, a, b, lam) + _arcCost(c, b, lam);
       if (nc < (dist[b.id] ?? double.infinity)) {
+        if (timed) {
+          final t = at[a.id]! + _turnS(c, a, b);
+          if (_shutAt(c, b, t)) continue;
+          at[b.id] = t + linkTimeS(b.link);
+        }
         dist[b.id] = nc;
         prev[b.id] = a;
         heap.push(nc + h(b.to), b);
@@ -341,8 +383,8 @@ class _GoalTable {
 }
 
 /// search と同じ答えを、ゴールからの表を見積もりに使って求める。広い道路網向け
-List<Arc>? searchToGoal(Ctx c, String fromId, String toId, ({double lambdaLoad, double lambdaYen}) lam, {Arc? startArc}) {
-  final g = c.graph, rev = _reverse[g] ??= _Reverse(g);
+List<Arc>? searchToGoal(Ctx c, String fromId, String toId, ({double lambdaLoad, double lambdaYen}) lam, {Arc? startArc, double startS = 0}) {
+  final g = c.graph, timed = c.timed.isNotEmpty, rev = _reverse[g] ??= _Reverse(g);
   final lk = '${lam.lambdaLoad}|${lam.lambdaYen}', gk = '$lk|$toId', had = c._goals.remove(gk);
   final own = c._own[lk] ??= () {
     final p = c._parts ??= _CostParts(c), own = Float64List(g.arcCount);
@@ -355,9 +397,15 @@ List<Arc>? searchToGoal(Ctx c, String fromId, String toId, ({double lambdaLoad, 
   if (c._goals.length > 3) c._goals.remove(c._goals.keys.first);
   c.expanded = 0;
   if (!goal.reach(fromId)) return null;
-  final dist = Float64List(g.arcCount)..fillRange(0, g.arcCount, double.infinity), prev = Int32List(g.arcCount), heap = _NumHeap();
-  void relax(Arc b, double cost, int from) {
+  final dist = Float64List(g.arcCount)..fillRange(0, g.arcCount, double.infinity), prev = Int32List(g.arcCount), heap = _NumHeap(), at = timed ? Float64List(g.arcCount) : null;
+  // enterS: 弧 b に入る見込み（出発からの秒）
+  void relax(Arc b, double cost, int from, double Function() enterS) {
     if (!(cost < dist[b.i])) return;
+    if (at != null) {
+      final s = enterS();
+      if (c.timed.containsKey(b.i) && _shutAt(c, b, s)) return;
+      at[b.i] = s + linkTimeS(b.link);
+    }
     dist[b.i] = cost;
     prev[b.i] = from;
     heap.push(cost + goal.from(b.i), b.i);
@@ -365,7 +413,7 @@ List<Arc>? searchToGoal(Ctx c, String fromId, String toId, ({double lambdaLoad, 
 
   for (final arc in g.out[fromId]!) {
     if (own[arc.i] == double.infinity || (startArc != null && identical(arc.link, startArc.link))) continue; // 経由地で U ターンしない
-    relax(arc, (startArc != null ? _turnCost(c, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, c.options, c.params)) + own[arc.i], -1);
+    relax(arc, (startArc != null ? _turnCost(c, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, c.options, c.params)) + own[arc.i], -1, () => startS + (startArc != null ? _turnS(c, startArc, arc) : 0));
   }
   while (!heap.isEmpty) {
     final i = heap.pop(), a = rev.arcs[i]!, cost = dist[i];
@@ -381,7 +429,7 @@ List<Arc>? searchToGoal(Ctx c, String fromId, String toId, ({double lambdaLoad, 
     for (final b in g.out[a.to]!) {
       // 曲がる負荷は 0 以上なので、区間だけで今の値を超えるなら、曲がり方を調べるまでもない
       if (identical(b.link, a.link) || own[b.i] == double.infinity || cost + own[b.i] >= dist[b.i]) continue;
-      relax(b, cost + _turnCost(c, a, b, lam) + own[b.i], i);
+      relax(b, cost + _turnCost(c, a, b, lam) + own[b.i], i, () => at![i] + _turnS(c, a, b));
     }
   }
   return null;
@@ -399,11 +447,19 @@ List<Arc>? findPath(Ctx c, List<Object> stops, J profile, {bool useHeuristic = t
 List<List<Arc>>? findLegs(Ctx c, List<Object> stops, J profile, {bool useHeuristic = true}) {
   final lam = _lambdas(profile, c.params, c.options);
   final legs = <List<Arc>>[];
+  var startS = 0.0; // 区間を出る見込み（出発からの秒。止まる時間を含む）
   for (var i = 0; i < stops.length - 1; i++) {
     final from = stopOut(stops[i]), to = stopIn(stops[i + 1]);
     final start = legs.isEmpty || _leavesFree(c, stops[i]) ? null : legs.last.last;
-    final seg = useHeuristic && c.graph.arcCount > _wideArcs ? searchToGoal(c, from, to, lam, startArc: start) : search(c, from, to, lam, startArc: start, useHeuristic: useHeuristic);
+    final seg = useHeuristic && c.graph.arcCount > _wideArcs ? searchToGoal(c, from, to, lam, startArc: start, startS: startS) : search(c, from, to, lam, startArc: start, useHeuristic: useHeuristic, startS: startS);
     if (seg == null) return null;
+    if (c.timed.isNotEmpty) {
+      for (var k = 0; k < seg.length; k++) {
+        final b = k > 0 ? seg[k - 1] : start;
+        startS += linkTimeS(seg[k].link) + (b != null ? _turnS(c, b, seg[k]) : 0);
+      }
+      startS += c.options.stayS[stops[i + 1]] ?? 0;
+    }
     legs.add(seg);
   }
   return legs;
@@ -486,6 +542,14 @@ RouteSummary summarize(Ctx c, List<Arc> arcs, [List<Object> stops = const [], Li
   );
   final confM = {'high': 0.0, 'medium': 0.0, 'low': 0.0};
   final unknownAttrs = <String>{};
+  final hot = <String>[]; // 通る見込みの時刻に当たる規制。先に見せる
+  void note(String t, J rule, double a, double b) {
+    if (s.regulationNotes.contains(t)) return;
+    s.regulationNotes.add(t);
+    if (c.options.departAt != null && timeRuleAhead(rule, c.options.departAt, a, b)) hot.add(t);
+  }
+
+  var goneS = 0.0; // 寄る所で止まる時間
   NarrowSpot? spot;
   for (var i = 0; i < arcs.length; i++) {
     final arc = arcs[i];
@@ -493,6 +557,8 @@ RouteSummary summarize(Ctx c, List<Arc> arcs, [List<Object> stops = const [], Li
     final len = d(arc.link['lengthM']);
     s.distanceM += len;
     s.timeS += linkTimeS(arc.link);
+    if (s.freeAt.contains(i)) goneS += c.options.stayS[stops[legStarts.indexOf(i)]] ?? 0;
+    final outS = s.timeS + goneS, inS = outS - linkTimeS(arc.link);
     s.roadPts += l.points;
     for (final k in s.breakdown.keys.toList()) {
       s.breakdown[k] = s.breakdown[k]! + (l.parts[k] ?? 0);
@@ -526,13 +592,15 @@ RouteSummary summarize(Ctx c, List<Arc> arcs, [List<Object> stops = const [], Li
     }
     unknownAttrs.addAll(l.unknown);
     for (final rule in jList(arc.link['timeRules'])) {
-      final t = '${arc.name}: ${rule['label']}';
-      if (!s.regulationNotes.contains(t)) s.regulationNotes.add(t);
+      note('${arc.name}: ${rule['label']}', rule, inS, outS);
     }
     for (final r in jList(arc.link['regulations'])) {
       if (r['vehicleSpecific'] != true) continue;
-      final t = '${arc.name}: ${r['kind']}${r['windows'] != null ? '（${r['windows']}）' : ''}の規制あり（対象の車種は未確認）';
-      if (!s.regulationNotes.contains(t)) s.regulationNotes.add(t);
+      if (r['windows'] != null && jList(arc.link['timeRules']).any((x) => x['vehicleUnknown'] == true && '${x['label']}'.startsWith('${r['windows']}'))) continue; // 上で同じ規制を書いた
+      final windows = [
+        for (final m in RegExp(r'(\d\d):(\d\d)–(\d\d):(\d\d)').allMatches('${r['windows'] ?? ''}')) <String, dynamic>{'from': '${m[1]}${m[2]}', 'to': '${m[3]}${m[4]}'},
+      ];
+      note('${arc.name}: ${r['kind']}${r['windows'] != null ? '（${r['windows']}）' : ''}の規制あり（対象の車種は未確認）', {'windows': windows}, inS, outS);
     }
     if (i > 0 && !s.freeAt.contains(i)) {
       // 止まって用事をした所の前後は、曲がる動作に数えない
@@ -549,6 +617,7 @@ RouteSummary summarize(Ctx c, List<Arc> arcs, [List<Object> stops = const [], Li
       s.maneuvers.add(Maneuver(a.to, turn, a, arc, il));
     }
   }
+  s.regulationNotes = [...hot, ...s.regulationNotes.where((t) => !hot.contains(t))];
   double share(double m) => s.distanceM > 0 ? m / s.distanceM : 0;
   s.confidence = share(confM['high']!) >= 0.8 ? '高' : (share(confM['high']! + confM['medium']!) >= 0.8 ? '中' : '低');
   s.confidenceShare = {'high': share(confM['high']!), 'medium': share(confM['medium']!), 'low': share(confM['low']!)};
@@ -563,9 +632,9 @@ RouteSummary summarize(Ctx c, List<Arc> arcs, [List<Object> stops = const [], Li
 }
 
 class Plan {
-  Plan.ok(this.candidates, this.blocked, this.notes, this.vehicle, this.options) : ok = true, message = '';
-  Plan.fail(this.message, this.blocked, this.notes, this.vehicle, this.options) : ok = false, candidates = const [];
-  final bool ok;
+  Plan.ok(this.candidates, this.blocked, this.notes, this.vehicle, this.options) : ok = true, message = '', timeShut = false;
+  Plan.fail(this.message, this.blocked, this.notes, this.vehicle, this.options, {this.timeShut = false}) : ok = false, candidates = const [];
+  final bool ok, timeShut; // timeShut: 通る見込みの時刻の規制に当たって、経路が出なかった
   final String message;
   final List<Candidate> candidates;
   final List<Reason> blocked;
@@ -612,8 +681,10 @@ Plan planRoutes(RoadGraph g, List<Object> stopsIn, Vehicle v, RouteOptions optio
     );
     if (arcs != null) add('noToll', '有料道路回避', arcs);
   }
-  final opts = c.options.copyWith(endpoints: const {}, stay: const {});
+  final opts = c.options.copyWith(endpoints: const {}, stay: const {}, stayS: const {});
   if (found.isEmpty) {
+    final hit = c.timedHit.values.toSet();
+    if (hit.isNotEmpty) return Plan.fail('条件に合う経路が見つかりません。通る見込みの時刻に規制で通れない道があります（${hit.take(2).join('、')}${hit.length > 2 ? ' ほか' : ''}）。出発の時刻を変えると通れることがあります。', c.blocked, c.notes, v, opts, timeShut: true);
     return Plan.fail(c.legal > 0 ? '条件に合う経路が見つかりません。車両の寸法・規制・狭い道路の設定で通れない区間があります。除外の理由を確認してください。' : '条件に合う経路が見つかりません。高速道路・有料道路の設定を変えて再計算してください。', c.blocked, c.notes, v, opts);
   }
   _addReasons(found, params);

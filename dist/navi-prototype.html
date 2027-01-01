@@ -1901,6 +1901,21 @@ function timeRuleActive(rule, at) {
   });
 }
 
+/** 時間帯の規制が、出発（'HH:MM'）の fromS〜toS 秒後のどこかで効いているか（DEC-079） */
+function timeRuleWithin(rule, departAt, fromS, toS) {
+  if (!departAt) return false;
+  const [h, m] = String(departAt).split(':').map(Number), D = 86400, a0 = h * 3600 + m * 60 + fromS, a1 = h * 3600 + m * 60 + toS;
+  const sec = (v) => Math.floor(Number(v) / 100) * 3600 + (Number(v) % 100) * 60;
+  return (rule.windows || []).some((w) => {
+    if (w.weekday) return false;
+    const a = sec(w.from), b = sec(w.to) + (sec(w.to) <= a ? D : 0); // 日をまたぐ時間帯
+    for (let d = -D; d <= a1; d += D) if (a0 < b + d && a1 >= a + d) return true;
+    return false;
+  });
+}
+/** 出発から enterS 秒後に入り、leaveS 秒後に出る見込みの道で、規制に当たるか。見込みのずれ（2 割早い〜3 割と 5 分遅い）もみる（DEC-079） */
+const timeRuleAhead = (rule, departAt, enterS, leaveS = enterS) => timeRuleWithin(rule, departAt, enterS * 0.8, leaveS * 1.3 + 300);
+
 /**
  * 通行可否。規制（legal）・物理（physical）・設定（preference）を分けて理由を返す。
  * options.endpoints: 出発地・経由地・目的地のノード。狭路レベル 5 の道でも、これに接する区間は例外として通す。
@@ -1921,7 +1936,7 @@ function checkPassable(link, vehicle, options, params = PARAMS) {
   // 時間帯規制（出発時刻 departAt を指定したときだけ効かせる。一方通行の向きは探索の側で見る）
   for (const rule of link.timeRules || []) {
     if (rule.kind === 'closed' && timeRuleActive(rule, options.departAt))
-      reasons.push({ kind: 'legal', text: `${link.name}: ${rule.label}（${options.departAt} 出発）` });
+      reasons.push({ kind: 'legal', timed: true, text: `${link.name}: ${rule.label}（${options.departAt} 出発）` });
   }
   if (link.closure) reasons.push({ kind: 'closure', text: `${link.name}: 通行止め（${link.closure.reason}${link.closure.until ? `、${link.closure.until} まで` : ''}）` });
   // 自分が「通行不可・工事中」と報告した道は、自分の経路では避ける
@@ -2243,22 +2258,25 @@ function lambdas(profile, params, options) {
 /** 探索の準備: 条件に応じた通行可否と、リンクごとの負荷をまとめて求める */
 function prepare(graph, vehicle, options = DEFAULT_OPTIONS, params = PARAMS, stops = []) {
   const opts = { ...DEFAULT_OPTIONS, ...options, stay: options.stay ? new Set(options.stay) : undefined, endpoints: new Set(stops.flat()) };
-  const pass = new Map(), memo = new Map(), blocked = [], notes = [], reportNotes = new Map(), arcBlocked = new Set();
+  const pass = new Map(), memo = new Map(), blocked = [], notes = [], reportNotes = new Map(), arcBlocked = new Set(), timed = new Map();
   for (const link of graph.links.values()) {
     const c = checkPassable(link, vehicle, opts, params);
-    pass.set(link.id, c.passable);
+    // 時間帯の規制は、出発の時刻ではなく、その道に着く見込みの時刻で見る（timed、DEC-079）
+    pass.set(link.id, c.passable || c.reasons.every((r) => r.timed));
     const rn = reportNote(link, opts.ownReports?.get(link.id));
     if (rn) reportNotes.set(link.id, rn);
     if (!c.passable) blocked.push(...c.reasons.map((r) => ({ ...r, linkId: link.id })));
     notes.push(...c.notes);
-    // 時間帯の一方通行: 出発時刻に効いているなら、許されない向きの弧を使わない
-    for (const rule of link.timeRules || []) {
-      if (rule.kind === 'oneway' && timeRuleActive(rule, opts.departAt)) arcBlocked.add(`${link.id}:${rule.allowed === 'f' ? 'r' : 'f'}`);
+    const rules = opts.departAt ? (link.timeRules || []).filter((r) => r.windows?.length) : [];
+    if (rules.length) for (const [id, dir] of [[link.from, 'f'], [link.to, 'r']]) for (const a of graph.out.get(id) ?? []) {
+      if (a.link !== link || a.dir !== dir) continue;
+      const own = rules.filter((r) => r.kind === 'closed' || (r.kind === 'oneway' && r.allowed !== dir));
+      if (own.length) timed.set(a.i, own);
     }
   }
   // 負荷の内訳は、経路に入った区間を見るときに求める（全部の区間ぶんを作ると、広い範囲で遅い。DEC-051）
   const load = { get: (id) => { let x = memo.get(id); if (!x) memo.set(id, x = roadLoad(graph.links.get(id), vehicle, opts, params)); return x; } };
-  return { graph, vehicle, options: opts, params, pass, arcBlocked, load, blocked, notes, reportNotes };
+  return { graph, vehicle, options: opts, params, pass, arcBlocked, timed, load, blocked, notes, reportNotes };
 }
 
 function arcCost(ctx, arc, lam) {
@@ -2268,9 +2286,17 @@ function arcCost(ctx, arc, lam) {
   return t + lam.lambdaLoad * l + lam.lambdaYen * y;
 }
 
+/** 着く見込みの時刻（出発から s 秒後）に、弧 a の時間帯の規制に当たるか。当たった規制は、経路が出ないときの説明に使う */
+function shutAt(ctx, a, s) {
+  const r = ctx.timed.get(a.i)?.find((x) => timeRuleAhead(x, ctx.options.departAt, s, s + linkTimeS(a.link)));
+  if (r) (ctx.timedHit ??= new Map()).set(a.link.id, `${a.link.name}: ${r.label}`);
+  return !!r;
+}
+
+let turnS = 0; // 直前の turnCost で求めた、曲がる時間（着く見込みの時刻に足す）
 function turnCost(ctx, a, b, lam) {
   const turn = drivenTurn(ctx.graph, a, b);
-  const t = turnDelayS(ctx.graph, a, turn, ctx.params);
+  const t = turnS = turnDelayS(ctx.graph, a, turn, ctx.params);
   const l = intersectionLoad(ctx.graph, a, b, turn, ctx.vehicle, ctx.params).points;
   const y = lam.lambdaYen ? tollEntryYen(a.link, b.link, ctx.options, ctx.params) : 0;
   // 走れない折り返しは重くして、ほかの道を選ばせる（DEC-049）
@@ -2363,8 +2389,8 @@ function goalTable(ctx, toId, lam, tag) {
  * 見積もりは「直線距離を最高速度で走った時間」で、負荷や料金は 0 以上なので実際のコストを超えない。
  * useHeuristic: false でダイクストラ法（検証用）
  */
-function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = true) {
-  const { graph } = ctx, n = graph.arcCount;
+function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = true, startS = 0) {
+  const { graph } = ctx, n = graph.arcCount, timed = ctx.timed?.size ? ctx.timed : null, at = timed ? new Float64Array(n) : null; // at: 弧の終わりに着く見込み（出発からの秒）
   // 弧の通し番号で引く配列にする（首都圏の道路網は弧が 40 万本を超えるので、文字列の表では遅い）
   const dist = new Float64Array(n).fill(Infinity), cost = new Float64Array(n).fill(NaN), hs = new Float64Array(n).fill(NaN);
   const prev = new Array(n), heap = new MinHeap();
@@ -2375,7 +2401,9 @@ function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = true) {
   for (const arc of graph.out.get(fromId)) {
     if (!usable(arc)) continue;
     if (startArc && arc.link === startArc.link) continue; // 経由地で U ターンしない
+    turnS = 0;
     const c = (startArc ? turnCost(ctx, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, ctx.options, ctx.params)) + own(arc);
+    if (timed) { if (timed.has(arc.i) && shutAt(ctx, arc, startS + turnS)) continue; at[arc.i] = startS + turnS + linkTimeS(arc.link); }
     if (c < dist[arc.i]) { dist[arc.i] = c; prev[arc.i] = null; heap.push(c + h(arc), arc); }
   }
   while (heap.size) {
@@ -2393,22 +2421,29 @@ function search(ctx, fromId, toId, lam, startArc = null, useHeuristic = true) {
       // 曲がる負荷は 0 以上なので、区間だけで今の値を超えるなら、曲がり方を調べるまでもない
       if (c + own(b) >= dist[b.i] || !usable(b)) continue;
       const nc = c + turnCost(ctx, a, b, lam) + own(b);
-      if (nc < dist[b.i]) { dist[b.i] = nc; prev[b.i] = a; heap.push(nc + h(b), b); }
+      if (nc < dist[b.i]) {
+        if (timed) { const s = at[a.i] + turnS; if (timed.has(b.i) && shutAt(ctx, b, s)) continue; at[b.i] = s + linkTimeS(b.link); }
+        dist[b.i] = nc; prev[b.i] = a; heap.push(nc + h(b), b);
+      }
     }
   }
   return null;
 }
 
 /** search と同じ答えを、ゴールからの表（GoalTable）を見積もりに使って求める。広い範囲・多くの区間向け（DEC-036） */
-function searchToGoal(ctx, fromId, toId, lam, startArc, goal) {
+function searchToGoal(ctx, fromId, toId, lam, startArc, goal, startS = 0) {
   if (!goal.reach(fromId)) return null;
   const { graph } = ctx, { arcs, dist, prev, touched, heap } = graph._rev, { own } = goal;
+  const timed = ctx.timed?.size ? ctx.timed : null, at = timed ? (graph._rev.at ??= new Float64Array(graph.arcCount)) : null, T = timed ? costParts(ctx).t : null;
   for (const i of touched) dist[i] = Infinity;
   touched.length = 0; heap.clear();
-  const relax = (b, c, from) => { if (c < dist[b.i]) { if (dist[b.i] === Infinity) touched.push(b.i); dist[b.i] = c; prev[b.i] = from; heap.push(c + goal.from(b), b.i); } };
+  // s: 弧 b に入る見込み（出発からの秒）
+  const relax = (b, c, from, s) => { if (c < dist[b.i]) { if (timed) { if (timed.has(b.i) && shutAt(ctx, b, s)) return; at[b.i] = s + T[b.i]; } if (dist[b.i] === Infinity) touched.push(b.i); dist[b.i] = c; prev[b.i] = from; heap.push(c + goal.from(b), b.i); } };
   for (const arc of graph.out.get(fromId)) {
     if (own[arc.i] === Infinity || (startArc && arc.link === startArc.link)) continue;
-    relax(arc, (startArc ? turnCost(ctx, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, ctx.options, ctx.params)) + own[arc.i], -1);
+    turnS = 0;
+    const c = (startArc ? turnCost(ctx, startArc, arc, lam) : lam.lambdaYen * tollEntryYen(null, arc.link, ctx.options, ctx.params)) + own[arc.i];
+    relax(arc, c, -1, startS + turnS);
   }
   while (heap.size) {
     const i = heap.pop(), a = arcs[i], c = dist[i];
@@ -2420,7 +2455,8 @@ function searchToGoal(ctx, fromId, toId, lam, startArc, goal) {
     }
     for (const b of graph.out.get(a.to)) {
       if (b.link === a.link || c + own[b.i] >= dist[b.i] || own[b.i] === Infinity) continue;
-      relax(b, c + turnCost(ctx, a, b, lam) + own[b.i], i);
+      const nc = c + turnCost(ctx, a, b, lam) + own[b.i];
+      relax(b, nc, i, timed ? at[i] + turnS : 0);
     }
   }
   return null;
@@ -2439,20 +2475,21 @@ const finish = (gen) => { let r; do r = gen.next(); while (!r.done); return r.va
 export function* pathSteps(ctx, stops, profile, { useHeuristic = true, cache = null, tag = '' } = {}) {
   const lam = lambdas(profile, ctx.params, ctx.options), stay = ctx.options.stay;
   const ends = ctx.options.endpoints ?? new Set();
-  let arcs = [];
+  let arcs = [], startS = 0; // startS: 区間を出る見込み（出発からの秒。止まる時間 options.stayS を含む）
   const legStarts = [0];
   for (let i = 0; i < stops.length - 1; i++) {
     const from = stopOut(stops[i]), to = stopIn(stops[i + 1]);
     const free = !arcs.length || Array.isArray(stops[i]) || !!stay?.has(from);
     const startArc = free ? null : arcs[arcs.length - 1];
-    const key = `${profile.label}|${tag}|${from}|${to}|${startArc?.id ?? ''}`;
+    const key = `${profile.label}|${tag}|${from}|${to}|${startArc?.id ?? ''}${ctx.timed?.size ? `|${Math.round(startS / 120)}` : ''}`;
     let hit = cache?.get(key);
     // 出発地・目的地の前だけ通してよい狭い道があるので、いまの地点に含まれる条件で求めたものだけを使う
     if (hit && !hit.ends.every((e) => ends.has(e))) hit = null;
-    const seg = hit ? hit.seg : cache ? searchToGoal(ctx, from, to, lam, startArc, goalTable(ctx, to, lam, tag)) : search(ctx, from, to, lam, startArc, useHeuristic);
+    const seg = hit ? hit.seg : cache ? searchToGoal(ctx, from, to, lam, startArc, goalTable(ctx, to, lam, tag), startS) : search(ctx, from, to, lam, startArc, useHeuristic, startS);
     if (!hit) cache?.set(key, { seg, ends: [...ends] });
     yield !hit;
     if (!seg) return null;
+    if (ctx.timed?.size) { seg.forEach((a, k) => { const b = k ? seg[k - 1] : startArc; startS += linkTimeS(a.link) + (b ? turnDelayS(ctx.graph, b, drivenTurn(ctx.graph, b, a), ctx.params) : 0); }); startS += ctx.options.stayS?.[String(stops[i + 1])] ?? 0; }
     arcs = arcs.concat(seg);
     if (i < stops.length - 2) legStarts.push(arcs.length);
   }
@@ -2478,7 +2515,9 @@ function summarize(ctx, arcs, stops = []) {
   const maneuvers = [];
   const notes = [];
   const reportNotes = [];
-  const regulationNotes = [];
+  const regulationNotes = [], hotNotes = []; // hotNotes: 通る見込みの時刻に当たるもの。先に見せる
+  const note = (t, rule, s, e) => { if (regulationNotes.includes(t)) return; regulationNotes.push(t); if (options.departAt && timeRuleAhead(rule, options.departAt, s, e)) hotNotes.push(t); };
+  let goneS = 0; // 出発からここまでの見込み（寄る所で止まる時間を含む）
   let reportedM = 0;
   // ルート上の狭い区間（L3 以上が続くところを 1 つにまとめる）。比較画面で事前に見せる
   const narrowSpots = [];
@@ -2489,6 +2528,7 @@ function summarize(ctx, arcs, stops = []) {
     const len = arc.link.lengthM;
     distanceM += len;
     timeS += linkTimeS(arc.link);
+    if (arcs.freeAt?.has(i)) goneS += options.stayS?.[String(stops[(arcs.legStarts ?? []).indexOf(i)])] ?? 0;
     roadPts += L.points;
     for (const k of Object.keys(breakdown)) breakdown[k] += L.parts[k] || 0;
     levelM[L.level] += len;
@@ -2509,13 +2549,12 @@ function summarize(ctx, arcs, stops = []) {
     L.unknown.forEach((u) => unknownAttrs.add(u));
     // 時間帯の規制（出発時刻によっては通れない）と、特定の車種だけの規制は注意書きにする（DEC-015）
     for (const rule of arc.link.timeRules || []) {
-      const t = `${arc.link.name}: ${rule.label}`;
-      if (!regulationNotes.includes(t)) regulationNotes.push(t);
+      note(`${arc.link.name}: ${rule.label}`, rule, timeS - linkTimeS(arc.link) + goneS, timeS + goneS);
     }
     for (const r of arc.link.regulations || []) {
-      if (!r.vehicleSpecific) continue;
-      const t = `${arc.link.name}: ${r.kind}${r.windows ? `（${r.windows}）` : ''}の規制あり（対象の車種は未確認）`;
-      if (!regulationNotes.includes(t)) regulationNotes.push(t);
+      if (!r.vehicleSpecific || (r.windows && arc.link.timeRules?.some((x) => x.vehicleUnknown && x.label.startsWith(r.windows)))) continue; // 上で同じ規制を書いた
+      const windows = [...`${r.windows ?? ''}`.matchAll(/(\d\d):(\d\d)–(\d\d):(\d\d)/g)].map((m) => ({ from: m[1] + m[2], to: m[3] + m[4] }));
+      note(`${arc.link.name}: ${r.kind}${r.windows ? `（${r.windows}）` : ''}の規制あり（対象の車種は未確認）`, { windows }, timeS - linkTimeS(arc.link) + goneS, timeS + goneS);
     }
     if (i > 0 && !arcs.freeAt?.has(i)) { // 止まって用事をした所の前後は、曲がる動作に数えない
       const a = arcs[i - 1];
@@ -2543,7 +2582,7 @@ function summarize(ctx, arcs, stops = []) {
     load, roadPts, interPts, breakdown,
     stars: starsOf(distanceM ? load / (distanceM / 1000) : 0, params),
     narrowM, levelM, unknownWidthM, rangeWidthM, conflictCount, rightTurns, unsignalRight,
-    visibilityUnknown, unknownAttrs: [...unknownAttrs], reportedM, reportNotes, regulationNotes, narrowSpots,
+    visibilityUnknown, unknownAttrs: [...unknownAttrs], reportedM, reportNotes, regulationNotes: [...hotNotes, ...regulationNotes.filter((t) => !hotNotes.includes(t))], narrowSpots,
     confidence, confidenceShare: { high: share(confM.high), medium: share(confM.medium), low: share(confM.low) }, notes,
     usesExpressway: arcs.some((a) => a.link.expressway),
     maneuvers,
@@ -2571,7 +2610,7 @@ export function* planSteps(graph, stopsIn, vehicle, options = DEFAULT_OPTIONS, p
     return { ok: false, message: '出発地と目的地が同じです。別の目的地を選んでください。', blocked: [], notes: [], vehicle, options };
   }
   // 地点の顔ぶれが同じ（順番だけの入れ替え）なら、準備も使い回す
-  const setKey = JSON.stringify([stops.flat().sort(), [...(options.stay ?? [])].sort()]);
+  const setKey = JSON.stringify([stops.flat().sort(), [...(options.stay ?? [])].sort(), options.stayS ?? 0]);
   const ctx = cache?.ctx && cache.setKey === setKey ? cache.ctx : prepare(graph, vehicle, options, params, stops);
   if (cache) { cache.ctx = ctx; cache.setKey = setKey; }
   let done = 0, total = 3 * (stops.length - 1);
@@ -2606,12 +2645,15 @@ export function* planSteps(graph, stopsIn, vehicle, options = DEFAULT_OPTIONS, p
     }
   }
   const opts = { ...ctx.options, endpoints: undefined };
-  delete opts.stay;
+  delete opts.stay; delete opts.stayS;
   if (found.length === 0) {
+    const shut = [...(ctx.timedHit?.values() ?? [])];
     const legal = ctx.blocked.filter((b) => b.kind !== 'preference').length;
     return {
-      ok: false,
-      message: legal
+      ok: false, timeShut: shut.length > 0,
+      message: shut.length
+        ? `条件に合う経路が見つかりません。通る見込みの時刻に規制で通れない道があります（${[...new Set(shut)].slice(0, 2).join('、')}${new Set(shut).size > 2 ? ' ほか' : ''}）。出発の時刻を変えると通れることがあります。`
+        : legal
         ? '条件に合う経路が見つかりません。車両の寸法・規制・狭い道路の設定で通れない区間があります。除外の理由を確認してください。'
         : '条件に合う経路が見つかりません。高速道路・有料道路の設定を変えて再計算してください。',
       blocked: ctx.blocked, notes: ctx.notes,

@@ -17,8 +17,8 @@ const keys = (l) => [...`${l.ref ?? ''}`.matchAll(/(国道|[都道府県]道)(\d
 // 高速の分類の区間は、高速の差し替え（expressway.json.gz）で消えるので見ない。一般道として残す区間（keep）は見る
 const keep = new Set(Object.values(JSON.parse(zlib.gunzipSync(fs.readFileSync(F('expressway.json.gz')))).keep ?? {}).flat().map(String));
 const isHw = (l) => (/^(motorway|expressway)$/.test(l.roadClass) || l.tollRoad) && !keep.has(l.id);
-const N = new Map(), L = new Map();
-for (const k of index.chunks) { const c = readChunk(`${DIR}/c/${k}.json.gz`), nn = new Map(c.nodes.map((n) => [n.id, n])); for (const l of c.links) { if (!l.oneway || isHw(l) || L.has(l.id)) continue; const ks = keys(l); if (!ks.length) { ks.push(/^(national|prefectural|major_local)$/.test(l.roadClass) ? 'x幹線' : 'x市道'); } L.set(l.id, { id: l.id, from: l.from, to: l.to, m: l.lengthM, ks, shape: l.shape }); for (const d of [l.from, l.to]) if (!N.has(d)) { const n = nn.get(d); N.set(d, [n.x, n.y, n.lon, n.lat]); } } }
+const N = new Map(), L = new Map(), DONE = new Set(); // DONE: fix-direction-ends.mjs が決めた区間。触らない
+for (const k of index.chunks) { const c = readChunk(`${DIR}/c/${k}.json.gz`), nn = new Map(c.nodes.map((n) => [n.id, n])); for (const l of c.links) { if (!l.oneway || isHw(l) || L.has(l.id)) continue; const ks = keys(l); if (!ks.length) { ks.push(/^(national|prefectural|major_local)$/.test(l.roadClass) ? 'x幹線' : 'x市道'); } if (l.sources?.oneway === '修正（行き止まり）') DONE.add(l.id); L.set(l.id, { id: l.id, from: l.from, to: l.to, m: l.lengthM, ks, shape: l.shape }); for (const d of [l.from, l.to]) if (!N.has(d)) { const n = nn.get(d); N.set(d, [n.x, n.y, n.lon, n.lat]); } } }
 
 // 反対側の線がどちらにあるか。60 m の升目に、番号ごとの線の点を入れる
 const CELL = 60, cells = new Map(), pts = (l) => { const p = [N.get(l.from), ...(l.shape ?? []), N.get(l.to)], o = []; for (let i = 1; i < p.length; i++) { const dx = p[i][0] - p[i - 1][0], dy = p[i][1] - p[i - 1][1], s = Math.hypot(dx, dy); if (s < 0.5) continue; const n = Math.max(1, Math.round(s / 10)); for (let q = 0; q < n; q++) o.push([p[i - 1][0] + (dx * (q + 0.5)) / n, p[i - 1][1] + (dy * (q + 0.5)) / n, dx / s, dy / s, s / n]); } return o; };
@@ -64,6 +64,7 @@ if (voteJar) console.log(`OSM で決められない ${blind.length} 区間のう
 if (STAT) fs.writeFileSync(`/tmp/v10/stat-${process.env.REGION}.json`, JSON.stringify(stat));
 console.log('番号のない道: OSM と [同じ, 逆] m', mix, '逆にする m', kinds0);
 const kinds = {}; for (const [k] of rows) kinds[k] = (kinds[k] ?? 0) + 1;
+for (const id of flip) if (DONE.has(id)) flip.delete(id);
 console.log(`${process.env.REGION ?? 'shutoken'}: 番号の道の一方通行 ${L.size}、反対側の線が右 ${Math.round(R0 / 1000)} km・左 ${Math.round(F0 / 1000)} km。向きを逆にする ${flip.size} 区間・${([...flip].reduce((a, i) => a + L.get(i).m, 0) / 1000).toFixed(1)} km`, kinds);
 console.log('OpenStreetMap と [同じ, 逆] km: 右にある線', conf[0].map((v) => +(v / 1000).toFixed(1)), '左', conf[1].map((v) => +(v / 1000).toFixed(1)), '判断なし', conf[2].map((v) => +(v / 1000).toFixed(1)));
 if (LIST) for (const r of rows) console.log(r.join(' '));

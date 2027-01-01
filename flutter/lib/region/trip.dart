@@ -169,6 +169,7 @@ List<({String enter, String leave})> areaSides(RegionNet net, LonLat p) {
 
 class Trip {
   Trip({required this.plan, required this.from, required this.to, required this.stops, this.options = const RouteOptions(), this.vias = const [], this.closedFrom, this.closedTo, required this.between});
+  Trip withPlan(Plan p) => Trip(plan: p, from: from, to: to, stops: stops, options: options, vias: vias, closedFrom: closedFrom, closedTo: closedTo, between: between);
   final Plan plan;
   final Snap from, to;
   final List<Snap> vias;
@@ -205,11 +206,45 @@ List<Closure> closuresBetween(List<Closure> all, LonLat a, LonLat b) {
   ];
 }
 
-/// passing は、止まらずに通るだけの寄る所の番号（着いた向きのまま進む）
-Trip planTrip(RegionNet net, LonLat from, LonLat to, Vehicle v, RouteOptions o, J params, {String traffic = 'free', List<LonLat> vias = const [], Set<int> passing = const {}, bool onExpressway = false}) {
-  final key = [v.widthM, v.heightM, v.lengthM, o.useExpressway, o.hasEtc, o.tollPolicy, o.narrowPolicy, o.departAt, o.ownReports.length].join(',');
+/// stays は、寄る所にいる時間（分）。0 なら止まらずに通るだけ（着いた向きのまま進む）
+Trip planTrip(RegionNet net, LonLat from, LonLat to, Vehicle v, RouteOptions o, J params, {String traffic = 'free', List<LonLat> vias = const [], List<int> stays = const [], bool onExpressway = false}) {
+  final trip = _planOnce(net, from, to, v, o, params, traffic: traffic, vias: vias, stays: stays, onExpressway: onExpressway);
+  if (trip.plan.ok || o.departAt == null) return trip;
+  // 出発地・目的地の前の道が、着くころに規制で通れない: その時間も通れる、いちばん近い交差点に付け直して 1 回だけ計算し直す（DEC-079）
+  final points = [from, ...vias, to];
+  var far = 0.0;
+  for (var i = 1; i < points.length; i++) {
+    far += hyp((points[i].lon - points[i - 1].lon) * 90600, (points[i].lat - points[i - 1].lat) * mLat);
+  }
+  final lateS = far / 1000 * 240 + 900 + stays.fold(0, (t, m) => t + m) * 60;
+  final again = trip.plan.timeShut ? _planOnce(net, from, to, v, o, params, traffic: traffic, vias: vias, stays: stays, onExpressway: onExpressway, shutS: lateS) : trip;
+  if (again.plan.ok || again.stops.any((x) => x != again.stops.first)) return again;
+  // 近くの道が規制で通れず、同じ交差点に付いた
+  for (final p in [from, to]) {
+    final (x, y) = _xy(net, p);
+    for (final l in net.links) {
+      final rules = jList(l['timeRules']);
+      if (rules.isEmpty) continue;
+      if (![l['from'], l['to']].any((id) {
+        final n = net.graph.node(id as String);
+        return hyp(d(n['x']) - x, d(n['y']) - y) <= 150;
+      })) {
+        continue;
+      }
+      final r = rules.where((q) => q['kind'] == 'closed' && timeRuleWithin(q, o.departAt, 0, lateS)).firstOrNull;
+      if (r != null) {
+        return again.withPlan(Plan.fail('出発地と目的地の近くの道が、時間帯の規制で通れません（${r['label']}）。出発の時刻を変えてください。', again.plan.blocked, again.plan.notes, v, o));
+      }
+    }
+  }
+  return again;
+}
+
+Trip _planOnce(RegionNet net, LonLat from, LonLat to, Vehicle v, RouteOptions o, J params, {String traffic = 'free', List<LonLat> vias = const [], List<int> stays = const [], bool onExpressway = false, double shutS = 0}) {
+  final key = [v.widthM, v.heightM, v.lengthM, o.useExpressway, o.hasEtc, o.tollPolicy, o.narrowPolicy, o.departAt, o.ownReports.length, shutS].join(',');
   if (net.coreKey != key) {
-    markCore(net, (l) => checkPassable(l, v, o, params).passable);
+    // shutS: 着くころまでに始まる規制で通れない道の上の交差点にも付けない
+    markCore(net, (l) => checkPassable(l, v, o, params).passable && !(shutS > 0 && jList(l['timeRules']).any((r) => r['kind'] == 'closed' && timeRuleWithin(r, o.departAt, 0, shutS))));
     net.coreKey = key;
   }
   if (net.trafficPeriod != traffic) {
@@ -295,9 +330,14 @@ Trip planTrip(RegionNet net, LonLat from, LonLat to, Vehicle v, RouteOptions o, 
   final stay = o.copyWith(
     stay: {
       for (var i = 1; i < layers.length - 1; i++)
-        if (!passing.contains(i - 1))
+        if (i > stays.length || stays[i - 1] > 0)
           for (final q in layers[i])
             if (q.stop case final String id) id,
+    },
+    stayS: {
+      for (final (i, m) in stays.indexed)
+        if (m > 0)
+          for (final q in layers[i + 1]) q.stop: m * 60.0,
     },
   );
   var chosen = [for (final l in layers) l.first];

@@ -17,18 +17,24 @@ if (arg('--video')) {
 }
 if (arg('--in')) {
   // --triage: 疑わしい所の切り分け（road-local.mjs と road-diag.mjs の結果）。{ id: [local, diag] } を id=local:diag,… で渡す
+  // 本物の一方通行 = 逆に走れば近いだけで、向きは OpenStreetMap と同じ。細い道で普通に行けるか、参照も同じだけ回る所（いろは坂、奥琵琶湖など。DEC-077）
   const T2 = new Map(), key = (reg, road, d, at) => `${reg}|${road}|${d}|${[...at].map(String).sort().join('|')}`;
   for (const t of (arg('--triage') ?? '').split(',').filter(Boolean)) {
-    const [reg, fs2] = t.split('='), [loc, dia] = fs2.split(':'), need = new Map();
-    for (const r of JSON.parse(fs.readFileSync(dia))) { const k = key(reg, r.road, r.d, [r.from, r.to]); (need.get(k) ?? need.set(k, []).get(k)).push(...r.need); }
-    for (const o of JSON.parse(fs.readFileSync(loc))) { const k = key(reg, o.road, o.d, o.at), n = need.get(k) ?? [], real = n.length && n.every((c) => c.v === '逆向き' && c.osm[0] >= c.m * 0.6), narrow = n.length && n.every((c) => c.v === '道幅'); T2.set(k, real && o.ok ? '本物の一方通行' : narrow ? '道幅' : o.ok ? '細い道で行ける' : null); }
+    const [reg, fs2] = t.split('='), [loc, dia] = fs2.split(':'), need = new Map(), main = new Map();
+    for (const r of JSON.parse(fs.readFileSync(dia))) { const k = key(reg, r.road, r.d, [r.from, r.to]); (need.get(k) ?? need.set(k, []).get(k)).push(...r.need); main.set(`${k}|${r.from}`, r.ours); }
+    for (const o of JSON.parse(fs.readFileSync(loc))) {
+      const k = key(reg, o.road, o.d, o.at), n = need.get(k) ?? [], real = n.length && n.every((c) => c.v === '逆向き' && c.osm[0] >= c.m * 0.6), narrow = n.length && n.every((c) => c.v === '道幅');
+      // 参照も回る = 向きごとに、細い道まで入れた道のりか幹線だけの道のりが、OpenStreetMap で計算した参照（OSRM）の 1.3 倍 ＋500 m に収まる（DEC-077）
+      const same = [[o.lgo, o.at[0], o.ref?.[0]], [o.lback, o.at[1], o.ref?.[1]]].every(([l, from, ref]) => { const m = main.get(`${k}|${from}`); return (l >= 0 && l != null && l <= o.d * 1.25 + 500) || (ref > 0 && [l, m].some((x) => x > 0 && x <= ref * 1.3 + 500)); });
+      T2.set(k, real && (o.ok || same) ? '本物の一方通行' : narrow ? '道幅' : o.ok ? '細い道で行ける' : same ? '参照も同じ回り方' : null);
+    }
   }
   const why = (reg, r, b) => T2.get(key(reg, r.road, b.d, b.at)) ?? null;
   const out = [], sum = {};
   for (const s of arg('--in').split(',')) {
     const [region, f] = s.split('=');
     for (const r of JSON.parse(fs.readFileSync(f))) {
-      const weak = timeWeak(r.feat), left = r.bad.filter((b) => !/一方通行|道幅/.test(why(region, r, b) ?? '')), v = left.length ? '要確認' : r.bad.length ? '回り道あり' : weak.length ? '時間は目安' : '問題なし', x = ((sum[region] ??= {})[v] ??= [0, 0]);
+      const weak = timeWeak(r.feat), left = r.bad.filter((b) => !/一方通行|道幅|参照も同じ/.test(why(region, r, b) ?? '')), v = left.length ? '要確認' : r.bad.length ? '回り道あり' : weak.length ? '時間は目安' : '問題なし', x = ((sum[region] ??= {})[v] ??= [0, 0]);
       x[0]++; x[1] += r.m / 1000;
       out.push([region, r.road, r.muni, +(r.m / 1000).toFixed(1), v, ...(weak.length || r.bad.length ? [weak.join('・')] : []), ...(r.bad.length ? [r.bad.map((b) => [b.kind, b.d, b.go, b.back, b.at[0][1], b.at[0][0], ...(why(region, r, b) ? [why(region, r, b)] : [])])] : [])]);
     }

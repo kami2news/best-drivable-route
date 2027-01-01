@@ -14,5 +14,5 @@ test('つながりに疑いのある区間は「要確認」になっている�
   assert.equal(rows.length, 9497);
   assert.ok(rows.every((r) => /^(要確認|回り道あり)$/.test(r[4]) === !!r[6]));
   // 回り道あり は、理由がすべて分かっている区間だけ（DEC-076）
-  assert.ok(rows.filter((r) => r[4] === '回り道あり').every((r) => r[6].every((b) => /^(本物の一方通行|道幅)$/.test(b[6]))));
+  assert.ok(rows.filter((r) => r[4] === '回り道あり').every((r) => r[6].every((b) => /^(本物の一方通行|道幅|参照も同じ回り方)$/.test(b[6]))));
 });

@@ -129,7 +129,7 @@ export function parseJartic(text) {
     const v = Object.fromEntries(line.split('\t').map((x, i) => [cols[i], x]));
     const windows = [];
     for (const [a, b, wd, veh] of [['c43', 'c44', 'c45', 'c46'], ['c52', 'c53', 'c54', 'c55']]) {
-      if (v[a] && v[b]) windows.push({ from: v[a], to: v[b], weekday: v[wd] || null, vehicle: v[veh] || null });
+      if (v[a] && v[b]) windows.push(jarticWindow(v[a], v[b], v[wd], v[veh]));
     }
     return {
       code: Number(v.c12), kind: JARTIC_KINDS[Number(v.c12)] ?? `種別${v.c12}`, key: v.c21,
@@ -139,9 +139,18 @@ export function parseJartic(text) {
   });
 }
 
+/**
+ * 規制の時間帯。時刻は 4 桁にそろえる。0–0 は終日。曜日コード 9 は曜日の指定なし（愛知県は終日の一方通行もすべて 9）。
+ * コード 1（朝の通学路など）は、曜日が分からない計算でも避ける側に倒し、someDays に印を残す。ほかのコード（日曜の歩行者天国など）は注意書きにとどめる
+ */
+function jarticWindow(from, to, weekday, vehicle) {
+  const p = (t) => `${t}`.padStart(4, '0'), a = p(from), b = p(to), wd = weekday && weekday !== '9' ? weekday : null;
+  return { from: a, to: a === '0000' && b === '0000' ? '2400' : b, weekday: wd === '1' ? null : wd, vehicle: vehicle || null, ...(wd === '1' ? { someDays: true } : {}) };
+}
+
 /** 一日中かどうか（0000–2400 で曜日の指定なし） */
-export const isAllDay = (windows) => !windows.length || windows.some((w) => w.from === '0000' && w.to === '2400' && !w.weekday);
-const windowLabel = (ws) => ws.map((w) => `${w.from.slice(0, 2)}:${w.from.slice(2)}–${w.to.slice(0, 2)}:${w.to.slice(2)}${w.weekday ? `（曜日コード ${w.weekday}）` : ''}`).join('・');
+export const isAllDay = (windows) => !windows.length || windows.some((w) => w.from === '0000' && w.to === '2400' && !w.weekday && !w.someDays);
+export const windowLabel = (ws) => ws.map((w) => `${w.from.slice(0, 2)}:${w.from.slice(2)}–${w.to.slice(0, 2)}:${w.to.slice(2)}${w.weekday || w.someDays ? '（曜日の指定あり）' : ''}`).join('・');
 
 function reverseLink(link) {
   [link.from, link.to] = [link.to, link.from];
@@ -393,12 +402,12 @@ export function decodeCompactJartic(json, bbox = null) {
     const segments = dec(coords);
     if (!inBox(segments)) continue;
     const windows = (wins ? wins.split(',') : []).map((w) => {
-      const m = /^(\d{4})-(\d{4})(?:w(.+))?$/.exec(w);
-      return m ? { from: m[1], to: m[2], weekday: m[3] ?? null, vehicle: allVeh ? '1' : null } : null;
+      const m = /^(\d{1,4})-(\d{1,4})(?:w(.+))?$/.exec(w); // 先頭の 0 が落ちた時刻（730-900、0-2400）も読む（DEC-077）
+      return m ? jarticWindow(m[1], m[2], m[3], allVeh ? '1' : null) : null;
     }).filter(Boolean);
     if (allVeh && !windows.length) windows.push({ from: '0000', to: '2400', weekday: null, vehicle: '1' });
     out.push({ code, kind: JARTIC_KINDS[code] ?? `種別${code}`, segments, approach: dec(approach).flat(), dirCode: dirCode || null,
-      windows, lengthM: null, speedKmh: speed || null, place: atIsec ? '交差点' : '単路', allVehicles: !!allVeh });
+      windows, lengthM: null, speedKmh: speed || null, place: atIsec ? '交差点' : '単路', allVehicles: !!allVeh, blank: !wins });
   }
   return out;
 }

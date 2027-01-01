@@ -6,7 +6,7 @@ import {
   RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS, planRoutes, resolveWidthByClass, timeRuleActive, validateArea, PARAMS,
 } from '../engine/index.js';
 import {
-  parseJartic, applyJartic, matchLine, projector, isAllDay, signalLogit, SIGNAL_WEIGHTS, evaluateSignals, parseLinkTable,
+  parseJartic, applyJartic, matchLine, projector, isAllDay, decodeCompactJartic, signalLogit, SIGNAL_WEIGHTS, evaluateSignals, parseLinkTable,
 } from '../prep/fusion.js';
 import { link, W, route } from './helpers.js';
 
@@ -152,4 +152,17 @@ test('Mapillary: 車両用の信号の検出だけを近くの交差点に付け
   assert.deepEqual(r, { features: 2, nodes: 1 });
   assert.equal(area.nodes[0].mapillarySignal, true);
   assert.equal(area.nodes[1].mapillarySignal, undefined, '歩行者用の信号は数えない');
+});
+
+test('圧縮した規制データ: 先頭の 0 が落ちた時刻も時間帯として読む（DEC-077）', () => {
+  const read = (w, all = 1) => decodeCompactJartic({ meta: { base: [139, 35], scale: 100000 }, recs: [[5, '0,0;10,10', '', all, w, 0, 0, '']] })[0].windows;
+  const night = read('2200-500');
+  assert.equal(isAllDay(night), false, '22 時〜5 時は終日ではない');
+  assert.deepEqual([night[0].from, night[0].to], ['2200', '0500']);
+  assert.equal(timeRuleActive({ windows: night }, '23:00'), true);
+  assert.equal(timeRuleActive({ windows: night }, '12:00'), false, '昼は通れる');
+  assert.equal(read('700-900,1200-1700').length, 2, '片方だけを読まない');
+  for (const w of ['0-2400', '0-0', '0000-2400', '0-2400w9', '']) assert.equal(isAllDay(read(w)), true, `${w || '空欄'} は終日`);
+  assert.equal(timeRuleActive({ windows: read('730-830w1') }, '08:00'), true, '朝の通学路は、曜日が分からなくても避ける');
+  assert.equal(timeRuleActive({ windows: read('900-1800w3') }, '12:00'), false, '日曜などの規制は断定しない');
 });

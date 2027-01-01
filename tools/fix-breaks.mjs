@@ -53,8 +53,8 @@ for (const [reg, road, kind, d, a, b, go, back] of JSON.parse(fs.readFileSync('d
         best = { t, u, v, x };
       }
     }
-    // 70 m より長い切れ目: 参照がほぼまっすぐ（1.2 倍 ＋15 m まで）同じ 2 点を結ぶときだけ、そのままつなぐ（DEC-076）
-    if (!best && kind === '切れ目' && d <= 300 && ref <= d * 1.2 + 15 && S[0][1] !== E[0][1]) best = { t: d, u: S[0][1], v: E[0][1], x: dist(P(S[0][1]), P(E[0][1])) };
+    // 70 m より長い切れ目: 参照がほぼまっすぐ（1.2 倍 ＋15 m まで、両方の向きなら 1.35 倍まで）同じ 2 点を結ぶときだけ、そのままつなぐ（DEC-076、DEC-077）
+    if (!best && kind === '切れ目' && d <= 300 && (ref <= d * 1.2 + 15 || (go > 0 && back > 0 && Math.max(go, back) <= d * 1.35 + 15)) && S[0][1] !== E[0][1]) best = { t: d, u: S[0][1], v: E[0][1], x: dist(P(S[0][1]), P(E[0][1])) };
     if (!best) { st.見つからない++; if (LIST) console.log('見つからない', road, kind, d, a, b, '参照', ref); continue; }
     st.つなぐ++; found.set(`${best.u}|${best.v}`, { ...best, road });
   }

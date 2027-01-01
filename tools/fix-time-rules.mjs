@@ -20,6 +20,9 @@ const car = osmOneways({ meta: osm.meta, ways: osm.ways.map((w) => { const q = [
 // 国道・県道で幅員区分が 3〜5.5 m なのに、道路縁から測った幅が 2.1 m（下限の 7 割）もないもの: 溝や段差の線を測ったとみて、通れる最低の幅にとどめる（狭い道としての負荷は残る）
 const isThin = (w) => /道路縁/.test(w.source ?? '') && w.valueM < 2.1, thin = (l) => /^(national|prefectural)$/.test(l.roadClass) && l.widthRange?.minM === 3 && l.widths?.length && l.widths.every(isThin);
 const plan = new Map(), T = { 断定しない: 0, 幅の直し: 0, 歩道の印: 0, 終日のまま: 0, 時間帯に直す: 0, 照合できず: 0, 時間帯の更新: 0, 一方通行を時間帯に: 0, 一方通行のまま: 0 }, km = {}, miss = [];
+// 歩行者用道路（通学路など）が広い国道・県道や、OpenStreetMap で名前・番号の分かる車の道に付いたものは、並行する横の道の取り違えとみて、止めずに注意書きにする（点検の closureDoubt と同じ考え方）
+const named = (l) => ['name', 'ref', 'lanes'].some((k) => l.sources?.[k] === 'OSM'), besides = (l, k) => k !== '車両通行止め' && (/^(national|prefectural|major_local)$/.test(l.roadClass) ? named(l) || l.widthRange?.minM >= 5.5 : l.roadClass === 'municipal' && named(l));
+const soft = (l, q) => (besides(l, q.label.split(' は').at(-1)) ? { ...q, windows: [] } : q);
 const rule = (r, kind, x = {}) => ({ kind, ...x, windows: r.windows, label: `${windowLabel(r.windows)} は${kind === 'oneway' ? '一方通行' : r.kind}` });
 const files = (k) => fs.readdirSync(`${DIR}/${k}`).filter((f) => f.endsWith('.json.gz'));
 for (const f of files('c')) {
@@ -38,7 +41,7 @@ for (const f of files('c')) {
       && cl.some((q) => q.all)) { out.open = out.doubt = true; T.断定しない++; km[l.roadClass] = (km[l.roadClass] ?? 0) + l.lengthM / 1000; }
     else if (isClosed(l) || timedC(l)) {
       if (!cl.length) { if (isClosed(l)) { T.照合できず++; miss.push([l.id, l.roadClass, [...kinds].join('+'), Math.round(l.lengthM)]); } } else if (cl.some((q) => q.all)) { if (isClosed(l)) T.終日のまま++; }
-      else { const seen = new Set(); out.closed = cl.map((q) => rule(q.r, 'closed')).filter((q) => !seen.has(q.label) && seen.add(q.label)); if (isClosed(l)) { out.open = true; T.時間帯に直す++; km[l.roadClass] = (km[l.roadClass] ?? 0) + l.lengthM / 1000; } else T.時間帯の更新++; }
+      else { const seen = new Set(); out.closed = cl.map((q) => soft(l, rule(q.r, 'closed'))).filter((q) => !seen.has(q.label) && seen.add(q.label)); if (isClosed(l)) { out.open = true; T.時間帯に直す++; km[l.roadClass] = (km[l.roadClass] ?? 0) + l.lengthM / 1000; } else T.時間帯の更新++; }
     }
     if (oneJ(l) && ow.length) {
       const v = vote(line, 8);
@@ -56,7 +59,7 @@ if (!process.argv.includes('--dry')) for (const k of ['c', 'm']) for (const f of
   for (const l of c.links) { const q = plan.get(l.id); if (!q) continue; h++;
     if (q.doubt) { l.closureDoubt = true; if ((l.regulations ?? []).some((x) => x.kind === '歩行者用道路' && !x.windows)) l.timeRules = [...(l.timeRules ?? []).filter((x) => x.kind !== 'closed'), { kind: 'closed', windows: [], label: '歩行者用道路の規制（時間帯は不明）' }]; } if (q.width) { l.widths = q.width; delete l.classLevels; }
     if (q.open) { delete l.restrictions.noEntry; if (!Object.keys(l.restrictions).length) delete l.restrictions; }
-    if (q.closed) { l.timeRules = [...(l.timeRules ?? []).filter((x) => x.kind !== 'closed'), ...q.closed]; l.regulations = l.regulations.map((x) => { const w = CL.has(x.kind) && q.closed.find((y) => y.label.endsWith(`は${x.kind}`)); return w ? { ...x, windows: windowLabel(w.windows) } : x; }); }
+    if (q.closed) { l.timeRules = [...(l.timeRules ?? []).filter((x) => x.kind !== 'closed'), ...q.closed]; l.regulations = l.regulations.map((x) => { const w = CL.has(x.kind) && q.closed.find((y) => y.label.endsWith(`は${x.kind}`)); return w ? { ...x, windows: w.label.replace(/ は[^ ]+$/, '') } : x; }); }
     if (q.two && l.oneway) { delete l.oneway; l.timeRules = [...(l.timeRules ?? []), q.two]; l.regulations = l.regulations.map((x) => (x.kind === '一方通行' ? { ...x, windows: windowLabel(q.two.windows) } : x)); } }
   if (h) writeChunk(p, c);
 }

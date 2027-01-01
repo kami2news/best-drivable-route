@@ -19,7 +19,7 @@ jobs:
       - run: flutter build apk --debug
         working-directory: flutter
   ios:
-    runs-on: macos-latest
+    runs-on: macos-15-intel # macos-latest（arm64）は混んでいて、2 回続けて割り当てられなかった
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4

@@ -1447,19 +1447,23 @@ var boot = {
     if (document.getElementById('panel')) put(); else document.addEventListener('DOMContentLoaded', put);
   },
   reload: function () { boot.count(0); location.reload(); },
+  // つながるのを確かめてから開き直す。つながらないうちに開き直すと、ブラウザの誤りの画面になってしまう
+  probe: function (n) { return fetch('live.js', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); }).then(function () { if (boot.ready && n > boot.waits.length) return; boot.count(n); location.reload(); }); },
   fail: function (e) {
     if (boot.busy) return;
     boot.busy = true; console.warn('画面の部品を読めませんでした', e);
     var next = function () {
       var n = boot.count();
       if (n >= boot.waits.length) {
-        boot.show('画面を準備できませんでした', '通信が途切れて、必要なデータを読めなかった可能性があります。通信の状態を確かめて、もう一度お試しください。', true);
-        addEventListener('online', function () { if (!boot.ready) boot.reload(); }); return; // 使えているとき（案内中など）は開き直さない
+        boot.show('画面を準備できませんでした', '通信が途切れて、必要なデータを読めなかった可能性があります。通信が戻れば、自動で開き直します。', true);
+        addEventListener('online', function () { if (!boot.ready) boot.reload(); });
+        // 電波が弱いだけだと online の合図は来ないので、ときどき確かめる。開き直しても同じ所で失敗するときは、10 秒から 60 秒まで間をあけていく
+        if (!boot.ready) setInterval(function () { if (!boot.ready) boot.probe(n + 1).catch(function () {}); }, Math.min(60, 10 * (n - boot.waits.length + 1)) * 1000);
+        return; // 使えているとき（CSS だけ読めないときなど）は開き直さない
       }
       boot.show('読み込みをやり直しています', '通信が途切れたようです。そのままお待ちください。');
       setTimeout(function () {
-        boot.count(n + 1);
-        fetch('live.js', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status); location.reload(); }).catch(next); // つながらないうちに開き直すと、ブラウザの誤りの画面になってしまう
+        boot.probe(n + 1).catch(function () { boot.count(n + 1); next(); });
       }, boot.waits[n]);
     };
     next();

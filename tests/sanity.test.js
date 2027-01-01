@@ -165,6 +165,13 @@ test('今はない道の表: 6 都市圏にあり、番号が重ならず範囲�
   }
 });
 
+test('Flutter 版に載せた道路データの範囲に、今はない道はない（DEC-052）', () => {
+  const pts = JSON.parse(fs.readFileSync(new URL('../flutter/assets/data/tsurugamine-area.json', import.meta.url))).nodes;
+  const gone = REGIONS.flatMap((r) => JSON.parse(fs.readFileSync(new URL(`../data/regions/${r.id}-gone.json`, import.meta.url))).ids);
+  // 範囲を広げて入るようになったら、removeGone と同じ処理を Flutter 版にも入れる
+  assert.deepEqual(gone.filter(([, x, y]) => pts.some((n) => Math.hypot((n.lon - x) * 91000, (n.lat - y) * 111000) < 1000)), []);
+});
+
 test('最高速度: 一般道の 90 km/h 以上は、近くの高速の規制の取り違えとみて捨てる（国道296号、DEC-056）', () => {
   const L = (o) => ({ id: 'x', from: 'a', to: 'b', lengthM: 133, roadClass: 'national', speedKmh: 60, speedLimitKmh: 120, widths: [], ...o });
   const a = sanitizeLink(L({}));

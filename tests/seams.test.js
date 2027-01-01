@@ -84,8 +84,11 @@ test('短い横道の通り抜けは、負荷でも直進と数える: 国道171
   const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
   const pts = [{ lon: 135.43, lat: 34.7999 }, { lon: 135.385, lat: 34.764 }], net = await loadRegionChunks(pts, { fetchFn, base: root }), g = new RoadGraph(net.area);
   net.graph = g;
-  const { res } = planTrip(net, pts[0], pts[1], DEFAULT_VEHICLE, DEFAULT_OPTIONS, { traffic: 'peak' }), of = (id) => res.candidates.find((c) => c.id === id);
-  assert.ok(of('easy').distanceM < of('recommended').distanceM * 1.3);
+  // 大きい車（アルファード級）は、狭い道での曲がりの負荷が約 1.5 倍になる。標準の車だけで見ると気づけない
+  const large = { ...DEFAULT_VEHICLE, id: 'large', lengthM: 4.995, widthM: 1.85, heightM: 1.945, minTurnRadiusM: 5.9 }, trip = (v, traffic) => planTrip(net, pts[0], pts[1], v, DEFAULT_OPTIONS, { traffic }).res;
+  const pick = (res, id) => { const c = res.candidates.find((x) => x.id === id); return c.sameAs ? res.candidates.find((x) => x.id === c.sameAs) : c; };
+  for (const v of [DEFAULT_VEHICLE, large]) for (const traffic of ['free', 'day', 'peak']) { const r = trip(v, traffic); assert.ok(pick(r, 'easy').distanceM < pick(r, 'recommended').distanceM * 1.3, `${v.id} ${traffic}: ${pick(r, 'easy').distanceM} m`); }
+  const res = trip(DEFAULT_VEHICLE, 'peak'), of = (id) => pick(res, id);
   const { arcs } = of('recommended'), k = arcs.findIndex((a, i) => i > 0 && a.link.jog && Math.abs(classifyTurn(g, arcs[i - 1], a).angleDeg) >= 45);
   assert.ok(k > 0);
   assert.equal(drivenTurn(g, arcs[k - 1], arcs[k]).maneuver, 'straight');

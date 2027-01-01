@@ -10,7 +10,7 @@ import { readChunk } from './chunk-io.mjs';
 import { applyExpressway } from '../prep/expressway.js';
 import { DIR, F } from './region.mjs';
 
-const DRY = process.argv.includes('--dry'), LIM = { nearM: 15, nearDeg: 45, farDeg: 35, jogM: 15, tinyM: 5, wideM: 13, osmM: 25, osmDeg: 35 };
+const DRY = process.argv.includes('--dry'), LIM = { nearM: 15, nearDeg: 45, farDeg: 35, jogM: 15, tinyM: 5, wideM: 13, sharpDeg: 120, osmM: 25, osmDeg: 35 };
 const gz = (f) => JSON.parse(zlib.gunzipSync(fs.readFileSync(f)));
 const index = JSON.parse(fs.readFileSync(`${DIR}/index.json`)), OUT = F('expressway.json.gz'), hw = gz(OUT), osm = gz(F('osmroads.json.gz'));
 const [ox, oy] = index.origin, mx = 111320 * Math.cos((oy * Math.PI) / 180), my = 111320, [L0, A0] = osm.meta.base, K = osm.meta.scale;
@@ -24,12 +24,13 @@ for (const l of links.values()) for (const id of [l.from, l.to]) put(at, id, l);
 
 // ---- 線の向き
 const line = (l, id) => { const a = nodes.get(l.from), b = nodes.get(l.to), p = [[a.x, a.y], ...(l.shape ?? []), [b.x, b.y]]; return l.from === id ? p : p.reverse(); };
-/** 短い区間は、同じ番号の道をいちばんまっすぐな方へ 110 m までたどってのばす（60〜100 m 先の向きを見るため） */
+/** 短い区間は、同じ番号の道をいちばんまっすぐな方へ 110 m までたどってのばす（番号の抜けた短い区間をはさんでもよい）（60〜100 m 先の向きを見るため） */
 const extend = (l, id, qs) => {
   let p = line(l, id), end = l.from === id ? l.to : l.from, cur = l;
   for (let k = 0; k < 12 && size(p) < 110; k++) {
-    const back = dir([...p].reverse(), 0, LIM.nearM), next = at.get(end).filter((o) => o !== cur && nums(o).some((q) => qs.includes(q))).map((o) => ({ o, d: bend(back, dir(line(o, end), 0, LIM.nearM)) })).sort((x, y) => x.d - y.d)[0];
-    if (!next || next.d > 60) break;
+    const back = dir([...p].reverse(), 0, LIM.nearM), next = at.get(end).filter((o) => o !== cur).map((o) => ({ o, d: bend(back, dir(line(o, end), 0, LIM.nearM)), same: nums(o).some((q) => qs.includes(q)) }))
+      .filter((v) => (v.same ? v.d <= 60 : !nums(v.o).length && v.o.lengthM <= 30 && v.d <= 25)).sort((x, y) => y.same - x.same || x.d - y.d)[0]; // 番号の抜けた短い区間（交差点の中など）は、まっすぐなら通り抜ける
+    if (!next) break;
     p = p.concat(line(next.o, end).slice(1)); cur = next.o; end = cur.from === end ? cur.to : cur.from;
   }
   return p;
@@ -84,6 +85,7 @@ for (const l of links.values()) {
       const ea = extend(a, s, qs), eb = extend(b, e, qs);
       if (size(ea) < 80 || size(eb) < 80) continue;
       const t1 = turn(dir(ea, 0, 20) + Math.PI, mid), t2 = turn(mid, dir(eb, 0, 20));
+      if (l.lengthM > LIM.tinyM && Math.max(Math.abs(t1), Math.abs(t2)) > LIM.sharpDeg) continue; // 鋭く折り返す形は、線のずれではなく本当の分かれ道かもしれない
       if (Math.abs(t1) < LIM.nearDeg || Math.abs(t2) < LIM.nearDeg || t1 * t2 > 0 || bend(dir(ea, 60, 100), dir(eb, 60, 100)) > LIM.farDeg) continue;
       // そのまままっすぐ行ける同じ番号の道があるなら、横道へ入るのは本当の曲がり（側道や反対の車線へ移る）
       if ([[s, a, dir(ea, 0, 20) + Math.PI, true], [e, b, dir(eb, 0, 20) + Math.PI, false]].some(([id, o, h, go]) => list(l, id).some((z) => z !== o && nums(z).some((q) => qs.includes(q)) && !(z.oneway && (go ? z.from : z.to) !== id) && Math.abs(turn(h, dir(line(z, id), 0, 20))) < 40))) continue;

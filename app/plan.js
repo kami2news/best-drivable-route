@@ -1,6 +1,6 @@
 // 寄り道の計画（DEC-036）: 経由地つきの経路・回る順番の比べ・行程の時刻・日の入り・ほかの地図で見つけた場所の読み取り・経路の損得。
 // 画面（live.js）から独立させ、tests/plan.test.js で確かめる
-import { classifyTurn } from '../engine/index.js';
+import { drivenTurn } from '../engine/index.js';
 import { PARAMS } from '../engine/params.js';
 import { pathSteps, summarize } from '../engine/router.js';
 import { linkTimeS, turnDelayS } from '../engine/scoring.js';
@@ -41,7 +41,7 @@ export function legsOf(graph, route, nodes = route.stops, levelOf = () => 0, par
     for (let i = from; i < to; i++) {
       const { link } = route.arcs[i];
       if (i > 0 && !route.freeAt.has(i)) {
-        const turn = classifyTurn(graph, route.arcs[i - 1], route.arcs[i]);
+        const turn = drivenTurn(graph, route.arcs[i - 1], route.arcs[i]);
         timeS += turnDelayS(graph, route.arcs[i - 1], turn, params);
         if (/^(sharp-)?right$/.test(turn.maneuver)) rights++;
       }

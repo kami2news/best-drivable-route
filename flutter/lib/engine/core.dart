@@ -276,6 +276,30 @@ Turn classifyTurn(RoadGraph g, Arc a, Arc b) {
   return Turn(m, _jsRound(deg));
 }
 
+final _refNo = RegExp(r'(国道|[都道府県]道)\d+号');
+Set<String> _refNos(J l) => _refNo.allMatches('${l['ref'] ?? ''}').map((m) => m.group(0)!).toSet();
+
+/// 短い横道（link の jog）をはさんだ弧 a と c が、同じ番号の道のまっすぐな続きか
+bool _goesOn(RoadGraph g, Arc a, Arc c) {
+  if (identical(a.link, c.link) || _refNos(a.link).intersection(_refNos(c.link)).isEmpty) return false;
+  var deg = (_headings(g, c).$1 - _headings(g, a).$2) * 180 / math.pi;
+  while (deg > 180) {
+    deg -= 360;
+  }
+  while (deg <= -180) {
+    deg += 360;
+  }
+  return deg.abs() <= 35;
+}
+
+/// 負荷と時間を数えるための曲がり方（DEC-060）。engine/graph.js の drivenTurn と同じ
+Turn drivenTurn(RoadGraph g, Arc a, Arc b) {
+  final through =
+      (b.link['jog'] == true && g.out[b.to]!.any((c) => !identical(c.link, b.link) && _goesOn(g, a, c))) ||
+      (a.link['jog'] == true && g.into(a.from).any((c) => !identical(c.link, a.link) && _goesOn(g, c, b)));
+  return through ? const Turn('straight', 0) : classifyTurn(g, a, b);
+}
+
 /// JavaScript の Math.round と同じ丸め（.5 は +∞ 側）
 int _jsRound(double x) => (x + 0.5).floor();
 

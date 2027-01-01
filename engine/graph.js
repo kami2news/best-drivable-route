@@ -139,6 +139,22 @@ export function classifyTurn(graph, a, b) {
   return { maneuver, angleDeg: Math.round(d) };
 }
 
+const refNos = (l) => `${l.ref ?? ''}`.match(/(国道|[都道府県]道)\d+号/g) ?? [];
+/** 短い横道（link.jog、DEC-059）をはさんだ弧 a と c が、同じ番号の道のまっすぐな続きか */
+const goesOn = (graph, a, c) => {
+  if (a.link === c.link || !refNos(a.link).some((q) => refNos(c.link).includes(q))) return false;
+  const d = (((headings(graph, c)[0] - headings(graph, a)[1]) * 180) / Math.PI + 540) % 360;
+  return Math.abs((d < 0 ? d + 360 : d) - 180) <= 35;
+};
+/**
+ * 負荷と時間を数えるための曲がり方（DEC-060）。道路中心線のずれでできた短い横道を通り抜ける所は、実際にはまっすぐな道なので直進とみなす。
+ * 横道に入る所は、その先に続きの道があるとき、横道から出る所は、手前に続きの道があるときだけ。別の道から横道を通って曲がるときは、片方だけを数える
+ */
+export function drivenTurn(graph, a, b) {
+  const through = (b.link.jog && graph.out.get(b.to).some((c) => c.link !== b.link && goesOn(graph, a, c))) || (a.link.jog && graph.into(a.from).some((c) => c.link !== a.link && goesOn(graph, c, b)));
+  return through ? { maneuver: 'straight', angleDeg: 0 } : classifyTurn(graph, a, b);
+}
+
 const isHighway = (l) => l.roadClass === 'expressway' || l.roadClass === 'motorway';
 /** 上下線が分かれた国道・県道（片方の線）。ここから逆の向きの道へ折り返すこともできないとみなす */
 const isCarriageway = (l) => !!l.oneway && (l.roadClass === 'national' || l.roadClass === 'prefectural' || l.roadClass === 'major_local');

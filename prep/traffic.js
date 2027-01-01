@@ -62,13 +62,29 @@ export function applyTraffic(area, origin, table, period = 'free') {
   return n;
 }
 
+// 国民の祝日（日付が決まっているもの）と、月曜に動くもの [月, 第何月曜]
+const FIXED_HOLIDAYS = ['1/1', '2/11', '2/23', '4/29', '5/3', '5/4', '5/5', '8/11', '11/3', '11/23'], MONDAY_HOLIDAYS = [[1, 2], [7, 3], [9, 3], [10, 2]];
+/** 国民の祝日か（振替休日を除く）。春分・秋分は 1980〜2099 年の略算式（正式には前の年の 2 月に官報で決まる） */
+function isNationalDay(d) {
+  const y = d.getFullYear(), m = d.getMonth() + 1, day = d.getDate(), eq = (c) => Math.floor(c + 0.242194 * (y - 1980) - Math.floor((y - 1980) / 4));
+  return FIXED_HOLIDAYS.includes(`${m}/${day}`) || (d.getDay() === 1 && MONDAY_HOLIDAYS.some(([a, n]) => a === m && Math.ceil(day / 7) === n)) || (m === 3 && day === eq(20.8431)) || (m === 9 && day === eq(23.2488));
+}
+/** 平日の調査が当てはまらない日か: 土日・祝日（振替休日・祝日に挟まれた日を含む）・年末年始（12/29〜1/3）（DEC-060） */
+export function isRestDay(date) {
+  const wd = date.getDay(), m = date.getMonth() + 1, d = date.getDate(), at = (k) => new Date(date.getFullYear(), date.getMonth(), d + k);
+  if (wd === 0 || wd === 6 || (m === 12 && d >= 29) || (m === 1 && d <= 3) || isNationalDay(date)) return true;
+  if (isNationalDay(at(-1)) && isNationalDay(at(1))) return true;
+  for (let k = -1; isNationalDay(at(k)); k--) if (at(k).getDay() === 0) return true; // 日曜の祝日のあと、最初の祝日でない日が振替休日
+  return false;
+}
+
 /**
  * 時刻の時間帯。調査に合わせて平日の 7〜9 時・17〜19 時を朝夕、9〜17 時を昼間とみる。
- * 土日は調査がない。日中（9〜19 時）は平日の昼間とみる。前は「空いている」としていたが、根拠にした環七の動画（110 分）は信号待ちを切った長さで、
+ * 土日・祝日・年末年始は調査がない。日中（9〜19 時）は平日の昼間とみる。前は「空いている」としていたが、根拠にした環七の動画（110 分）は信号待ちを切った長さで、
  * 投稿者の書いた実際の時間は約 3 時間（平日の昼間の見積もり 149 分・朝夕 198 分）だった（DEC-037）
  */
 export function periodAt(date) {
-  const h = date.getHours(), wd = date.getDay();
-  if (wd === 0 || wd === 6) return h >= 9 && h < 19 ? 'day' : 'free';
+  const h = date.getHours();
+  if (isRestDay(date)) return h >= 9 && h < 19 ? 'day' : 'free';
   return (h >= 7 && h < 9) || (h >= 17 && h < 19) ? 'peak' : h >= 9 && h < 17 ? 'day' : 'free';
 }

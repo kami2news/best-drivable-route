@@ -104,7 +104,7 @@ Ctx prepare(RoadGraph g, Vehicle v, RouteOptions options, J params, [List<String
 double _arcCost(Ctx c, Arc a, ({double lambdaLoad, double lambdaYen}) lam) => linkTimeS(a.link) + lam.lambdaLoad * c.load[a.linkId]!.points + (lam.lambdaYen > 0 ? lam.lambdaYen * tollCostYen(a.link, c.options, c.params) : 0);
 
 double _turnCost(Ctx c, Arc a, Arc b, ({double lambdaLoad, double lambdaYen}) lam) {
-  final turn = classifyTurn(c.graph, a, b);
+  final turn = drivenTurn(c.graph, a, b);
   return turnDelayS(c.graph, a, turn, c.params) + lam.lambdaLoad * intersectionLoad(c.graph, a, b, turn, c.vehicle, c.params).points + (lam.lambdaYen > 0 ? lam.lambdaYen * tollEntryYen(a.link, b.link, c.options, c.params) : 0) + hairpinCostS(c.graph, a, b); // 走れない折り返しは重くする（DEC-049）
 }
 
@@ -267,7 +267,7 @@ RouteSummary summarize(Ctx c, List<Arc> arcs, [List<String> stops = const []]) {
     }
     if (i > 0) {
       final a = arcs[i - 1];
-      final turn = classifyTurn(g, a, arc);
+      final turn = drivenTurn(g, a, arc);
       final il = intersectionLoad(g, a, arc, turn, c.vehicle, c.params);
       s.timeS += turnDelayS(g, a, turn, c.params);
       s.interPts += il.points;

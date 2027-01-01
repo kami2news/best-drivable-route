@@ -78,3 +78,18 @@ test('横道を使って本当に曲がる所では、案内を残す（DEC-059 
     if (/県道25号/.test(name)) assert.ok(buildDriveSteps(g, res.candidates.find((x) => x.id === 'recommended'), coordsOf).some((st) => st.maneuver === 'uturn-right'), '分離帯の広い道の折り返しも U ターンと言う');
   }
 });
+
+test('短い横道の通り抜けは、負荷でも直進と数える: 国道171号 伊丹市で「走りやすさ優先」が遠回りしない（DEC-060）', async () => {
+  const { loadRegionChunks } = await import('../app/loader.js'), { planTrip } = await import('../app/trip.js'), { RoadGraph, drivenTurn, classifyTurn, DEFAULT_VEHICLE, DEFAULT_OPTIONS } = await import('../engine/index.js');
+  const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+  const pts = [{ lon: 135.43, lat: 34.7999 }, { lon: 135.385, lat: 34.764 }], net = await loadRegionChunks(pts, { fetchFn, base: root }), g = new RoadGraph(net.area);
+  net.graph = g;
+  const { res } = planTrip(net, pts[0], pts[1], DEFAULT_VEHICLE, DEFAULT_OPTIONS, { traffic: 'peak' }), of = (id) => res.candidates.find((c) => c.id === id);
+  assert.ok(of('easy').distanceM < of('recommended').distanceM * 1.3);
+  const { arcs } = of('recommended'), k = arcs.findIndex((a, i) => i > 0 && a.link.jog && Math.abs(classifyTurn(g, arcs[i - 1], a).angleDeg) >= 45);
+  assert.ok(k > 0);
+  assert.equal(drivenTurn(g, arcs[k - 1], arcs[k]).maneuver, 'straight');
+  assert.equal(drivenTurn(g, arcs[k], arcs[k + 1]).maneuver, 'straight');
+  // 印のない所は、これまでどおり
+  for (let i = 1; i < arcs.length; i++) if (!arcs[i].link.jog && !arcs[i - 1].link.jog) assert.deepEqual(drivenTurn(g, arcs[i - 1], arcs[i]), classifyTurn(g, arcs[i - 1], arcs[i]));
+});

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { despike, checkWidths, widthSpeedCap, curveSpeed, crossingDelay, sanitizeLink, sanitizeNetwork } from '../prep/sanity.js';
-import { applyTraffic, expresswayKey, periodAt, trafficKeys } from '../prep/traffic.js';
+import { applyTraffic, expresswayKey, isRestDay, periodAt, trafficKeys } from '../prep/traffic.js';
 import { loadRegionChunks } from '../app/loader.js';
 import { applyClosures, closedOn } from '../prep/closures.js';
 import { removeGone } from '../app/loader.js';
@@ -171,4 +171,11 @@ test('最高速度: 一般道の 90 km/h 以上は、近くの高速の規制の
   assert.equal(a.speedLimitKmh, undefined); assert.equal(a.speedKmh, 50);
   assert.equal(sanitizeLink(L({ speedLimitKmh: 80 })).speedLimitKmh, 80);
   assert.equal(sanitizeLink(L({ roadClass: 'expressway', speedKmh: 100 })).speedLimitKmh, 120);
+});
+
+test('祝日・振替休日・年末年始は、平日の朝夕の混雑にしない（DEC-060）', () => {
+  assert.equal(periodAt(new Date(2027, 0, 1, 8, 55)), 'free'); // 元日（金）
+  const rest = (y) => { const out = []; for (let d = new Date(y, 0, 1); d.getFullYear() === y; d = new Date(y, d.getMonth(), d.getDate() + 1)) if (![0, 6].includes(d.getDay()) && isRestDay(d)) out.push(`${d.getMonth() + 1}/${d.getDate()}`); return out.join(' '); };
+  assert.equal(rest(2026), '1/1 1/2 1/12 2/11 2/23 3/20 4/29 5/4 5/5 5/6 7/20 8/11 9/21 9/22 9/23 10/12 11/3 11/23 12/29 12/30 12/31');
+  assert.equal(rest(2027), '1/1 1/11 2/11 2/23 3/22 4/29 5/3 5/4 5/5 7/19 8/11 9/20 9/23 10/11 11/3 11/23 12/29 12/30 12/31');
 });

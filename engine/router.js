@@ -2,7 +2,7 @@
 // 交差点の曲がり方を評価するため、弧（有向リンク）を状態にしたダイクストラ法で探索する。
 import { reportNote } from './reports.js';
 import { PARAMS } from './params.js';
-import { classifyTurn, hairpinCostS, MANEUVER_LABEL } from './graph.js';
+import { drivenTurn, hairpinCostS, MANEUVER_LABEL } from './graph.js';
 import { checkPassable, timeRuleActive, roadLoad, roadPoints, intersectionLoad, linkTimeS, turnDelayS, tollCostYen, tollEntryYen, routeTollYen, starsOf } from './scoring.js';
 
 export const DEFAULT_OPTIONS = Object.freeze({ useExpressway: true, tollPolicy: 'standard', narrowPolicy: 'standard', hasEtc: true });
@@ -66,7 +66,7 @@ function arcCost(ctx, arc, lam) {
 }
 
 function turnCost(ctx, a, b, lam) {
-  const turn = classifyTurn(ctx.graph, a, b);
+  const turn = drivenTurn(ctx.graph, a, b);
   const t = turnDelayS(ctx.graph, a, turn, ctx.params);
   const l = intersectionLoad(ctx.graph, a, b, turn, ctx.vehicle, ctx.params).points;
   const y = lam.lambdaYen ? tollEntryYen(a.link, b.link, ctx.options, ctx.params) : 0;
@@ -316,7 +316,7 @@ export function summarize(ctx, arcs, stops = []) {
     }
     if (i > 0 && !arcs.freeAt?.has(i)) { // 止まって用事をした所の前後は、曲がる動作に数えない
       const a = arcs[i - 1];
-      const turn = classifyTurn(graph, a, arc);
+      const turn = drivenTurn(graph, a, arc);
       const il = intersectionLoad(graph, a, arc, turn, vehicle, params);
       timeS += turnDelayS(graph, a, turn, params);
       interPts += il.points;

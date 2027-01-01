@@ -396,12 +396,11 @@ class NaviStore extends Notifier<NaviState?> {
     if (s.geoFrom != null && s.geoTo != null) decide();
   }
 
-  /// 寄る所にいる時間。「通るだけ」との切り替えは出られる向きが、時間帯の規制がある経路は着くころに通れるかが変わるので、経路も出し直す
+  /// 寄る所にいる時間。「通るだけ」との切り替えは出られる向きが変わり、時間の違いでもそのあとの道の規制の時間が変わるので、経路も出し直す（DEC-080）
   void setStay(int i, int min) {
     final was = s.geoVias[i].stayMin;
     state = s.copyWith(geoVias: [...s.geoVias]..[i] = s.geoVias[i].withStay(min));
-    final timed = s.candidates.any((c) => c.r.arcs.any((a) => jList(a.link['timeRules']).isNotEmpty));
-    if (was != min && ((was == 0) != (min == 0) || timed) && s.result != null) recalc();
+    if (was != min && (s.result != null || s.loading != null)) recalc();
   }
 
   /// いつ走るか。時間帯の規制と混雑が変わるので、経路も出し直す
@@ -482,9 +481,8 @@ class NaviStore extends Notifier<NaviState?> {
     if (from == null || to == null) return;
     bool stale() => seq != _seq;
     state = s.copyWith(loading: '準備中', error: null, order: null);
-    final start = _planStart(DateTime.now());
-    try {
-      final r = await ref
+    final now = DateTime.now(), start = _planStart(now);
+    Future<TripReply> plan(DateTime start) => ref
           .read(regionServiceProvider)
           .plan(
             from: from,
@@ -499,6 +497,14 @@ class NaviStore extends Notifier<NaviState?> {
               if (!stale()) state = s.copyWith(loading: m);
             },
           );
+    try {
+      var r = await plan(start);
+      // 着く時刻から決めるとき: 出る時刻は経路が決まるまで見込みなので、3 分より違えば、求めた時刻で規制を見直す（DEC-080）
+      if (!stale() && s.when.kind == 'arrive' && r.plan.ok) {
+        final t = s.when.at!.subtract(Duration(milliseconds: (r.plan.candidates.first.r.timeS * 1000).round(), minutes: s.geoVias.fold(0, (t, v) => t + v.stayMin)));
+        final real = t.isBefore(now) ? now : t;
+        if (real.difference(start).abs() > const Duration(minutes: 3)) r = await plan(real);
+      }
       if (stale()) return;
       _apply(r, s.selected, key: key);
     } on StaleRequest {

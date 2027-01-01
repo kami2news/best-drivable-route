@@ -14,6 +14,8 @@ ZIP は https://www.jartic.or.jp/service/opendata/ の「交通規制情報」�
 import csv, gzip, io, json, os, sys, zipfile
 
 KEEP = {1, 3, 5, 11, 12, 63, 85, 112}
+# 一方通行の「指定・禁止方向コード」が、点の並びと逆の県（DEC-070。tools/check-jartic-dir.mjs で確かめる）
+DIR_FIX = {'fukuoka', 'gumma'}
 BASE = (138.9, 34.6)
 K = 100000
 
@@ -70,7 +72,7 @@ def main():
             except ValueError:
                 speed = 0
             at_isec = 0 if c(154) == '単路' else 1  # 空欄は交差点扱い（parseJartic と同じ）
-            recs.append([code, coords, c(40), all_veh, ','.join(wins), speed, at_isec, enc(c(35))])
+            recs.append([code, coords, '2' if code == 11 and name in DIR_FIX else c(40), all_veh, ','.join(wins), speed, at_isec, enc(c(35))])
             counts[code] = counts.get(code, 0) + 1
     out = {'meta': {'source': f'JARTIC 交通規制情報（{name} {month} 分、拡張版標準フォーマット k_2.1）', 'month': month,
                     'base': list(BASE), 'scale': K}, 'recs': recs}

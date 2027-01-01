@@ -21,8 +21,8 @@ console.log(`${id}: 幹線だけの行き止まり ${old ? `${old.size} → ` : 
 if (LIST) for (const [k, { x }] of add) console.log(' ', k, x.o ? '入れない' : '出られない', x.ls.map((l) => `${l.id.split('#')[1] ?? l.id} ${l.ref ?? l.name ?? l.roadClass} ${Math.round(l.lengthM)}m ${l.sources?.oneway ?? ''}`).join(' | '));
 
 if (process.argv.includes('--fix')) {
-  // FLIP: 行き止まりの数では見つからないが、地図で確かめた区間。大野城出口の先の国道 3 号（北行きの本線。出口は南行きへつなぐ）
-  const FLIP = { fukuoka: ['46968-12078-i-1887#z8vr23n', '46968-12078-i-1887#26w4lo2'] }[id] ?? [];
+  // FLIP: 行き止まりの数では見つからないが、地図で確かめた区間。大野城出口の先の国道 3 号（北行きの本線。出口は南行きへつなぐ）と、門司 IC 前の県道 25 号（西側の線が北行き）
+  const FLIP = { fukuoka: ['46968-12078-i-1887#z8vr23n', '46968-12078-i-1887#26w4lo2', '47148-12213-i-970#aw4mqny', '47148-12213-i-971#19jr0ju', '47148-12213-i-982#1bl1pby'] }[id] ?? [];
   const D = `data/regions/${id}`, gz = (f) => JSON.parse(zlib.gunzipSync(fs.readFileSync(f))), index = JSON.parse(fs.readFileSync(`${D}/index.json`)), exp = gz(`${D}-expressway.json.gz`), osm = gz(`${D}-osmroads.json.gz`), keep = new Set(exp.keep), DONE = '修正（行き止まり）';
   const N = new Map(), links = new Map(); for (const k of index.chunks) { const c = readChunk(`${D}/c/${k}.json.gz`); for (const n of c.nodes) N.set(n.id, n); for (const l of c.links) links.set(l.id, l); }
   const mine = new Set(links.keys()); applyExpressway(N, links, exp, index.bbox);

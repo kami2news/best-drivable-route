@@ -161,6 +161,21 @@ export function timeRuleActive(rule, at) {
   });
 }
 
+/** 時間帯の規制が、出発（'HH:MM'）の fromS〜toS 秒後のどこかで効いているか（DEC-079） */
+export function timeRuleWithin(rule, departAt, fromS, toS) {
+  if (!departAt) return false;
+  const [h, m] = String(departAt).split(':').map(Number), D = 86400, a0 = h * 3600 + m * 60 + fromS, a1 = h * 3600 + m * 60 + toS;
+  const sec = (v) => Math.floor(Number(v) / 100) * 3600 + (Number(v) % 100) * 60;
+  return (rule.windows || []).some((w) => {
+    if (w.weekday) return false;
+    const a = sec(w.from), b = sec(w.to) + (sec(w.to) <= a ? D : 0); // 日をまたぐ時間帯
+    for (let d = -D; d <= a1; d += D) if (a0 < b + d && a1 >= a + d) return true;
+    return false;
+  });
+}
+/** 出発から enterS 秒後に入り、leaveS 秒後に出る見込みの道で、規制に当たるか。見込みのずれ（2 割早い〜3 割と 5 分遅い）もみる（DEC-079） */
+export const timeRuleAhead = (rule, departAt, enterS, leaveS = enterS) => timeRuleWithin(rule, departAt, enterS * 0.8, leaveS * 1.3 + 300);
+
 /**
  * 通行可否。規制（legal）・物理（physical）・設定（preference）を分けて理由を返す。
  * options.endpoints: 出発地・経由地・目的地のノード。狭路レベル 5 の道でも、これに接する区間は例外として通す。
@@ -181,7 +196,7 @@ export function checkPassable(link, vehicle, options, params = PARAMS) {
   // 時間帯規制（出発時刻 departAt を指定したときだけ効かせる。一方通行の向きは探索の側で見る）
   for (const rule of link.timeRules || []) {
     if (rule.kind === 'closed' && timeRuleActive(rule, options.departAt))
-      reasons.push({ kind: 'legal', text: `${link.name}: ${rule.label}（${options.departAt} 出発）` });
+      reasons.push({ kind: 'legal', timed: true, text: `${link.name}: ${rule.label}（${options.departAt} 出発）` });
   }
   if (link.closure) reasons.push({ kind: 'closure', text: `${link.name}: 通行止め（${link.closure.reason}${link.closure.until ? `、${link.closure.until} まで` : ''}）` });
   // 自分が「通行不可・工事中」と報告した道は、自分の経路では避ける

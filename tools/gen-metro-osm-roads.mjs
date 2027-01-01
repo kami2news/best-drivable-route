@@ -39,7 +39,7 @@ if (process.argv.includes('--reverse')) todo.reverse();
 let done = keys.length - todo.length;
 async function fetchCell(k) {
   for (let t = 0; t < 30; t++) {
-    const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(roadsQuery(cells.get(k))), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'best-drivable-route/0.1 (https://github.com/kami2news/best-drivable-route)' } }).catch(() => null);
+    const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(roadsQuery(cells.get(k))), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'road-data-tool/0.1' } }).catch(() => null);
     if (res?.ok) {
       const txt = await res.text();
       if (txt.trim().startsWith('{') && !txt.includes('"remark": "runtime error')) { fs.writeFileSync(`${CACHE}/${k}.json`, txt); return true; }

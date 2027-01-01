@@ -164,5 +164,6 @@ test('圧縮した規制データ: 先頭の 0 が落ちた時刻も時間帯と
   assert.equal(read('700-900,1200-1700').length, 2, '片方だけを読まない');
   for (const w of ['0-2400', '0-0', '0000-2400', '0-2400w9', '']) assert.equal(isAllDay(read(w)), true, `${w || '空欄'} は終日`);
   assert.equal(timeRuleActive({ windows: read('730-830w1') }, '08:00'), true, '朝の通学路は、曜日が分からなくても避ける');
-  assert.equal(timeRuleActive({ windows: read('900-1800w3') }, '12:00'), false, '日曜などの規制は断定しない');
+  assert.equal(timeRuleActive({ windows: read('900-1800w3') }, '12:00'), true, '日曜などの規制も、意味が確かめられるまで避ける（DEC-078）');
+  assert.equal(isAllDay(read('0-2400w2')), false, '曜日つきの終日は、終日と言い切らない');
 });

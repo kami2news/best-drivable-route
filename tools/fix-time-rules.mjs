@@ -13,13 +13,15 @@ for (const f of fs.readdirSync('data/regions').filter((x) => x.startsWith(`${id}
   if (![1, 3, 5, 11].includes(r.code) || ((r.code === 5 || r.code === 11) && !r.allVehicles)) continue;
   for (const seg of r.segments) { if (seg.length < 2) continue; const p = seg.map(P), i = recs.push({ r, p, all: isAllDay(r.windows), blank: !!r.blank }) - 1; for (let k = 1; k < p.length; k++) { const [a, b] = [p[k - 1], p[k]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (C / 2)) || 1; for (let t = 0; t <= n; t++) { const c = `${Math.floor((a[0] + ((b[0] - a[0]) * t) / n) / C)},${Math.floor((a[1] + ((b[1] - a[1]) * t) / n) / C)}`; (G.get(c) ?? G.set(c, new Set()).get(c)).add(i); } } }
 }
+// 幹線: 国道・県道・高速と、OpenStreetMap で名前・番号の分かる市道。ほか（住宅地の道など）は、規制がはっきりしなければ止める側に倒す
+const major = (l) => /^(national|prefectural|major_local|expressway|motorway)$/.test(l.roadClass) || (l.roadClass === 'municipal' && ['name', 'ref', 'lanes'].some((k) => l.sources?.[k] === 'OSM'));
 const isClosed = (l) => l.restrictions?.noEntry && !l.seasonal && (l.regulations ?? []).some((q) => q.source === 'JARTIC' && CL.has(q.kind)), timedC = (l) => l.timeRules?.some((q) => q.kind === 'closed');
 const oneJ = (l) => l.oneway && l.sources?.oneway === 'JARTIC' && (l.regulations ?? []).some((q) => q.kind === '一方通行');
 // 自転車及び歩行者用道路（標識 325 の 3）は、歩道を自転車も通れることを示すのにも使われる。OpenStreetMap で車の道と分かる区間では、車道の通行止めとみない
 const car = osmOneways({ meta: osm.meta, ways: osm.ways.map((w) => { const q = [...w]; q[5] = 1; return q; }) }, index.origin), onCar = (p, m) => { const v = car(p, 8); return v[0] + v[1] > m * 0.6; };
 // 国道・県道で幅員区分が 3〜5.5 m なのに、道路縁から測った幅が 2.1 m（下限の 7 割）もないもの: 溝や段差の線を測ったとみて、通れる最低の幅にとどめる（狭い道としての負荷は残る）
 const isThin = (w) => /道路縁/.test(w.source ?? '') && w.valueM < 2.1, thin = (l) => /^(national|prefectural)$/.test(l.roadClass) && l.widthRange?.minM === 3 && l.widths?.length && l.widths.every(isThin);
-const plan = new Map(), T = { 断定しない: 0, 幅の直し: 0, 歩道の印: 0, 終日のまま: 0, 時間帯に直す: 0, 照合できず: 0, 時間帯の更新: 0, 一方通行を時間帯に: 0, 一方通行のまま: 0 }, km = {}, miss = [];
+const plan = new Map(), T = { 細い道は止める: 0, 断定しない: 0, 幅の直し: 0, 歩道の印: 0, 終日のまま: 0, 時間帯に直す: 0, 照合できず: 0, 時間帯の更新: 0, 一方通行を時間帯に: 0, 一方通行のまま: 0 }, km = {}, miss = [];
 // 歩行者用道路（通学路など）が広い国道・県道や、OpenStreetMap で名前・番号の分かる車の道に付いたものは、並行する横の道の取り違えとみて、止めずに注意書きにする（点検の closureDoubt と同じ考え方）
 const named = (l) => ['name', 'ref', 'lanes'].some((k) => l.sources?.[k] === 'OSM'), besides = (l, k) => k !== '車両通行止め' && (/^(national|prefectural|major_local)$/.test(l.roadClass) ? named(l) || l.widthRange?.minM >= 5.5 : l.roadClass === 'municipal' && named(l));
 const soft = (l, q) => (besides(l, q.label.split(' は').at(-1)) ? { ...q, windows: [] } : q);
@@ -34,10 +36,11 @@ for (const f of files('c')) {
   for (const l of want) {
     const all = M.get(l.id) ?? [], kinds = new Set((l.regulations ?? []).map((q) => q.kind)), cl = all.filter((q) => q.r.code !== 11 && kinds.has(q.r.kind)), ow = all.filter((q) => q.r.code === 11), out = {};
     const a = nd.get(l.from), b = nd.get(l.to), line = a && b ? [[a.x, a.y], ...(l.shape ?? []), [b.x, b.y]] : null;
+    if (l.closureDoubt && !major(l) && !l.restrictions?.noEntry) { out.close = true; T.細い道は止める++; plan.set(l.id, out); continue; }
     if (l.closureDoubt && !l.restrictions?.noEntry && !l.timeRules?.length && kinds.has('歩行者用道路')) out.doubt = true;
     if (isClosed(l) && line && [...kinds].filter((k) => CL.has(k)).join() === '自転車及び歩行者用道路' && onCar(line, l.lengthM)) { out.open = true; T.歩道の印++; km[l.roadClass] = (km[l.roadClass] ?? 0) + l.lengthM / 1000; }
-    // 終日と書かれておらず時間が空欄の歩行者用道路（東京都に多い）と、番号のある両方向の国道・県道に重なる車両通行止めも、OpenStreetMap で車の道なら断定しない
-    else if (isClosed(l) && line && onCar(line, l.lengthM) && cl.length && cl.every((q) => !q.all || (q.r.code === 1 && q.blank) || (q.r.code === 5 && !l.oneway && /^(national|prefectural)$/.test(l.roadClass)))
+    // 終日と書かれておらず時間が空欄の歩行者用道路（東京都に多い）と、番号のある両方向の国道・県道に重なる車両通行止めも、OpenStreetMap で車の道なら断定しない。住宅地の道は、止める側のまま（DEC-078）
+    else if (isClosed(l) && line && onCar(line, l.lengthM) && cl.length && cl.every((q) => !q.all || (major(l) && q.r.code === 1 && q.blank) || (q.r.code === 5 && !l.oneway && /^(national|prefectural)$/.test(l.roadClass)))
       && cl.some((q) => q.all)) { out.open = out.doubt = true; T.断定しない++; km[l.roadClass] = (km[l.roadClass] ?? 0) + l.lengthM / 1000; }
     else if (isClosed(l) || timedC(l)) {
       if (!cl.length) { if (isClosed(l)) { T.照合できず++; miss.push([l.id, l.roadClass, [...kinds].join('+'), Math.round(l.lengthM)]); } } else if (cl.some((q) => q.all)) { if (isClosed(l)) T.終日のまま++; }
@@ -56,7 +59,9 @@ console.log(id, T, '開けた道 km', Object.fromEntries(Object.entries(km).map(
 const o = process.argv.indexOf('--out'); if (o > 0) fs.writeFileSync(process.argv[o + 1], JSON.stringify([...plan]));
 if (!process.argv.includes('--dry')) for (const k of ['c', 'm']) for (const f of files(k)) {
   const p = `${DIR}/${k}/${f}`, c = readChunk(p); let h = 0;
+  for (const l of c.links) for (const r of l.timeRules ?? []) if (r.windows.some((w) => w.weekday)) { h++; const some = r.windows.some((w) => w.weekday !== '9'); r.windows = r.windows.map(({ weekday, ...w }) => ({ ...w, weekday: null, ...(weekday && weekday !== '9' ? { someDays: true } : {}) })); r.label = r.label.replace(/（曜日コード [^）]*）/g, some ? '（曜日の指定あり）' : ''); }
   for (const l of c.links) { const q = plan.get(l.id); if (!q) continue; h++;
+    if (q.close) { delete l.closureDoubt; l.restrictions = { ...l.restrictions, noEntry: true }; l.timeRules = (l.timeRules ?? []).filter((x) => x.kind !== 'closed'); if (!l.timeRules.length) delete l.timeRules; continue; }
     if (q.doubt) { l.closureDoubt = true; if ((l.regulations ?? []).some((x) => x.kind === '歩行者用道路' && !x.windows)) l.timeRules = [...(l.timeRules ?? []).filter((x) => x.kind !== 'closed'), { kind: 'closed', windows: [], label: '歩行者用道路の規制（時間帯は不明）' }]; } if (q.width) { l.widths = q.width; delete l.classLevels; }
     if (q.open) { delete l.restrictions.noEntry; if (!Object.keys(l.restrictions).length) delete l.restrictions; }
     if (q.closed) { l.timeRules = [...(l.timeRules ?? []).filter((x) => x.kind !== 'closed'), ...q.closed]; l.regulations = l.regulations.map((x) => { const w = CL.has(x.kind) && q.closed.find((y) => y.label.endsWith(`は${x.kind}`)); return w ? { ...x, windows: w.label.replace(/ は[^ ]+$/, '') } : x; }); }

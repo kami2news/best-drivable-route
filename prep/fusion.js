@@ -141,16 +141,16 @@ export function parseJartic(text) {
 
 /**
  * 規制の時間帯。時刻は 4 桁にそろえる。0–0 は終日。曜日コード 9 は曜日の指定なし（愛知県は終日の一方通行もすべて 9）。
- * コード 1（朝の通学路など）は、曜日が分からない計算でも避ける側に倒し、someDays に印を残す。ほかのコード（日曜の歩行者天国など）は注意書きにとどめる
+ * ほかの曜日コードは、意味を公的な資料で確かめられるまで、その時間は毎日効くものとして避ける（通れない道へ案内する誤りのほうが、遠回りより重い。DEC-078）。someDays に印を残す
  */
 function jarticWindow(from, to, weekday, vehicle) {
-  const p = (t) => `${t}`.padStart(4, '0'), a = p(from), b = p(to), wd = weekday && weekday !== '9' ? weekday : null;
-  return { from: a, to: a === '0000' && b === '0000' ? '2400' : b, weekday: wd === '1' ? null : wd, vehicle: vehicle || null, ...(wd === '1' ? { someDays: true } : {}) };
+  const p = (t) => `${t}`.padStart(4, '0'), a = p(from), b = p(to), some = !!weekday && weekday !== '9';
+  return { from: a, to: a === '0000' && b === '0000' ? '2400' : b, weekday: null, vehicle: vehicle || null, ...(some ? { someDays: true } : {}) };
 }
 
 /** 一日中かどうか（0000–2400 で曜日の指定なし） */
-export const isAllDay = (windows) => !windows.length || windows.some((w) => w.from === '0000' && w.to === '2400' && !w.weekday && !w.someDays);
-export const windowLabel = (ws) => ws.map((w) => `${w.from.slice(0, 2)}:${w.from.slice(2)}–${w.to.slice(0, 2)}:${w.to.slice(2)}${w.weekday || w.someDays ? '（曜日の指定あり）' : ''}`).join('・');
+export const isAllDay = (windows) => !windows.length || windows.some((w) => w.from === '0000' && w.to === '2400' && !w.someDays);
+export const windowLabel = (ws) => ws.map((w) => `${w.from.slice(0, 2)}:${w.from.slice(2)}–${w.to.slice(0, 2)}:${w.to.slice(2)}${w.someDays ? '（曜日の指定あり）' : ''}`).join('・');
 
 function reverseLink(link) {
   [link.from, link.to] = [link.to, link.from];

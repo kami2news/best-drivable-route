@@ -2,7 +2,7 @@
 // 画面側（live.js）はこのモジュールの関数だけを使う。座標はすべて [経度, 緯度]。
 import { fetchData } from './net.js';
 import { navStyle, isNight } from './navstyle.js';
-import { senyoStyle, senyoFont, senyoPoiFilter, wantSenyo, SENYO_URL } from './senyo.js';
+import { checkSenyo, senyoStyle, senyoFont, senyoPoiFilter, wantSenyo, SENYO_URL } from './senyo.js';
 import { partsProtocol } from './vendor/navi-map/web/parts.mjs';
 import { attachSigns, mergeJunctions } from './signs.js';
 import { DRIVE_TEXT_PX, DRIVE_SIGN_SCALE } from './drivelabels.js';
@@ -26,9 +26,10 @@ const COLORS = {
 export async function createNavMap(container, { center, zoom, region, onClick, onUserMove }) {
   const anno = await (await fetchData(new URL('./vendor/gsi/anno-layers.json', import.meta.url).href)).json();
   let dark = isNight();
-  ml.addProtocol('pmtiles', partsProtocol(SENYO_URL).tile);
+  const freshProtocol = () => ml.addProtocol('pmtiles', partsProtocol(SENYO_URL).tile); // 読めなかったあとは、返事を待ったままの読み込みを引き継がない
+  freshProtocol();
   // 関東は専用マップ、ほかは今までの地図（DEC-068）。senyo は今どちらか、senyoOff は専用マップを読めなかったので使わない時刻まで
-  let senyo = wantSenyo({ center, zoom, now: false }), senyoOff = 0, senyoWait = 30000, drivingStyle = false;
+  let senyo = wantSenyo({ center, zoom, now: false }), senyoOff = 0, senyoWait = 30000, senyoOk = 0, checking = null, drivingStyle = false;
   const baseStyle = () => (senyo ? senyoStyle({ dark, driving: drivingStyle }) : navStyle({ dark, anno }));
   const data = { real: EMPTY, region: EMPTY, detail: EMPTY, regs: EMPTY, narrow: EMPTY, alts: EMPTY, route: EMPTY, pick: EMPTY, pins: EMPTY, signs: EMPTY, drive: EMPTY, ics: EMPTY };
   const map = new ml.Map({
@@ -172,17 +173,28 @@ export async function createNavMap(container, { center, zoom, region, onClick, o
   };
   /** 地図の土台を今の場所・場面に合わせる。重ねた経路や印は data に持っているので、描き直したあとに同じものを載せる */
   const restyle = () => map.setStyle(baseStyle(), { diff: false });
+  // 専用マップを読めないとき: 今までの地図に戻す。次に試すまでの時間は 1 分から始め、続けて読めないたびに倍にする（30 分まで）
+  const senyoFailed = () => {
+    if (Date.now() < senyoOff) return;
+    senyoWait = Math.min(senyoWait * 2, 1800000); senyoOff = Date.now() + senyoWait; senyoOk = 0; freshProtocol();
+    if (senyo) { senyo = false; setTimeout(restyle); }
+  };
+  const check = () => (checking ??= checkSenyo().then(() => { senyoOk = Date.now(); senyoWait = 30000; return true; }, (e) => { console.warn('専用マップ', e.message); senyoFailed(); return false; }).finally(() => { checking = null; }));
   const chooseBase = () => {
     const b = map.getBounds(), c = map.getCenter(), want = Date.now() >= senyoOff && wantSenyo({ center: [c.lng, c.lat], bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], zoom: map.getZoom(), now: senyo });
-    if (want !== senyo) { senyo = want; restyle(); }
+    if (want === senyo) return;
+    // 専用マップへは、読めると分かってから替える。先に替えると、読めないときに今の地図と経路の線まで消える（DEC-070）
+    if (want && Date.now() - senyoOk > 600000) { if (!checking) check().then((ok) => { if (ok) chooseBase(); }); return; }
+    senyo = want; restyle();
   };
+  if (senyo) check(); // 開いたときは待たずに専用マップで描き始め、読めなければ戻す
   map.on('moveend', chooseBase);
-  // 専用マップの目次が読めないときは、今までの地図に戻す（1 枚だけの失敗では戻さない）。戻す時間は 1 分から始め、続けて読めないたびに倍にする（30 分まで）
+  // 1 枚だけの失敗では戻さない
   map.on('error', (e) => {
     console.warn('地図', e.sourceId ?? '', e.error?.message ?? e);
-    if (senyo && !e.tile && ['base', 'roads', 'labels'].includes(e.sourceId)) { senyoWait = Math.min(senyoWait * 2, 1800000); senyoOff = Date.now() + senyoWait; senyo = false; setTimeout(restyle); }
+    if (senyo && !e.tile && ['base', 'roads', 'labels'].includes(e.sourceId)) senyoFailed();
   });
-  map.on('style.load', () => { addOverlays(); if (senyo) for (const id of ['ic-name', 'ward-wide', 'ward']) map.moveLayer(id, 'road-shield'); /* 場所を取る順: 道路番号、市と区の名前、IC などの名前 */ applyMode(); applyBaseRoads(); });
+  map.on('style.load', () => { if (senyo !== !!map.getSource('roads')) return; /* 読み込みの途中で土台を替えた。次の style.load で載せる */ addOverlays(); if (senyo) for (const id of ['ic-name', 'ward-wide', 'ward']) map.moveLayer(id, 'road-shield'); /* 場所を取る順: 道路番号、市と区の名前、IC などの名前 */ applyMode(); applyBaseRoads(); });
   // 'load' は外の地図サーバーのタイルがそろうまで来ない。つながらないと操作画面まで出なくなるので、層の準備ができたら先へ進む（DEC-048）
   await new Promise((r) => map.once('style.load', r));
   // 出典の表示は、狭い画面で地図を覆うので畳んだ状態から始める

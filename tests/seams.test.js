@@ -119,3 +119,15 @@ test('上下に分かれた道: 国道423号 新御堂筋を、両方の向き�
     assert.ok(r.distanceM < 9500, `${Math.round(r.distanceM)} m`);
   }
 });
+
+test('本線と側道のつなぎ目: 国道423号 江坂から南へ、遠回りせずに行ける（DEC-085）', async () => {
+  const { loadRegionChunks } = await import('../app/loader.js'), { planTrip } = await import('../app/trip.js'), { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS } = await import('../engine/index.js');
+  const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+  // [出発地, 目的地, 長さの上限 m]。直す前は 9.0 km と 13.9〜16.9 km。2 つめは、両端とも北向きの本線の上なので、折り返す分だけ長い
+  for (const [a, b, max] of [[[34.7773, 135.4960], [34.7830, 135.4972], 3500], [[34.7586, 135.4969], [34.7300, 135.4985], 10000]]) {
+    const pts = [a, b].map(([lat, lon]) => ({ lat, lon })), net = await loadRegionChunks(pts, { fetchFn, base: root });
+    net.graph = new RoadGraph(net.area);
+    const r = planTrip(net, ...pts, DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' }).res.candidates.find((c) => c.id === 'recommended');
+    assert.ok(r.distanceM < max, `${a} → ${b} が ${Math.round(r.distanceM)} m`);
+  }
+});

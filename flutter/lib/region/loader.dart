@@ -38,7 +38,8 @@ class NetInput {
   final List<PartInput> parts;
   final List<bool> own; // 地点ごとに、どこかの都市圏に入っているか
   final DateTime date;
-  final bool wide, across;
+  final int wide; // 読む広さ 0〜2（DEC-091）
+  final bool across;
   final List<double>? origin;
   final Uint8List? japan, japanTraffic;
   int get bytes => [for (final p in parts) ...[...p.detail, ...p.main, ?p.expressway, ?p.traffic], ?japan, ?japanTraffic].fold(0, (s, b) => s + b.length);
@@ -53,7 +54,8 @@ class RegionNet {
   final List<Closure> closures;
   final List<String> regions;
   final Bbox bbox;
-  final bool wide, across;
+  final int wide; // 読む広さ 0〜2（DEC-091）
+  final bool across;
   final Map<String, int> stats;
   late final RoadGraph graph = RoadGraph(nodes: nodes, links: links, pois: pois);
   /// 高速道路の連絡路の端。スマート IC で一般道とつながる側は、高速道路の節ではなく一般道の交差点になっている
@@ -94,7 +96,7 @@ double Function(LonLat, LonLat) _distAt(double lat) {
 }
 
 /// 出発地から目的地までの間にかかる幹線の区画
-List<String> _corridor(J index, List<LonLat> pts, bool wide) {
+List<String> _corridor(J index, List<LonLat> pts, int wide) {
   final z = index['mainZ'] as int, dist = _distAt(d((index['origin'] as List)[1]));
   return [
     for (final k in (index['main'] as List).cast<String>())
@@ -102,7 +104,7 @@ List<String> _corridor(J index, List<LonLat> pts, bool wide) {
         final c = _center(k, z);
         for (var i = 1; i < pts.length; i++) {
           final l = dist(pts[i - 1], pts[i]);
-          if (dist(pts[i - 1], c) + dist(c, pts[i]) <= (wide ? l * 3.6 + 10000 : math.min(l * 1.35 + 8000, l * 2.4 + 5000))) return true;
+          if (dist(pts[i - 1], c) + dist(c, pts[i]) <= (wide > 0 ? l * 3.6 + 10000 : math.min(l * 1.35 + 8000, l * 2.4 + 5000))) return true;
         }
         return false;
       }())
@@ -118,8 +120,8 @@ class RegionLoader {
   Never _outside() => throw RegionException('使えるのは${regions.names}と、それをつなぐ高速道路です。範囲の中の場所を選んでください。');
 
   /// 地点を囲む区画を読む。onProgress には読んだ数と全部の数を渡す
-  Future<NetInput> fetchNet(List<LonLat> points, {required DateTime date, bool wide = false, void Function(int done, int total)? onProgress}) async {
-    final hit = regions.forPoints(points);
+  Future<NetInput> fetchNet(List<LonLat> points, {required DateTime date, int wide = 0, void Function(int done, int total)? onProgress}) async {
+    final hit = regions.forPoints(points, other: wide == 2); // 2 では、境目ならもう片方の都市圏のデータで試す（DEC-091）
     if (hit.regions.isEmpty) _outside();
     if (hit.regions.length > 1 && hit.regions.any((r) => r.id == 'sapporo')) {
       throw const RegionException('北海道と本州は道路でつながっていません。フェリーに乗る港までと、降りた港からの 2 回に分けて探してください。');
@@ -142,7 +144,7 @@ class RegionLoader {
       final dist = _distAt(origin[1]);
       keep = (own) => (k, z) {
         final c = _center(k, z);
-        if (own.any((p) => dist(p, c) <= (wide ? _nearM * 3 : _nearM))) return true;
+        if (own.any((p) => dist(p, c) <= (wide > 0 ? _nearM * 3 : _nearM))) return true;
         for (var j = 1; j < points.length; j++) {
           final a = points[j - 1], b = points[j], l = dist(a, b);
           if (l <= _linkedM && dist(a, c) + dist(c, b) <= l * 1.25 + 8000) return true;
@@ -174,13 +176,15 @@ class RegionLoader {
     );
   }
 
-  Future<PartInput> _fetchPart(Region r, List<LonLat> points, bool Function(String, int)? far, bool wide, Future<T> Function<T>(Future<T>) count) async {
+  Future<PartInput> _fetchPart(Region r, List<LonLat> points, bool Function(String, int)? far, int wide, Future<T> Function<T>(Future<T>) count) async {
     final index = decodeJson(await count(source.need('${r.id}/index.json', '道路データの一覧')));
     final origin = [for (final v in index['origin'] as List) d(v)], z = index['z'] as int, have = {...(index['chunks'] as List).cast<String>()};
     final main = (index['main'] as List?) ?? const [], mainZ = (index['mainZ'] ?? z) as int;
     final bbox = boundsFor(points, 1500, r.bbox);
-    List<String> near() => {for (final p in points) ..._keysIn(z, boundsFor([p], 3000, r.bbox), have)}.toList();
+    // 閉鎖で回り込むときは 8 km、それでも足りなければ 14 km。3 km では、山の中の集落から幹線までの道が途中で切れることがある（DEC-090）
+    List<String> near() => {for (final p in points) ..._keysIn(z, boundsFor([p], const [3000.0, 8000.0, 14000.0][wide], r.bbox), have)}.toList();
     var keys = far != null ? near() : _keysIn(z, bbox, have), mainKeys = <String>[];
+    if (wide > 0 && far == null) keys = {...keys, ...near()}.toList();
     // 遠くへの経路: 細かい区画が多すぎるときは地点の近く（3 km）だけにし、間は幹線だけの区画を読む（DEC-029・032・033）
     final span = hyp((bbox[2] - bbox[0]) * mLonAt(r.origin[1]), (bbox[3] - bbox[1]) * mLat) - 4200;
     if (far != null) {
@@ -280,6 +284,7 @@ RegionNet buildNet(NetInput q) {
 
 RegionNet _finish(NetInput q, Map<String, J> nodes, Map<String, J> links, Map<String, J> pois, List<double> origin, J? traffic, List<Closure> closures, List<_Part> parts, Bbox bbox) {
   final net = largestComponent(nodes.values.toList(), links.values.toList());
+  if (!net.nodes.any((n) => n['hw'] != true)) throw const RegionException('選んだ場所の近くの道路データがありません。使える範囲の端なので、別の場所を選んでください。');
   final keep = {for (final n in net.nodes) n['id']};
   return RegionNet(
     nodes: net.nodes,
@@ -363,7 +368,7 @@ RegionNet _join(NetInput q, List<_Part> parts) {
   // 行き先と反対側の高速道路は使わない（回り込みは直線の 1.3 倍＋40 km まで）
   bool onWay(LonLat c) {
     for (var j = 1; j < points.length; j++) {
-      if (dist(points[j - 1], c) + dist(c, points[j]) <= dist(points[j - 1], points[j]) * (q.wide ? 2 : 1.3) + 40000) return true;
+      if (dist(points[j - 1], c) + dist(c, points[j]) <= dist(points[j - 1], points[j]) * (q.wide > 0 ? 2 : 1.3) + 40000) return true;
     }
     return false;
   }

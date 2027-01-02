@@ -3,17 +3,19 @@ import '../engine/core.dart';
 import '../engine/router.dart';
 import '../engine/scoring.dart';
 import '../guide/drive.dart';
+import '../guide/plan.dart';
 import 'closures.dart';
 import 'loader.dart';
 import 'trip.dart';
 import 'util.dart';
 
 class TripRequest {
-  TripRequest({required this.input, required this.from, required this.to, this.vias = const [], this.viaNames = const [], this.onExpressway = false, required this.vehicle, required this.options, required this.params, required this.traffic});
+  TripRequest({required this.input, required this.from, required this.to, this.vias = const [], this.viaNames = const [], this.stays = const [], this.onExpressway = false, required this.vehicle, required this.options, required this.params, required this.traffic});
   final NetInput? input; // null なら、前に作った道路網を使い回す
   final LonLat from, to;
   final List<LonLat> vias; // 寄る所（順番どおり）
   final List<String> viaNames;
+  final List<int> stays; // 寄る所にいる時間（分）。0 は通るだけ
   final bool onExpressway; // 高速道路を走っている間の探し直し（出発地を高速道路の上に付ける）
   final Vehicle vehicle;
   final RouteOptions options;
@@ -22,10 +24,11 @@ class TripRequest {
 }
 
 class TripReply {
-  TripReply({required this.plan, required this.graph, required this.stops, required this.groups, required this.snapViasM, required this.snapFromM, required this.snapToM, required this.closed, required this.between, required this.needsWider, required this.stats, this.models = const {}, this.origin = const [0, 0]});
+  TripReply({required this.plan, required this.graph, required this.stops, required this.groups, required this.snapViasM, required this.snapFromM, required this.snapToM, required this.closed, required this.between, required this.needsWider, required this.stats, this.models = const {}, this.legs = const {}, this.origin = const [0, 0]});
   final Plan plan;
   final List<double> origin; // 道路網の座標の原点（経度・緯度）
   final Map<String, DriveModel> models; // 候補ごとの、走行中の案内のもと
+  final Map<String, List<PlanLeg>> legs; // 候補ごとの、地点から地点までの区間
   final RoadGraph graph; // 画面に描く分だけの道路網
   final List<Object> stops;
   final List<List<int>> groups; // 区間の終わりごとの、寄る所の番号（Trip.groups）
@@ -44,12 +47,15 @@ class TripEngine {
   TripEngine();
   TripEngine.of(RegionNet this._net); // 計測用
   RegionNet? _net;
+  (Trip, Vehicle, J)? _last; // 順番の比べに使う
   TripReply run(TripRequest q) {
     if (q.input != null) {
+      _last = null;
       _net = null; // 前の道路網を先に手放す（2 つ持つとメモリーが足りなくなる）
       _net = buildNet(q.input!);
     }
-    final net = _net!, t = planTrip(net, q.from, q.to, q.vehicle, q.options, q.params, traffic: q.traffic, vias: q.vias, onExpressway: q.onExpressway), g = displayGraph(net, t);
+    final net = _net!, t = planTrip(net, q.from, q.to, q.vehicle, q.options, q.params, traffic: q.traffic, vias: q.vias, stays: q.stays, onExpressway: q.onExpressway), g = displayGraph(net, t);
+    _last = (t, q.vehicle, q.params);
     final p = t.plan, b = p.blocked, near = b is Blocked ? b.only(g.links.containsKey) : b;
     final plan = p.ok ? Plan.ok(p.candidates, near, const [], p.vehicle, p.options) : Plan.fail(p.message, near, const [], p.vehicle, p.options);
     final coordsOf = coordsIn(net.graph, net.origin), names = [
@@ -57,7 +63,14 @@ class TripEngine {
         if (x.isNotEmpty && q.viaNames.isNotEmpty) x.map((i) => q.viaNames[i]).join('・'),
     ];
     final models = {for (final c in p.candidates) c.id: buildDriveModel(net.graph, c.r, coordsOf, q.vehicle, q.params, viaNames: names)};
-    return TripReply(models: models, origin: net.origin, plan: plan, graph: g, stops: t.stops, groups: t.groups, snapViasM: [for (final s in t.vias) s.distM], snapFromM: t.from.distM, snapToM: t.to.distM, closed: t.closedTo ?? t.closedFrom, between: t.between, needsWider: t.needsWider(net), stats: net.stats);
+    final legs = {for (final c in p.candidates) c.id: legsOf(net.graph, c.r, t.stops, (l) => resolveWidth(l, q.vehicle, q.params).level, q.params)};
+    return TripReply(models: models, legs: legs, origin: net.origin, plan: plan, graph: g, stops: t.stops, groups: t.groups, snapViasM: [for (final s in t.vias) s.distM], snapFromM: t.from.distM, snapToM: t.to.distM, closed: t.closedTo ?? t.closedFrom, between: t.between, needsWider: t.needsWider(net), stats: net.stats);
+  }
+
+  /// 最後に出した経路の寄る所を、どの順番で回るのがよいか
+  Future<OrderReply?> order(Future<bool> Function(int done, int total) onStep) async {
+    final (t, v, params) = _last!;
+    return bestOrder(prepare(_net!.graph, v, t.options, params, t.stops), t.stops, onStep);
   }
 }
 

@@ -20,7 +20,7 @@ class DrivePanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.km1, s = view.session, d = s.st, n = d.next, drive = ref.read(driveProvider.notifier), voice = ref.watch(voiceOnProvider);
-    final eta = s.eta, now = DateTime.now(), stop = s.nextStop, halt = s.halt;
+    final now = DateTime.now(), eta = s.eta(now), stop = s.nextStop, halt = s.halt;
     String at(double sec) => clock(now.add(Duration(seconds: sec.round())));
     final big = Km1Text.subtitle2.copyWith(color: c.ink);
     return PanelFrame(
@@ -34,7 +34,7 @@ class DrivePanel extends ConsumerWidget {
           Km1Card(
             accent: true,
             title: '${halt.stop.name}に着きました',
-            child: Text('離れると、${stop?.name ?? '目的地'}への案内を続けます。', style: Km1Text.subtitle2.copyWith(color: c.onBrand)),
+            child: Text('${clock(halt.leave)} に出る予定です。離れると、${stop?.name ?? '目的地'}への案内を続けます。', style: Km1Text.subtitle2.copyWith(color: c.onBrand)),
           )
         else
           Km1Card(
@@ -84,7 +84,7 @@ class DrivePanel extends ConsumerWidget {
               ),
           ],
         ),
-        if (s.stops.isNotEmpty) const Hint('寄る所にいる時間は、到着予定に入れていません。'),
+        if (s.stops.any((x) => !x.done && x.stayMin > 0)) const Hint('到着予定には、寄る所にいる時間も入れています。'),
         const SizedBox(height: Km1Space.xxl),
         Section('この先の案内', [
           for (final x in s.model.steps.where((x) => !x.merged && x.at > s.along + 5).take(12))

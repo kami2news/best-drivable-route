@@ -84,7 +84,7 @@ class DriveController extends Notifier<DriveView?> {
         if (x.viaNo != null)
           () {
             final idx = groups[x.viaNo! - 1], places = [for (final i in idx) st.geoVias[i]];
-            return DriveStop(at: x.at, name: x.name, idx: idx, places: places, area: places.any((p) => p.sides != null));
+            return DriveStop(at: x.at, name: x.name, idx: idx, places: places, area: places.any((p) => p.sides != null), stays: x.kind == 'stop', stayMin: places.fold(0, (t, p) => t + p.stayMin));
           }(),
     ]);
     state = DriveView(session, sim: sim);

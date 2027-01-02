@@ -112,11 +112,11 @@ void main() {
     final mLon = mLonAt(35);
     LonLat at(double x, double y) => LonLat(139 + x / mLon, 35 + y / mLat);
     // 東へ 2 km。1 km の所に寄る
-    DriveSession open() {
+    DriveSession open({bool stays = true}) {
       final steps = [turn(kind: 'start', maneuver: 'straight'), turn(kind: 'stop', maneuver: 'arrive', name: '道の駅', distanceM: 1000)..at = 1000, turn(kind: 'arrive', maneuver: 'straight', distanceM: 1000)..at = 2000];
       final link = <String, dynamic>{'id': 'a', 'roadClass': 'national', 'name': '国道1号', 'speedKmh': 40.0, 'speedLimitKmh': 50};
       final m = DriveModel(line: [at(0, 0), at(1000, 0), at(2000, 0)], cum: [0, 1000, 2000], mLon: mLon, totalM: 2000, linksAlong: [(link: link, at0: 0, at1: 2000, dir: 'f', level: 0)], nodesAlong: const [], steps: steps, hazards: const [], timeS: 180, legs: const [(timeS: 90, at0: 0, at1: 1000), (timeS: 90, at0: 1000, at1: 2000)]);
-      return DriveSession(m, [DriveStop(at: 1000, name: '道の駅', idx: const [0], places: [at(1000, 90)], area: false)]);
+      return DriveSession(m, [DriveStop(at: 1000, name: '道の駅', idx: const [0], places: [at(1000, 90)], area: false, stays: stays, stayMin: stays ? 30 : 0)]);
     }
 
     final t0 = DateTime(2027, 1, 1, 10);
@@ -129,7 +129,7 @@ void main() {
       expect(s.along, closeTo(470, 1));
       s.update(DriveFix(at(500, 0)), t(11));
       expect(s.kmh, closeTo(18, 1));
-      expect((s.eta.nextS.round(), s.eta.totalS.round(), s.st.speedLimit), (45, 135, 50));
+      expect((s.eta(DateTime(2027)).nextS.round(), s.eta(DateTime(2027)).totalS.round(), s.st.speedLimit), (45, 1935, 50)); // 目的地までは、寄る所にいる 30 分も入れる
     });
     test('6 秒外れたら探し直す。すぐ戻れば探し直さない', () {
       final s = open();
@@ -139,6 +139,17 @@ void main() {
       expect((s.off, s.wantsReroute(t(20))), (false, false));
       s.update(DriveFix(at(300, 100), accuracy: 80), t(21)); // 精度が悪いときは、外れたと決めない
       expect(s.off, isFalse);
+    });
+    test('寄る所にいる間の到着予定は、残りのいる時間を入れる。長くいすぎたら、いま出るとみなす', () {
+      final s = open();
+      s.update(DriveFix(at(990, 0)), t(0));
+      expect((s.eta(t(600)).totalS.round(), s.eta(t(3600)).totalS.round()), (1290, 90));
+    });
+    test('通るだけの所では止まらず、案内を続ける', () {
+      final s = open(stays: false);
+      s.update(DriveFix(at(900, 0)), t(0));
+      expect(s.update(DriveFix(at(1000, 0)), t(5)), isNot('道の駅に着きました'));
+      expect((s.halt, s.nextStop, s.eta(t(5)).totalS.round()), (null, null, 90));
     });
     test('寄る所の駐車場に入っても探し直さず、離れたら続きを案内する', () {
       final s = open();

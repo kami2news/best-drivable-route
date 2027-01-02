@@ -17,6 +17,7 @@ const _srcLabel = {
 };
 String srcLabel(String? k) => k == null ? '' : (_srcLabel[k] ?? k);
 final _generic = RegExp(r'^(市道|道路|県道|国道|高速道路)$');
+String _num(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
 String _r1(double v) {
   final x = (v * 10).round() / 10;
   return x == x.roundToDouble() ? x.toInt().toString() : x.toString();
@@ -109,6 +110,12 @@ RoadInfo roadInfo(J l, Vehicle v, J params, {String? dir}) {
     for (final r in jList(l['regulations']))
       if (r['vehicleSpecific'] == true) '${r['kind']}${r['windows'] != null ? '（${r['windows']}）' : ''}',
   };
+  // 車の大きさの制限（DEC-086）
+  final rs = jOf(l['restrictions']) ?? const {};
+  final lim = [('maxWidthM', '車幅', v.widthM), ('maxHeightM', '高さ', v.heightM), ('maxLengthM', '長さ', v.lengthM)].where((e) => isNum(rs[e.$1])).toList();
+  if (lim.isNotEmpty) {
+    rows.add(InfoRow('limits', '大きさの制限', lim.map((e) => '${e.$2} ${_num(d(rs[e.$1]))} m まで').join('、'), note: srcLabel('OSM'), tone: lim.any((e) => e.$3 > d(rs[e.$1])) ? 'danger' : 'warning'));
+  }
   if (regs.isNotEmpty) rows.add(InfoRow('regs', '規制', regs.join('、'), note: srcLabel('JARTIC'), tone: 'warning'));
   final grade = numOrNull(l['gradePct']);
   final g = gradeText(grade, dir);

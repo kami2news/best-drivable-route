@@ -85,6 +85,9 @@ export function roadInfo(link, vehicle, { dir = null } = {}) {
   for (const r of link.timeRules || []) regs.push(r.label);
   if (link.restrictions?.noEntry) regs.push(link.seasonal ? link.regulations.at(-1).kind : '車両通行止め');
   for (const r of link.regulations || []) if (r.vehicleSpecific) regs.push(`${r.kind}${r.windows ? `（${r.windows}）` : ''}`);
+  // 車の大きさの制限（DEC-086）
+  const lim = [['maxWidthM', '車幅', vehicle.widthM], ['maxHeightM', '高さ', vehicle.heightM], ['maxLengthM', '長さ', vehicle.lengthM]].filter(([k]) => Number.isFinite(link.restrictions?.[k]));
+  if (lim.length) rows.push({ key: 'limits', label: '大きさの制限', value: lim.map(([k, n]) => `${n} ${link.restrictions[k]} m まで`).join('、'), note: srcLabel('OSM'), tone: lim.some(([k, , v]) => v > link.restrictions[k]) ? 'danger' : 'warning' });
   if (regs.length) rows.push({ key: 'regs', label: '規制', value: [...new Set(regs)].join('、'), note: srcLabel('JARTIC'), tone: 'warning' });
   const g = gradeText(link.gradePct, dir);
   if (g) rows.push({ key: 'grade', label: '坂', value: g, note: srcLabel(link.sources?.grade), tone: Math.abs(link.gradePct) >= 10 ? 'warning' : null });

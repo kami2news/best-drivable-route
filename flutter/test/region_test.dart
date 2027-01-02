@@ -47,6 +47,7 @@ final Map<String, List<Object> Function(J)> linkItems = {
   '形': (l) => [len(l['shape']), for (final q in (l['shape'] as List?) ?? []) for (final v in q as List) jsRound((v as num) * 10), n(l['curveRadiusM']), n(l['gradePct'])],
   '料金': (l) => [b(l['tollRoad']), s(l['tollSys'])],
   '規制': (l) => [b((l['restrictions'] as Map?)?['noEntry']), len(l['regulations']), len(l['timeRules']), s(l['seasonal'])],
+  '大きさの制限': (l) => [for (final k in const ['maxWidthM', 'maxHeightM', 'maxLengthM']) n((l['restrictions'] as Map?)?[k])],
   '横道の印': (l) => [b(l['jog'])],
   '混雑': (l) => [n(l['trafficS'])],
 };

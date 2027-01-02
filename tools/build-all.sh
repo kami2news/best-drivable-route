@@ -33,6 +33,14 @@ step newends3 $N tools/extend-new-ends.mjs
 step noaccess2 $N tools/fix-noaccess.mjs
 step exp2 $N tools/gen-expressway.mjs
 step newjoins $N tools/fix-new-joins.mjs
+# 番号のない公道の抜けのうち、遠回りになる所だけを足す（DEC-082）。いまの道路網で遠回りかを測るので、ここまで作ってから流す
+step plain $N tools/find-missing-mains.mjs "$CENSUS/muni.json" --plain --out "$T/plain-$REGION.json"
+step detour $N tools/missing-detour.mjs "$T/plain-$REGION.json" --out "$T/plain-keep-$REGION.json"
+step addplain $N tools/add-plain-roads.mjs "$T/plain-$REGION.json" "$T/plain-keep-$REGION.json"
+step noaccess3 $N tools/fix-noaccess.mjs
+step exp2b $N tools/gen-expressway.mjs
+step newjoins2 $N tools/fix-new-joins.mjs
+step plainends $N tools/fix-plain-ends.mjs
 step kinks $N tools/fix-kinks.mjs
 step jogs $N tools/mark-jogs.mjs
 step direction2 $N tools/fix-direction.mjs
@@ -47,6 +55,7 @@ step breaks $N tools/fix-breaks.mjs
 # 高速の出入口は一般道の向きを見てつなぐ相手を選ぶので、向きが決まってから作り直す（DEC-075）
 step exp3 $N tools/gen-expressway.mjs
 step newjoins2 $N tools/fix-new-joins.mjs
+step plainends $N tools/fix-plain-ends.mjs
 step kinks2 $N tools/fix-kinks.mjs
 step jogs2 $N tools/mark-jogs.mjs
 step drops $N tools/fix-drops.mjs

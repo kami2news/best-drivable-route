@@ -96,3 +96,12 @@ test('短い横道の通り抜けは、負荷でも直進と数える: 国道171
   // 印のない所は、これまでどおり
   for (let i = 1; i < arcs.length; i++) if (!arcs[i].link.jog && !arcs[i - 1].link.jog) assert.deepEqual(drivenTurn(g, arcs[i - 1], arcs[i]), classifyTurn(g, arcs[i - 1], arcs[i]));
 });
+
+test('番号のない公道の抜け: 夢洲を南から北へ、夢咲トンネルへ回らずに行ける（DEC-082）', async () => {
+  const { loadRegionChunks } = await import('../app/loader.js'), { planTrip } = await import('../app/trip.js'), { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS } = await import('../engine/index.js');
+  const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+  const pts = [{ lat: 34.64847, lon: 135.39001 }, { lat: 34.7087, lon: 135.453 }], net = await loadRegionChunks(pts, { fetchFn, base: root });
+  net.graph = new RoadGraph(net.area);
+  const { res } = planTrip(net, pts[0], pts[1], DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' }), m = res.candidates.find((c) => c.id === 'recommended').distanceM;
+  assert.ok(m < 12500, `${Math.round(m)} m（足す前は 14.3 km）`);
+});

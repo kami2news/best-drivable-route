@@ -51,6 +51,13 @@ class RegionService {
     }
   }
 
+  /// 名前と場所から、サービスエリアの入口と出口を付け直す（計画のリンクには名前と座標しか入らない）
+  Future<GeoPlace> withSides(GeoPlace p) async {
+    if (!RegExp(r'(SA|PA)$').hasMatch(p.name)) return p;
+    final a = (await _areas()).where((x) => x.name == p.name && hyp((x.lon - p.lon) * 90000, (x.lat - p.lat) * 111000) < 300).firstOrNull;
+    return a == null ? p : GeoPlace(p.name, p.sub, p.lon, p.lat, a.sides, p.stayMin);
+  }
+
   static LonLat _spot(GeoPlace p) => p.sides == null ? LonLat(p.lon, p.lat) : AreaSpot(p.lon, p.lat, p.sides!);
 
   /// 都市圏の施設・駅と、住所を探す

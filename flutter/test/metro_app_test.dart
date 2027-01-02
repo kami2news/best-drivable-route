@@ -2,9 +2,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart' hide Step;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navi/engine/router.dart';
@@ -326,6 +326,57 @@ void main() {
     await t.pump(const Duration(seconds: 61));
     expect(t.state(find.byType(SenyoMap)), isNot(same(first)));
     expect(find.textContaining('出発地と目的地を決めると'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('計画のリンクをコピーし、貼って開ける。ほかの地図のリンクも貼れる（DEC-093）', (t) async {
+    String? copied;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+      if (c.method == 'Clipboard.setData') copied = (c.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await pump(t, RegionSource(get: fromDisk, waits: const []));
+    final n = store(t)..setArea('metro');
+    await t.pumpAndSettle();
+    // ほかの地図のリンク
+    await search(t, 'https://www.google.com/maps/place/%E9%B6%B4%E3%83%B6%E5%B3%B0/@35.4,139.5,17z/data=!3d35.4745!4d139.5455');
+    await t.tap(find.widgetWithText(Km1ListItem, '鶴ヶ峰').first);
+    await t.pumpAndSettle();
+    expect((state(t).geoFrom?.name, state(t).geoFrom?.lon), ('鶴ヶ峰', 139.5455));
+    await search(t, 'https://maps.app.goo.gl/abc');
+    expect(find.textContaining('この短いリンクからは場所を読めません'), findsOneWidget);
+    await search(t, 'https://kami2news.github.io/x#plan=xxxx');
+    expect(find.textContaining('計画のリンクを読めませんでした'), findsOneWidget);
+    expect(state(t).geoFrom!.name, '鶴ヶ峰');
+    await search(t, '24.34, 124.16');
+    expect(find.textContaining('使える範囲の外'), findsOneWidget);
+    await search(t, '35.4300, 139.4000');
+    await t.tap(find.widgetWithText(Km1ListItem, '座標の地点（35.4300, 139.4000）').first);
+    await t.pumpAndSettle();
+    final area = (await t.runAsync(() => ProviderScope.containerOf(t.element(find.byType(NaviHome))).read(regionServiceProvider).search(state(t).b.regions.all.firstWhere((r) => r.id == 'shutoken'), '海老名SA')))!.first;
+    n.setPick('via');
+    n.setGeo(area.withStay(30));
+    n.decide();
+    await until(t, () => state(t).loading == null);
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('計画のリンクをコピー'));
+    await t.tap(find.text('計画のリンクをコピー'));
+    await t.pumpAndSettle();
+    expect(copied, startsWith('https://kami2news.github.io/best-drivable-route/app/live.html#plan='));
+    final before = state(t).selectedRoute!.signature;
+    // 別の端末で開くのと同じに、初めから貼る
+    n.setArea('sample');
+    n.setArea('metro');
+    n.setGeo(const GeoPlace('別の所', '', 139.6, 35.5));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, '見て $copied');
+    await t.tap(find.text('探す'));
+    await t.pump();
+    await until(t, () => state(t).screen == Screen.compare && state(t).loading == null);
+    await t.pumpAndSettle();
+    expect((state(t).geoFrom!.name, state(t).geoVias.single.stayMin, state(t).geoVias.single.sides == null), ('鶴ヶ峰', 30, false));
+    expect(state(t).selectedRoute!.signature, before);
     expect(t.takeException(), isNull);
   });
 

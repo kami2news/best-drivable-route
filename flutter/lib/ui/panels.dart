@@ -8,6 +8,7 @@ import '../engine/core.dart';
 import '../engine/router.dart';
 import '../engine/scoring.dart';
 import '../guide/controller.dart';
+import '../guide/share.dart';
 import '../guide/plan.dart';
 import '../km1/km1_icons_b.dart';
 import '../km1/km1_theme.dart';
@@ -244,8 +245,23 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
     });
     List<GeoPlace>? hits;
     String? error;
+    final plan = planTextIn(q), pasted = plan == null ? parsePlace(q) : null, at = pasted?.place;
     try {
-      hits = await ref.read(regionServiceProvider).search(r, q);
+      if (plan != null) {
+        error = await ref.read(naviProvider.notifier).openPlan(plan);
+        if (error == null && mounted) chosen = '計画を開きました。出発地を選んでください。';
+      } else if (at != null) {
+        // ほかの地図で見つけた場所（共有のリンク・座標）
+        if (widget.st.b.regions.at(at).isEmpty) {
+          error = 'この場所は、使える範囲の外です。';
+        } else {
+          hits = [at];
+        }
+      } else if (pasted != null && pasted.query.isEmpty) {
+        error = 'この短いリンクからは場所を読めません。店の名前か住所、または座標（35.46,139.62 の形）を貼ってください。';
+      } else {
+        hits = await ref.read(regionServiceProvider).search(r, pasted?.query ?? q);
+      }
     } catch (e) {
       error = e is RegionException ? e.message : '検索できませんでした。もう一度お試しください。';
     }
@@ -279,7 +295,7 @@ class _SearchPanelState extends ConsumerState<SearchPanel> {
       '駅・施設・住所',
       TextField(
         textInputAction: TextInputAction.search,
-        decoration: const InputDecoration(helperText: '例：札幌駅、大阪城、海老名SA、船橋市湊町。都市圏ごとに探せます。', helperMaxLines: 2),
+        decoration: const InputDecoration(helperText: '例：札幌駅、大阪城、海老名SA、船橋市湊町。都市圏ごとに探せます。ほかの地図のリンクや座標、計画のリンクも貼れます。', helperMaxLines: 3),
         onChanged: (s) => q = s.trim(),
         onSubmitted: (_) => _find(),
       ),

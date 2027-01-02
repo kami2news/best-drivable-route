@@ -46,7 +46,7 @@ class Regions {
   }
 
   /// 地点の並びに要る都市圏。1 つで足りればそれだけ、足りなければ地点ごとに選ぶ。どこにも入らない地点は outside
-  ({List<Region> regions, List<LonLat> outside}) forPoints(List<LonLat> points) {
+  ({List<Region> regions, List<LonLat> outside}) forPoints(List<LonLat> points, {bool other = false}) {
     final hit = [for (final p in points) at(p)];
     final inside = hit.where((a) => a.isNotEmpty).toList();
     final outside = [
@@ -55,7 +55,10 @@ class Regions {
     ];
     final both = inside.isEmpty ? <Region>[] : inside.first.where((r) => inside.every((a) => a.contains(r))).toList();
     int rank(Region r) => inside.fold(0, (s, a) => s + a.indexOf(r));
-    final one = both.isEmpty ? null : both.reduce((a, b) => rank(b) < rank(a) ? b : a);
+    final first = both.isEmpty ? null : both.reduce((a, b) => rank(b) < rank(a) ? b : a);
+    // other: 2 つの都市圏に入るときの、もう片方（DEC-091）
+    final rest = both.where((r) => r != first).toList();
+    final one = other && rest.isNotEmpty ? rest.reduce((a, b) => rank(b) < rank(a) ? b : a) : first;
     if (one != null) return (regions: [one], outside: outside);
     final regions = <Region>[];
     for (final a in inside) {

@@ -9,7 +9,7 @@ import { loadRegionChunks } from '../app/loader.js';
 import { applyClosures, closedOn, closureKey } from '../prep/closures.js';
 import { removeGone } from '../app/loader.js';
 import { REGIONS } from '../app/regions.js';
-import { planTrip } from '../app/trip.js';
+import { closerTrip, needsWider, planTrip } from '../app/trip.js';
 import { RoadGraph, DEFAULT_VEHICLE } from '../engine/index.js';
 import { linkTimeS } from '../engine/scoring.js';
 
@@ -143,6 +143,19 @@ test('実データ: 閉鎖で道が限られる集落にも着く。範囲の端
   const r = planTrip(net, ...pts, DEFAULT_VEHICLE, {}, { traffic: 'free' });
   assert.ok(r.res.ok && r.snap.to < 400, `${r.snap.to}`);
   await assert.rejects(loadRegionChunks([{ lon: 136.4893, lat: 35.4919 }, { lon: 136.49, lat: 35.5146 }], { fetchFn, base: new URL('../', import.meta.url).href }), /道路データがありません/);
+});
+
+test('実データ: 閉鎖の周りで離れた道に着くときは、さらに広く読む。境目ではもう片方の都市圏でも試す（DEC-091）', async () => {
+  const date = new Date('2027-01-15T10:00:00+09:00'), go = async (a, b, wide) => {
+    const pts = [{ lon: a[1], lat: a[0] }, { lon: b[1], lat: b[0] }], net = await loadRegionChunks(pts, { fetchFn, base: new URL('../', import.meta.url).href, date, wide });
+    net.graph = new RoadGraph(net.area); net.wide = wide;
+    return { net, trip: planTrip(net, ...pts, DEFAULT_VEHICLE, {}, { traffic: 'free' }) };
+  };
+  for (const [a, b] of [[[35.2032, 136.3189], [35.2249, 136.3856]], [[38.8893, 140.7667], [38.8564, 140.7137]]]) {
+    const one = await go(a, b, 1), two = await go(a, b, 2);
+    assert.ok(needsWider(one.net, one.trip) && !needsWider(two.net, two.trip));
+    assert.ok(closerTrip(one.trip, two.trip) && Math.max(two.trip.snap.from, two.trip.snap.to) < 500);
+  }
 });
 
 test('冬期閉鎖の表: 奥琵琶湖パークウェイは閉まり、海津大崎の県道557号は閉めない（DEC-089）', () => {

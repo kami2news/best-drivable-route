@@ -8,7 +8,7 @@ import { REGIONS, nearestRegion, outlineOf, regionById, regionNames, regionsAt, 
 import { signName, signUrl } from './signs.js';
 import { driveLabels } from './drivelabels.js';
 import { unpackSigns } from '../prep/roadsigns.js';
-import { planTripAsync, closuresBetween, needsWider } from './trip.js';
+import { planTripAsync, closuresBetween, closerTrip, needsWider } from './trip.js';
 import { MAX_VIAS, STAY_MIN, tradeoff, legsOf, timetable, darkDrive, bestOrder, stopGroups, parsePlace, encodePlan, decodePlan } from './plan.js';
 import { closureKey } from '../prep/closures.js';
 import { TRAFFIC_PERIODS, isRestDay, periodAt } from '../prep/traffic.js';
@@ -227,12 +227,13 @@ function useHere() {
 const covers = (outer, inner) => outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3];
 
 /** date: 走る日時。閉まっている道が変わるときは読み直す（DEC-090） */
-async function ensureNetwork(points, wide = false, date = new Date()) {
+async function ensureNetwork(points, wide = 0, date = new Date()) {
   const { regions, outside } = regionsFor(points), across = regions.length !== 1 || outside.length > 0;
   // 都市圏の中は、読んだ範囲に入っていれば使い回す。都市圏をまたぐときは、読んだ地点と都市圏が同じときだけ
   const near = (p) => state.net.points.some((q) => Math.hypot((p.lon - q.lon) * 91000, (p.lat - q.lat) * 111000) < 500);
-  if (!wide && state.net && closureKey(state.net.closureTables, state.net.date) === closureKey(state.net.closureTables, date) && (across ? !!state.net.regions && regions.every((r) => state.net.regions.includes(r.id)) && points.every(near)
-    : state.net.region === regions[0].id && covers(state.net.bbox, boundsFor(points, 500, regions[0])))) return state.net;
+  const same = state.net?.wide && state.net.points.length === points.length && points.every((p, i) => p.lon === state.net.points[i].lon && p.lat === state.net.points[i].lat); // 広く読んだときは、同じ地点なら使い回す
+  if (!wide && state.net && closureKey(state.net.closureTables, state.net.date) === closureKey(state.net.closureTables, date) && (same || (across ? !!state.net.regions && regions.every((r) => state.net.regions.includes(r.id)) && points.every(near)
+    : state.net.region === regions[0].id && covers(state.net.bbox, boundsFor(points, 500, regions[0]))))) return state.net;
   state.loading = { msg: '準備中', ratio: 0.05 };
   render();
   const onProgress = (msg, ratio) => { state.loading = { msg, ratio }; renderProgress(); };
@@ -340,7 +341,7 @@ async function findRoutes() {
   let stale = false;
   try {
     let start = planStart();
-    let net = await ensureNetwork(points, false, start);
+    let net = await ensureNetwork(points, 0, start);
     if (points.some((p) => isAreaLabel(p.label))) net.areas = await loadServiceAreas(BASE).catch(() => null);
     if (isStale()) throw new Stale();
     state.loading = { msg: '経路を計算中', ratio: 0.5, eta: null };
@@ -350,11 +351,17 @@ async function findRoutes() {
     const go = () => planTripAsync(net, state.from, state.to, vehicle(), { ...DEFAULT_OPTIONS, ...(state.useTime ? { departAt: hhmm(start) } : {}) }, { traffic, vias: state.vias },
       stepper(isStale, (done, total, eta) => { state.loading = { msg: '経路を計算中', ratio: 0.5 + (0.48 * done) / total, eta }; renderProgress(); }));
     let trip = await go();
-    if (needsWider(net, trip)) { const areas = net.areas; net = await ensureNetwork(points, true, start); net.areas = areas; trip = await go(); }
+    // 閉鎖の周りで、地点から離れた道に着くとき: 読む範囲を 2 段階で広げ、いちばん近くに着く結果を使う（DEC-091）
+    let best = { net, trip };
+    while (needsWider(net, trip)) {
+      const areas = net.areas; net = await ensureNetwork(points, +(net.wide ?? 0) + 1, start); net.areas = areas; trip = await go();
+      if (closerTrip(best.trip, trip)) best = { net, trip };
+    }
+    if (net !== best.net) { ({ net, trip } = best); state.net = net; }
     // 着く時刻から決めるとき: 出る時刻は経路が決まるまで見込みなので、3 分より違えば、求めた時刻で規制を見直す（DEC-080）
     if (state.when.kind === 'arrive' && state.useTime && trip.res.ok) {
       const real = new Date(Math.max(Date.now(), state.when.at.getTime() - trip.res.candidates[0].timeS * 1000 - state.vias.reduce((t, v) => t + v.stayMin, 0) * 60000));
-      if (Math.abs(real - start) > 180000) { start = real; const areas = net.areas; net = await ensureNetwork(points, false, start); net.areas = areas; trip = await go(); }
+      if (Math.abs(real - start) > 180000) { start = real; const areas = net.areas; net = await ensureNetwork(points, 0, start); net.areas = areas; trip = await go(); }
     }
     const { res, snap, facility } = trip;
     state.closed = { at: trip.closedAt?.to ?? trip.closedAt?.from ?? null, between: [...new Set(points.slice(1).flatMap((p, i) => closuresBetween(net, points[i], p)))] };

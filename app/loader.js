@@ -554,7 +554,7 @@ const stopOutside = () => stop(`使えるのは${regionNames()}と、それを�
  * @returns {Promise<{area, bbox, origin, stats}>}
  */
 export async function loadRegionChunks(points, opt = {}) {
-  const { regions, outside } = regionsFor(points);
+  const { regions, outside } = regionsFor(points, opt.wide === 2); // wide: 0〜2。2 では、境目ならもう片方の都市圏のデータで試す（DEC-091）
   if (!regions.length) stopOutside();
   if (regions.length > 1 && regions.some((r) => r.id === 'sapporo')) stop('北海道と本州は道路でつながっていません。フェリーに乗る港までと、降りた港からの 2 回に分けて探してください。');
   const ctx = { fetchFn: opt.fetchFn ?? fetchData, base: opt.base ?? (typeof location !== 'undefined' ? location.href : 'http://localhost/'), say: opt.onProgress ?? (() => {}), opt };
@@ -573,7 +573,7 @@ function finishNet({ nodes, links, pois, name, note, bbox, origin, traffic, clos
 }
 
 /** 閉鎖で回り込むときに、地点のまわりの細かい道を読む範囲。3 km では、山の中の集落から幹線までの道が途中で切れることがある（DEC-090） */
-const WIDE_NEAR_M = 8000;
+const WIDE_NEAR_M = [3000, 8000, 14000];
 
 /** 1 つの都市圏の、地点のまわりの道路網。far: 都市圏をまたぐときの { keepMain: 読む幹線の区画を選ぶ関数 } */
 async function loadPart(region, points, { fetchFn, base, say, opt }, far = null) {
@@ -584,7 +584,7 @@ async function loadPart(region, points, { fetchFn, base, say, opt }, far = null)
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (have.has(`${x}-${y}`)) out.push(`${x}-${y}`);
     return out;
   };
-  const have = new Set(index.chunks), near = () => [...new Set(points.flatMap((p) => keysIn(index.z, boundsFor([p], opt.wide ? WIDE_NEAR_M : 3000, region), have)))];
+  const have = new Set(index.chunks), near = () => [...new Set(points.flatMap((p) => keysIn(index.z, boundsFor([p], WIDE_NEAR_M[+(opt.wide ?? 0)], region), have)))];
   let keys = far ? near() : keysIn(index.z, bbox, have), mainKeys = [];
   if (opt.wide && !far) keys = [...new Set([...keys, ...near()])];
   // 遠くへの経路（DEC-029・032）: 細かい区画が多すぎるときは、出発地・目的地の近く（3 km）だけ細かい区画を読み、間は幹線だけの区画を読む。

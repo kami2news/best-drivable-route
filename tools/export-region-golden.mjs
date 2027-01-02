@@ -51,6 +51,7 @@ const LINK = {
   形: (l) => [(l.shape ?? []).length, ...(l.shape ?? []).flat().map((v) => Math.round(v * 10)), n(l.curveRadiusM), n(l.gradePct)],
   料金: (l) => [b(l.tollRoad), s(l.tollSys)],
   規制: (l) => [b(l.restrictions?.noEntry), (l.regulations ?? []).length, (l.timeRules ?? []).length, s(l.seasonal)],
+  大きさの制限: (l) => [n(l.restrictions?.maxWidthM), n(l.restrictions?.maxHeightM), n(l.restrictions?.maxLengthM)],
   横道の印: (l) => [b(l.jog)],
   混雑: (l) => [n(l.trafficS)],
 };

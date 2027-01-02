@@ -48,6 +48,7 @@ final Map<String, List<Object> Function(J)> linkItems = {
   '形': (l) => [len(l['shape']), for (final q in (l['shape'] as List?) ?? []) for (final v in q as List) jsRound((v as num) * 10), n(l['curveRadiusM']), n(l['gradePct'])],
   '料金': (l) => [b(l['tollRoad']), s(l['tollSys'])],
   '規制': (l) => [b((l['restrictions'] as Map?)?['noEntry']), len(l['regulations']), len(l['timeRules']), s(l['seasonal'])],
+  '大きさの制限': (l) => [for (final k in const ['maxWidthM', 'maxHeightM', 'maxLengthM']) n((l['restrictions'] as Map?)?[k])],
   '横道の印': (l) => [b(l['jog'])],
   '混雑': (l) => [n(l['trafficS'])],
 };
@@ -151,6 +152,7 @@ void main() {
     expect(closedOn(it, DateTime.parse('2026-12-25T11:59:00+09:00')), isNull);
     expect(closedOn(it, DateTime.parse('2026-12-25T12:00:00+09:00')), (label: '12/25〜4/23 冬期閉鎖', until: '4/23', estimated: false));
     expect(closedOn(it, DateTime.parse('2028-02-01T00:00:00+09:00'))!.estimated, isTrue);
+    expect(closedOn({...it, 'kind': 'closed'}, DateTime.parse('2026-12-26T00:00:00+09:00'))!.label, '12/25〜4/23 通行止め');
   });
 
   test('混雑: 路線の見出しと時間帯（祝日・年末年始は平日の朝夕にしない、DEC-060）', () {

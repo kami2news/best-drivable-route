@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:navi/senyo/host_io.dart';
 import 'package:navi/senyo/senyo_map.dart';
 import 'package:navi/senyo/tiles.dart';
+import 'package:navi/ui/senyo_view.dart';
 
 List<int> varint(int v) => [for (; v >= 128; v ~/= 128) v % 128 + 128, v];
 List<int> dir(List<List<int>> e) {
@@ -184,4 +185,13 @@ void main() {
       expect('${(j['sources'] as Map)['base']['attribution']}', contains('OpenStreetMap'));
     });
   }
+
+  test('凡例の色は、スタイルの線の色と同じ（DEC-074）', () {
+    for (final (name, c) in [('plan-day', SenyoColors.day), ('drive-day', SenyoColors.day), ('plan-night', SenyoColors.night), ('drive-night', SenyoColors.night)]) {
+      final layers = (jsonDecode(File('assets/map/$name.json').readAsStringSync()) as Map)['layers'] as List;
+      String color(String id) => ((layers.firstWhere((l) => (l as Map)['id'] == id) as Map)['paint'] as Map)['line-color'] as String;
+      String hex(dynamic v) => '#${(v.toARGB32() as int).toRadixString(16).substring(2)}';
+      expect([hex(c.route), hex(c.alternative), hex(c.narrow)], [color('nav-route'), color('nav-alts'), color('nav-narrow')]);
+    }
+  });
 }

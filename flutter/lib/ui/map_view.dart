@@ -1,4 +1,5 @@
 // 道路網の地図（app/app.js の mapSvg と同じ描き方）。指で拡大・移動でき、地図で選ぶエリアでは押した所のいちばん近い交差点を選ぶ。
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -8,13 +9,14 @@ import '../engine/core.dart';
 import '../engine/router.dart';
 import '../engine/scoring.dart';
 import '../guide/controller.dart';
-import '../km1/km1_icons_b.dart';
 import '../km1/km1_theme.dart';
 import '../km1/km1_widgets.dart';
 import '../region/search.dart';
 import '../region/util.dart';
+import '../senyo/senyo_map.dart';
 import '../state.dart';
 import 'road_info_view.dart';
+import 'senyo_view.dart';
 
 class MapView extends ConsumerStatefulWidget {
   const MapView({super.key, required this.st});
@@ -51,9 +53,9 @@ class _MapViewState extends ConsumerState<MapView> {
   }
 
   /// 押した場所を、出発地・寄る所・目的地にするボタン（都市圏）
-  List<Widget> Function(BuildContext) _choose(NaviState st, Offset at, List<double> origin, J? road) {
-    final lon = origin[0] + at.dx / mLonAt(origin[1]), lat = origin[1] + at.dy / mLat, name = road?['name'] as String?;
-    final p = GeoPlace(name == null || name.isEmpty ? '地図で選んだ地点' : '$nameの地点', '地図で選んだ場所（北緯 ${lat.toStringAsFixed(4)}、東経 ${lon.toStringAsFixed(4)}）', lon, lat);
+  List<Widget> Function(BuildContext) _choose(NaviState st, double lon, double lat, J? road) {
+    final name = road?['name'] as String?;
+    final p = GeoPlace(name == null || name.isEmpty ? '地図で選んだ地点' : '$nameの地点', '$pickedOnMap（北緯 ${lat.toStringAsFixed(4)}、東経 ${lon.toStringAsFixed(4)}）', lon, lat);
     return (ctx) => [
       for (final (role, text) in [if (st.geoVias.length < maxVias) ('via', 'ここに寄る'), ('dest', '目的地にする'), ('origin', '出発地にする')])
         OutlinedButton(
@@ -66,6 +68,38 @@ class _MapViewState extends ConsumerState<MapView> {
     ];
   }
 
+  SenyoStatus _senyo = SenyoStatus.loading;
+  bool _senyoOnce = false; // 一度は読めたか。読めたあとの失敗は、部品の中でまた読めるようになる
+  int _senyoTry = 0;
+  Timer? _senyoRetry;
+
+  void _onSenyo(SenyoStatus s) {
+    setState(() => _senyo = s);
+    _senyoRetry?.cancel();
+    if (s == SenyoStatus.ready) _senyoOnce = true;
+    if (s != SenyoStatus.failed || _senyoOnce) return;
+    // 開けなかったときは、間をあけて作り直す（1 分から倍に、30 分まで）
+    _senyoRetry = Timer(Duration(minutes: math.min(1 << math.min(_senyoTry, 5), 30)), () {
+      if (!mounted) return;
+      setState(() {
+        _senyoTry++;
+        _senyo = SenyoStatus.loading;
+      });
+    });
+  }
+
+  /// 専用マップを押した: 近くの道路の情報と、その場所を地点にするボタンを出す
+  void _tapSenyo(SenyoTap t) {
+    final st = widget.st, o = st.trip?.origin, driving = ref.read(driveProvider) != null;
+    final [lon, lat] = t.at;
+    final link = o == null ? null : _Fit.metres.nearestLink(st.graph, Offset((lon - o[0]) * mLonAt(o[1]), -(lat - o[1]) * mLat), t.reach);
+    final free = !driving && (st.screen == Screen.compare || st.screen == Screen.search);
+    if (link == null && !free) return;
+    final route = st.screen == Screen.guide || st.screen == Screen.arrive ? st.guide?.route : (st.stale ? null : st.selectedRoute);
+    final dir = link == null ? null : route?.r.arcs.where((a) => a.linkId == link['id']).firstOrNull?.dir;
+    showRoadSheet(context, link, st.vehicle, st.b.params, dir: dir, actions: free ? _choose(st, lon, lat, link) : null);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -74,6 +108,7 @@ class _MapViewState extends ConsumerState<MapView> {
 
   @override
   void dispose() {
+    _senyoRetry?.cancel();
     ctl.dispose();
     _zoom.dispose();
     _me.dispose();
@@ -88,6 +123,40 @@ class _MapViewState extends ConsumerState<MapView> {
 
   @override
   Widget build(BuildContext context) {
+    final st = widget.st;
+    if (!ref.watch(senyoOnProvider) || !senyoCovers(st)) {
+      _senyo = SenyoStatus.loading;
+      _senyoOnce = false;
+      _senyoRetry?.cancel();
+      return _schematic(context);
+    }
+    // 専用マップの用意ができるまでと、読めないときは、模式図を上に重ねる
+    final ready = _senyo == SenyoStatus.ready, behind = !(ModalRoute.isCurrentOf(context) ?? true);
+    return Stack(
+      children: [
+        Positioned.fill(child: SenyoView(key: ValueKey(_senyoTry), st: st, onTap: _tapSenyo, onStatus: _onSenyo)),
+        if (ready && st.graph.nodes.isNotEmpty) Positioned(top: Km1Space.sm, right: Km1Space.sm, child: OverMap(child: _Legend(st: st, colors: SenyoColors.of(context)))),
+        if (ready) Positioned(
+            left: 0,
+            bottom: 28, // 右下に、地図そのものの出典が出る
+            right: Km1Space.xxl,
+            child: IgnorePointer(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ColoredBox(
+                  color: context.km1.surface.withValues(alpha: 0.8),
+                  child: const Padding(padding: EdgeInsets.symmetric(horizontal: Km1Space.xs), child: _Attribution(senyoAttribution)),
+                ),
+              ),
+            ),
+          ),
+        if (!ready && (st.graph.nodes.isNotEmpty || _senyo == SenyoStatus.failed)) Positioned.fill(child: OverMap(child: _schematic(context))),
+        if (behind) const Positioned.fill(child: OverMap(child: SizedBox.expand())), // 上に出ている板を押したとき、Web で地図が反応しないように
+      ],
+    );
+  }
+
+  Widget _schematic(BuildContext context) {
     final st = widget.st;
     _area = st.area;
     final driving = ref.watch(driveProvider.select((v) => v != null));
@@ -143,7 +212,7 @@ class _MapViewState extends ConsumerState<MapView> {
                         final o = st.trip?.origin, free = o != null && !driving && (st.screen == Screen.compare || st.screen == Screen.search);
                         if (link == null && !free) return;
                         final onRoute = sel?.r.arcs.where((a) => a.linkId == link?['id']).firstOrNull;
-                        showRoadSheet(context, link, st.vehicle, st.b.params, dir: onRoute?.dir, actions: free ? _choose(st, fit.at(e.localPosition), o, link) : null);
+                        showRoadSheet(context, link, st.vehicle, st.b.params, dir: onRoute?.dir, actions: free ? _choose(st, o[0] + fit.at(e.localPosition).dx / mLonAt(o[1]), o[1] + fit.at(e.localPosition).dy / mLat, link) : null);
                       },
                       child: ValueListenableBuilder<Set<String>>(
                         valueListenable: pickedRoad,
@@ -166,18 +235,10 @@ class _MapViewState extends ConsumerState<MapView> {
             ),
             Positioned(left: Km1Space.sm, bottom: Km1Space.xs, right: Km1Space.sm, child: _Attribution(st.def.attribution)),
             if (driving && !_follow)
-              Positioned(
-                left: Km1Space.sm,
-                top: Km1Space.sm,
-                child: FilledButton.icon(
-                  onPressed: () {
-                    setState(() => _follow = true);
-                    _track(ref.read(driveProvider));
-                  },
-                  icon: Km1BIcon(Km1BIconName.location, size: Km1Size.iconSm, color: c.onBrand),
-                  label: const Text('現在地に合わせる'),
-                ),
-              ),
+              FollowButton(() {
+                setState(() => _follow = true);
+                _track(ref.read(driveProvider));
+              }),
             Positioned(
               top: Km1Space.sm,
               right: Km1Space.sm,
@@ -241,8 +302,9 @@ class _Attribution extends StatelessWidget {
 }
 
 class _Legend extends StatelessWidget {
-  const _Legend({required this.st});
+  const _Legend({required this.st, this.colors});
   final NaviState st;
+  final SenyoColors? colors; // 専用マップの線の色。なければ模式図の色
   @override
   Widget build(BuildContext context) {
     final c = context.km1;
@@ -265,9 +327,10 @@ class _Legend extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          row(c.brand, '選んだ経路'),
-          if (st.screen == Screen.compare) row(c.brandStroke, 'ほかの候補', dash: true),
-          if (st.showNarrow) ...[row(c.warningInk, '狭路 L2'), row(c.danger, '狭路 L3'), row(c.dangerInk, '狭路 L4'), row(c.ink, '狭路 L5')],
+          row(colors?.route ?? c.brand, '選んだ経路'),
+          if (st.screen == Screen.compare) row(colors?.alternative ?? c.brandStroke, 'ほかの候補', dash: colors == null),
+          if (st.showNarrow && colors != null) row(colors!.narrow, '狭い道（L2〜L5）'),
+          if (st.showNarrow && colors == null) ...[row(c.warningInk, '狭路 L2'), row(c.danger, '狭路 L3'), row(c.dangerInk, '狭路 L4'), row(c.ink, '狭路 L5')],
           if (!st.def.metro) row(c.inkSecondary, '幅員不明', dash: true),
         ],
       ),
@@ -302,6 +365,7 @@ class _Fit {
   _Fit(this.minX, this.maxY, this.scale, this.ox, this.oy, this.k);
   final double minX, maxY, scale, ox, oy, k;
 
+  static final metres = _Fit(0, 0, 1, 0, 0, 1); // 道路網の座標のまま（y だけ下向き）測る
   static _Fit of(RoadGraph g, Size size, bool roomRight) {
     var x0 = double.infinity, x1 = -double.infinity, y0 = double.infinity, y1 = -double.infinity;
     for (final n in g.nodes.values) {

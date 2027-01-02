@@ -1,5 +1,6 @@
 // 都市圏の行程（app/live.js の tourCard・tourAlerts・orderHtml、DEC-036）: いつ走るか・寄る所にいる時間・着く時刻・夜の運転・回る順番
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../guide/plan.dart';
@@ -79,6 +80,8 @@ class PlanSection extends ConsumerWidget {
           ),
         ..._order(c, n),
       ],
+      const SizedBox(height: Km1Space.sm),
+      _ShareButton(() => n.shareLink),
     ]);
   }
 
@@ -140,6 +143,39 @@ class PlanSection extends ConsumerWidget {
 }
 
 /// いつ走るか（いま・出る時刻・着く時刻）と、その日時
+/// 計画のリンクをコピーする。コピーできない端末では、リンクをそのまま出す
+class _ShareButton extends StatefulWidget {
+  const _ShareButton(this.link);
+  final String Function() link;
+  @override
+  State<_ShareButton> createState() => _ShareButtonState();
+}
+
+class _ShareButtonState extends State<_ShareButton> {
+  String? shown;
+  Future<void> _copy() async {
+    final link = widget.link();
+    String? left;
+    try {
+      await Clipboard.setData(ClipboardData(text: link));
+    } catch (_) {
+      left = link;
+    }
+    if (!mounted) return;
+    setState(() => shown = left);
+    if (left == null) say(context, '計画のリンクをコピーしました。');
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      TextButton.icon(onPressed: _copy, icon: const Km1BIcon(Km1BIconName.link, size: Km1Size.iconSm), label: const Text('計画のリンクをコピー')),
+      if (shown != null) ...[const Hint('コピーできませんでした。次のリンクを選んで写してください。'), SelectableText(shown!)],
+    ],
+  );
+}
+
 class _WhenField extends ConsumerStatefulWidget {
   const _WhenField({required this.st});
   final NaviState st;

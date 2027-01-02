@@ -12,6 +12,7 @@ import 'engine/core.dart';
 import 'engine/router.dart';
 import 'engine/scoring.dart';
 import 'guide/plan.dart';
+import 'guide/share.dart';
 import 'region/job.dart';
 import 'region/regions.dart';
 import 'region/search.dart';
@@ -394,6 +395,24 @@ class NaviStore extends Notifier<NaviState?> {
         _geo(to: p);
     }
     if (s.geoFrom != null && s.geoTo != null) decide();
+  }
+
+  /// いまの計画を、ほかの端末で開くリンク（DEC-093）
+  String get shareLink => planLink((from: s.geoFrom, vias: s.geoVias, to: s.geoTo!, when: s.when));
+
+  /// 計画のリンクを開く。読めないか、使える範囲の外の地点があれば、何も変えずにその理由を返す
+  Future<String?> openPlan(String text) async {
+    final p = decodePlan(text);
+    if (p == null) return '計画のリンクを読めませんでした。';
+    final sv = ref.read(regionServiceProvider), seq = ++_seq;
+    final points = [for (final x in [?p.from, ...p.vias, p.to]) await sv.withSides(x)];
+    if (seq != _seq) return null; // 読んでいる間に、ほかの操作をした
+    if (points.any((x) => x.sides == null && s.b.regions.at(x).isEmpty)) return 'この計画には、使える範囲の外の場所があります。';
+    final has = p.from != null;
+    state = s.copyWith(geoFrom: has ? points.first : null, when: p.when);
+    _geo(to: points.last, vias: points.sublist(has ? 1 : 0, points.length - 1), pick: has ? 'dest' : 'origin');
+    if (has) decide();
+    return null;
   }
 
   /// 寄る所にいる時間。「通るだけ」との切り替えは出られる向きが変わり、時間の違いでもそのあとの道の規制の時間が変わるので、経路も出し直す（DEC-080）

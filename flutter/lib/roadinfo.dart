@@ -11,12 +11,14 @@ const roadClassLabel = {
   'municipal': '市区町村道（幹線）', 'residential': '生活道路', 'alley': '路地',
 };
 const levelText = ['余裕あり', '問題なし', 'やや狭い', 'すれ違い困難', '非常に狭い', '通れないおそれ'];
+const _narrowPlace = {3: 'すれ違い困難な', 4: '非常に狭い', 5: '通れないおそれのある'};
 const _srcLabel = {
   'OSM': 'OpenStreetMap', 'JARTIC': 'JARTIC 交通規制情報', 'DEM5A': '国土地理院 5m 標高（計算）', 'DEM10B': '国土地理院 10m 標高（計算）',
   'GSI': '国土地理院 道路中心線', 'shape': '道路の形から推定',
 };
 String srcLabel(String? k) => k == null ? '' : (_srcLabel[k] ?? k);
 final _generic = RegExp(r'^(市道|道路|県道|国道|高速道路)$');
+String _num(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
 String _r1(double v) {
   final x = (v * 10).round() / 10;
   return x == x.roundToDouble() ? x.toInt().toString() : x.toString();
@@ -109,6 +111,12 @@ RoadInfo roadInfo(J l, Vehicle v, J params, {String? dir}) {
     for (final r in jList(l['regulations']))
       if (r['vehicleSpecific'] == true) '${r['kind']}${r['windows'] != null ? '（${r['windows']}）' : ''}',
   };
+  // 車の大きさの制限（DEC-086）
+  final rs = jOf(l['restrictions']) ?? const {};
+  final lim = [('maxWidthM', '車幅', v.widthM), ('maxHeightM', '高さ', v.heightM), ('maxLengthM', '長さ', v.lengthM)].where((e) => isNum(rs[e.$1])).toList();
+  if (lim.isNotEmpty) {
+    rows.add(InfoRow('limits', '大きさの制限', lim.map((e) => '${e.$2} ${_num(d(rs[e.$1]))} m まで').join('、'), note: srcLabel('OSM'), tone: lim.any((e) => e.$3 > d(rs[e.$1])) ? 'danger' : 'warning'));
+  }
   if (regs.isNotEmpty) rows.add(InfoRow('regs', '規制', regs.join('、'), note: srcLabel('JARTIC'), tone: 'warning'));
   final grade = numOrNull(l['gradePct']);
   final g = gradeText(grade, dir);
@@ -120,20 +128,21 @@ RoadInfo roadInfo(J l, Vehicle v, J params, {String? dir}) {
   final lc = (l['levelCrossings'] as List?)?.length ?? 0;
   if (lc > 0) rows.add(InfoRow('crossing', '踏切', '$lc か所', note: srcLabel('OSM'), tone: 'warning'));
   rows.add(InfoRow('length', 'この区間の長さ', '${d(l['lengthM']).round()} m'));
-  final mine = classOfWidth(v.widthM).id;
+  final mine = classOfWidth(v.widthM).id, over = lim.any((e) => e.$3 > d(rs[e.$1])); // 大きさの制限で通れない（DEC-087）
+  bool tooWide(String id) => id == mine ? over : isNum(rs['maxWidthM']) && vehicleClasses[id]!.judgeWidthM > d(rs['maxWidthM']);
   final stored = jOf(l['classLevels']);
   final classes = [
     for (final id in classOrder)
       () {
         final cw = stored != null && stored['version'] == params['version'] && stored[id] != null ? _wr(jOf(stored[id])!, id) : resolveWidthByClass(l, id, params);
-        return ClassRow(id, vehicleClasses[id]!.label, cw.level, cw.hardBlocked ? '入れない' : levelText[cw.level], id == mine, cw.hardBlocked);
+        return ClassRow(id, vehicleClasses[id]!.label, cw.level, cw.hardBlocked ? '入れない' : tooWide(id) ? (id == mine ? '制限で通れない' : '制限あり') : levelText[cw.level], id == mine, cw.hardBlocked || tooWide(id));
       }(),
   ];
   final notes = <String>[];
   if (w.status == 'unknown') notes.add('道幅のデータがない区間です。実際より狭めに見て経路を決めています。');
   final missing = [if (grade == null) '坂', if (cr == null) 'カーブ', if (sp == null) '最高速度'];
   if (missing.isNotEmpty) notes.add('${missing.join('・')}はデータがありません。');
-  return RoadInfo(title: title, ref: ref, classLabel: classLabel, roadClass: l['roadClass'] as String?, level: w.level, levelText: w.hardBlocked ? '入れない' : levelText[w.level], rows: rows, classes: classes, notes: notes);
+  return RoadInfo(title: title, ref: ref, classLabel: classLabel, roadClass: l['roadClass'] as String?, level: w.level, levelText: w.hardBlocked ? '入れない' : over ? '制限で通れない' : levelText[w.level], rows: rows, classes: classes, notes: notes);
 }
 
 WidthRes _wr(J m, String id) => WidthRes(cls: id, status: m['status'] as String? ?? 'measured', level: (m['level'] as num).toInt(), passLevel: (m['passLevel'] as num?)?.toInt(), widthM: numOrNull(m['widthM']), maxM: numOrNull(m['maxM']), hardBlocked: m['hardBlocked'] == true, note: m['note'] as String? ?? '');
@@ -198,7 +207,7 @@ class RoadSection {
   }
 
   List<Caution> get cautions => [
-    if (maxLevel >= 3) Caution('danger', '${levelText[maxLevel]}の所あり（${(narrowM / 10).round() * 10} m）') else if (maxLevel == 2) const Caution('warning', 'やや狭い所あり'),
+    if (maxLevel >= 3) Caution('danger', '${_narrowPlace[math.min(maxLevel, 5)]}所あり（${(narrowM / 10).round() * 10} m）') else if (maxLevel == 2) const Caution('warning', 'やや狭い所あり'),
     if (unknownWidthM > lengthM / 2) const Caution('info', '道幅のデータが少ない'),
     if (onewayM > 0) const Caution('info', '一方通行'),
     for (final r in regs) Caution('warning', r),

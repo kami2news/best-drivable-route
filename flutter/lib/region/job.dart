@@ -31,6 +31,8 @@ class TripReply {
   final List<List<int>> groups; // 区間の終わりごとの、寄る所の番号（Trip.groups）
   final List<double> snapViasM;
   final double snapFromM, snapToM;
+  /// 地点から、経路の着く道までの離れ（両端の合計）。経路が出なければ無限大（DEC-091・092）
+  double get gapM => !plan.ok ? double.infinity : closed != null ? 0 : snapFromM + snapToM;
   final Closure? closed;
   final List<Closure> between;
   final bool needsWider;

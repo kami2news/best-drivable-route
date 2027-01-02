@@ -208,5 +208,18 @@ List<J> splitLink(J link, J a, J b, List<(double, J)> cuts) {
     final l = links[id];
     if (l != null) links[id as String] = {...l, 'jog': true};
   }
+  // 車幅・高さ・長さの制限（DEC-086）。[車幅 m, 高さ m, 長さ m]
+  ((json['limits'] as Map?) ?? const {}).forEach((id, v) {
+    final l = links[id], m = v as List;
+    if (l == null) return;
+    links[id as String] = {
+      ...l,
+      'restrictions': <String, dynamic>{
+        ...?(l['restrictions'] as Map?)?.cast<String, dynamic>(),
+        for (final (i, k) in const ['maxWidthM', 'maxHeightM', 'maxLengthM'].indexed)
+          if (m[i] != null) k: m[i],
+      },
+    };
+  });
   return (dropped: dropped, added: dec.links.length, split: split);
 }

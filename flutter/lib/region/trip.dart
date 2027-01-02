@@ -188,7 +188,7 @@ class Trip {
   final List<Closure> between; // 途中で避けた冬期閉鎖の道
 
   /// 冬期閉鎖のせいで経路が出ない・遠くの道に付いたとき、もっと広い範囲を読んで計算し直すか
-  bool needsWider(RegionNet net) => net.closures.isNotEmpty && !net.wide && (!plan.ok || (closedFrom == null && closedTo == null && (from.distM > 1000 || to.distM > 1000)));
+  bool needsWider(RegionNet net) => net.closures.isNotEmpty && net.wide < (net.across ? 1 : 2) && (!plan.ok || (closedFrom == null && closedTo == null && (from.distM > 1000 || to.distM > 1000)));
 }
 
 /// 出発地と目的地の間にあって、いま閉まっている道

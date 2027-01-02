@@ -39,6 +39,8 @@ class Closure {
     final h = date.toUtc().add(const Duration(hours: 9)).hour, a = hours[0] as int, b = hours[1] as int;
     if (!(a > b ? h >= a || h < b : h >= a && h < b)) return null;
   }
+  // 長く閉まっている道は、発表の期限を過ぎても、開いたと確かめるまで閉めておく（DEC-090）
+  if (item['kind'] == 'closed') return t < _at(from, 0) ? null : (label: '${_md(from)}〜${_md(to)} 通行止め', until: _md(to), estimated: t >= _at(to, 0));
   for (var y = 0; y <= 10; y++) {
     if (t >= _at(from, y) && t < _at(to, y)) {
       return (label: '${_md(from)}〜${_md(to)}${hours != null ? 'の夜（${hours[0]} 時〜${hours[1]} 時） 冬期閉鎖' : ' 冬期閉鎖'}', until: _md(to), estimated: y > 0);

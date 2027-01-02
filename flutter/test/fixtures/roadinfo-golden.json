@@ -1481,6 +1481,1002 @@
     "note": "フリード AIR（FF）の諸元。車種を選ぶか、車検証の寸法で上書きしてください。"
    },
    "link": {
+    "id": "s5",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxWidthM": 1.8
+    }
+   },
+   "dir": null,
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 0,
+    "levelText": "余裕あり",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "車幅 1.8 m まで",
+      "note": "OpenStreetMap",
+      "tone": "warning"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": true,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "制限あり",
+      "mine": false,
+      "hardBlocked": true
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "制限あり",
+      "mine": false,
+      "hardBlocked": true
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "standard-freed-class",
+    "name": "標準（フリード級）",
+    "lengthM": 4.31,
+    "widthM": 1.695,
+    "heightM": 1.755,
+    "minTurnRadiusM": 5.2,
+    "note": "フリード AIR（FF）の諸元。車種を選ぶか、車検証の寸法で上書きしてください。"
+   },
+   "link": {
+    "id": "s5",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxWidthM": 1.8
+    }
+   },
+   "dir": "f",
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 0,
+    "levelText": "余裕あり",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "車幅 1.8 m まで",
+      "note": "OpenStreetMap",
+      "tone": "warning"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": true,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "制限あり",
+      "mine": false,
+      "hardBlocked": true
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "制限あり",
+      "mine": false,
+      "hardBlocked": true
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "standard-freed-class",
+    "name": "標準（フリード級）",
+    "lengthM": 4.31,
+    "widthM": 1.695,
+    "heightM": 1.755,
+    "minTurnRadiusM": 5.2,
+    "note": "フリード AIR（FF）の諸元。車種を選ぶか、車検証の寸法で上書きしてください。"
+   },
+   "link": {
+    "id": "s5",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxWidthM": 1.8
+    }
+   },
+   "dir": "r",
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 0,
+    "levelText": "余裕あり",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "車幅 1.8 m まで",
+      "note": "OpenStreetMap",
+      "tone": "warning"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": true,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "制限あり",
+      "mine": false,
+      "hardBlocked": true
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "制限あり",
+      "mine": false,
+      "hardBlocked": true
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "standard-freed-class",
+    "name": "標準（フリード級）",
+    "lengthM": 4.31,
+    "widthM": 1.695,
+    "heightM": 1.755,
+    "minTurnRadiusM": 5.2,
+    "note": "フリード AIR（FF）の諸元。車種を選ぶか、車検証の寸法で上書きしてください。"
+   },
+   "link": {
+    "id": "s6",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxWidthM": 2,
+     "maxHeightM": 1.9
+    }
+   },
+   "dir": null,
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 0,
+    "levelText": "余裕あり",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "車幅 2 m まで、高さ 1.9 m まで",
+      "note": "OpenStreetMap",
+      "tone": "warning"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": true,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "standard-freed-class",
+    "name": "標準（フリード級）",
+    "lengthM": 4.31,
+    "widthM": 1.695,
+    "heightM": 1.755,
+    "minTurnRadiusM": 5.2,
+    "note": "フリード AIR（FF）の諸元。車種を選ぶか、車検証の寸法で上書きしてください。"
+   },
+   "link": {
+    "id": "s6",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxWidthM": 2,
+     "maxHeightM": 1.9
+    }
+   },
+   "dir": "f",
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 0,
+    "levelText": "余裕あり",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "車幅 2 m まで、高さ 1.9 m まで",
+      "note": "OpenStreetMap",
+      "tone": "warning"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": true,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "standard-freed-class",
+    "name": "標準（フリード級）",
+    "lengthM": 4.31,
+    "widthM": 1.695,
+    "heightM": 1.755,
+    "minTurnRadiusM": 5.2,
+    "note": "フリード AIR（FF）の諸元。車種を選ぶか、車検証の寸法で上書きしてください。"
+   },
+   "link": {
+    "id": "s6",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxWidthM": 2,
+     "maxHeightM": 1.9
+    }
+   },
+   "dir": "r",
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 0,
+    "levelText": "余裕あり",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "車幅 2 m まで、高さ 1.9 m まで",
+      "note": "OpenStreetMap",
+      "tone": "warning"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": true,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "standard-freed-class",
+    "name": "標準（フリード級）",
+    "lengthM": 4.31,
+    "widthM": 1.695,
+    "heightM": 1.755,
+    "minTurnRadiusM": 5.2,
+    "note": "フリード AIR（FF）の諸元。車種を選ぶか、車検証の寸法で上書きしてください。"
+   },
+   "link": {
+    "id": "s7",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxHeightM": 2.1,
+     "maxLengthM": 4
+    }
+   },
+   "dir": null,
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 0,
+    "levelText": "制限で通れない",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "高さ 2.1 m まで、長さ 4 m まで",
+      "note": "OpenStreetMap",
+      "tone": "danger"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "制限で通れない",
+      "mine": true,
+      "hardBlocked": true
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "standard-freed-class",
+    "name": "標準（フリード級）",
+    "lengthM": 4.31,
+    "widthM": 1.695,
+    "heightM": 1.755,
+    "minTurnRadiusM": 5.2,
+    "note": "フリード AIR（FF）の諸元。車種を選ぶか、車検証の寸法で上書きしてください。"
+   },
+   "link": {
+    "id": "s7",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxHeightM": 2.1,
+     "maxLengthM": 4
+    }
+   },
+   "dir": "f",
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 0,
+    "levelText": "制限で通れない",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "高さ 2.1 m まで、長さ 4 m まで",
+      "note": "OpenStreetMap",
+      "tone": "danger"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "制限で通れない",
+      "mine": true,
+      "hardBlocked": true
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "standard-freed-class",
+    "name": "標準（フリード級）",
+    "lengthM": 4.31,
+    "widthM": 1.695,
+    "heightM": 1.755,
+    "minTurnRadiusM": 5.2,
+    "note": "フリード AIR（FF）の諸元。車種を選ぶか、車検証の寸法で上書きしてください。"
+   },
+   "link": {
+    "id": "s7",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxHeightM": 2.1,
+     "maxLengthM": 4
+    }
+   },
+   "dir": "r",
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 0,
+    "levelText": "制限で通れない",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "高さ 2.1 m まで、長さ 4 m まで",
+      "note": "OpenStreetMap",
+      "tone": "danger"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "制限で通れない",
+      "mine": true,
+      "hardBlocked": true
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "standard-freed-class",
+    "name": "標準（フリード級）",
+    "lengthM": 4.31,
+    "widthM": 1.695,
+    "heightM": 1.755,
+    "minTurnRadiusM": 5.2,
+    "note": "フリード AIR（FF）の諸元。車種を選ぶか、車検証の寸法で上書きしてください。"
+   },
+   "link": {
     "id": "50235-12765-i-1953#1a628dz",
     "from": "8b3d0.2404g",
     "to": "8b3be.2405v",
@@ -7283,6 +8279,1002 @@
     "note": "メーカー諸元（最大値のグレード、2026-12-01 確認）"
    },
    "link": {
+    "id": "s5",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxWidthM": 1.8
+    }
+   },
+   "dir": null,
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 1,
+    "levelText": "制限で通れない",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "車幅 1.8 m まで",
+      "note": "OpenStreetMap",
+      "tone": "danger"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "制限で通れない",
+      "mine": true,
+      "hardBlocked": true
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "制限あり",
+      "mine": false,
+      "hardBlocked": true
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "toyota-alphard",
+    "name": "トヨタ アルファード",
+    "lengthM": 4.995,
+    "widthM": 1.85,
+    "heightM": 1.945,
+    "minTurnRadiusM": 5.9,
+    "note": "メーカー諸元（最大値のグレード、2026-12-01 確認）"
+   },
+   "link": {
+    "id": "s5",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxWidthM": 1.8
+    }
+   },
+   "dir": "f",
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 1,
+    "levelText": "制限で通れない",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "車幅 1.8 m まで",
+      "note": "OpenStreetMap",
+      "tone": "danger"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "制限で通れない",
+      "mine": true,
+      "hardBlocked": true
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "制限あり",
+      "mine": false,
+      "hardBlocked": true
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "toyota-alphard",
+    "name": "トヨタ アルファード",
+    "lengthM": 4.995,
+    "widthM": 1.85,
+    "heightM": 1.945,
+    "minTurnRadiusM": 5.9,
+    "note": "メーカー諸元（最大値のグレード、2026-12-01 確認）"
+   },
+   "link": {
+    "id": "s5",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxWidthM": 1.8
+    }
+   },
+   "dir": "r",
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 1,
+    "levelText": "制限で通れない",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "車幅 1.8 m まで",
+      "note": "OpenStreetMap",
+      "tone": "danger"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "制限で通れない",
+      "mine": true,
+      "hardBlocked": true
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "制限あり",
+      "mine": false,
+      "hardBlocked": true
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "toyota-alphard",
+    "name": "トヨタ アルファード",
+    "lengthM": 4.995,
+    "widthM": 1.85,
+    "heightM": 1.945,
+    "minTurnRadiusM": 5.9,
+    "note": "メーカー諸元（最大値のグレード、2026-12-01 確認）"
+   },
+   "link": {
+    "id": "s6",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxWidthM": 2,
+     "maxHeightM": 1.9
+    }
+   },
+   "dir": null,
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 1,
+    "levelText": "制限で通れない",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "車幅 2 m まで、高さ 1.9 m まで",
+      "note": "OpenStreetMap",
+      "tone": "danger"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "制限で通れない",
+      "mine": true,
+      "hardBlocked": true
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "toyota-alphard",
+    "name": "トヨタ アルファード",
+    "lengthM": 4.995,
+    "widthM": 1.85,
+    "heightM": 1.945,
+    "minTurnRadiusM": 5.9,
+    "note": "メーカー諸元（最大値のグレード、2026-12-01 確認）"
+   },
+   "link": {
+    "id": "s6",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxWidthM": 2,
+     "maxHeightM": 1.9
+    }
+   },
+   "dir": "f",
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 1,
+    "levelText": "制限で通れない",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "車幅 2 m まで、高さ 1.9 m まで",
+      "note": "OpenStreetMap",
+      "tone": "danger"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "制限で通れない",
+      "mine": true,
+      "hardBlocked": true
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "toyota-alphard",
+    "name": "トヨタ アルファード",
+    "lengthM": 4.995,
+    "widthM": 1.85,
+    "heightM": 1.945,
+    "minTurnRadiusM": 5.9,
+    "note": "メーカー諸元（最大値のグレード、2026-12-01 確認）"
+   },
+   "link": {
+    "id": "s6",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxWidthM": 2,
+     "maxHeightM": 1.9
+    }
+   },
+   "dir": "r",
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 1,
+    "levelText": "制限で通れない",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "車幅 2 m まで、高さ 1.9 m まで",
+      "note": "OpenStreetMap",
+      "tone": "danger"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "制限で通れない",
+      "mine": true,
+      "hardBlocked": true
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "toyota-alphard",
+    "name": "トヨタ アルファード",
+    "lengthM": 4.995,
+    "widthM": 1.85,
+    "heightM": 1.945,
+    "minTurnRadiusM": 5.9,
+    "note": "メーカー諸元（最大値のグレード、2026-12-01 確認）"
+   },
+   "link": {
+    "id": "s7",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxHeightM": 2.1,
+     "maxLengthM": 4
+    }
+   },
+   "dir": null,
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 1,
+    "levelText": "制限で通れない",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "高さ 2.1 m まで、長さ 4 m まで",
+      "note": "OpenStreetMap",
+      "tone": "danger"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "制限で通れない",
+      "mine": true,
+      "hardBlocked": true
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "toyota-alphard",
+    "name": "トヨタ アルファード",
+    "lengthM": 4.995,
+    "widthM": 1.85,
+    "heightM": 1.945,
+    "minTurnRadiusM": 5.9,
+    "note": "メーカー諸元（最大値のグレード、2026-12-01 確認）"
+   },
+   "link": {
+    "id": "s7",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxHeightM": 2.1,
+     "maxLengthM": 4
+    }
+   },
+   "dir": "f",
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 1,
+    "levelText": "制限で通れない",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "高さ 2.1 m まで、長さ 4 m まで",
+      "note": "OpenStreetMap",
+      "tone": "danger"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "制限で通れない",
+      "mine": true,
+      "hardBlocked": true
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "toyota-alphard",
+    "name": "トヨタ アルファード",
+    "lengthM": 4.995,
+    "widthM": 1.85,
+    "heightM": 1.945,
+    "minTurnRadiusM": 5.9,
+    "note": "メーカー諸元（最大値のグレード、2026-12-01 確認）"
+   },
+   "link": {
+    "id": "s7",
+    "from": "a",
+    "to": "b",
+    "name": "市道",
+    "roadClass": "municipal",
+    "lengthM": 120,
+    "speedKmh": 30,
+    "widths": [
+     {
+      "valueM": 6,
+      "source": "テスト",
+      "date": "2026-11-01"
+     }
+    ],
+    "restrictions": {
+     "maxHeightM": 2.1,
+     "maxLengthM": 4
+    }
+   },
+   "dir": "r",
+   "info": {
+    "title": "市区町村道（幹線）",
+    "ref": null,
+    "classLabel": "市区町村道（幹線）",
+    "roadClass": "municipal",
+    "level": 1,
+    "levelText": "制限で通れない",
+    "rows": [
+     {
+      "key": "class",
+      "value": "市区町村道（幹線）",
+      "note": null,
+      "tone": null
+     },
+     {
+      "key": "width",
+      "value": "約 6 m",
+      "note": "テスト",
+      "tone": null
+     },
+     {
+      "key": "limits",
+      "value": "高さ 2.1 m まで、長さ 4 m まで",
+      "note": "OpenStreetMap",
+      "tone": "danger"
+     },
+     {
+      "key": "length",
+      "value": "120 m",
+      "note": null,
+      "tone": null
+     }
+    ],
+    "classes": [
+     {
+      "id": "kei",
+      "label": "軽自動車",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "compact",
+      "label": "小型（5ナンバー）",
+      "level": 0,
+      "text": "余裕あり",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "mid",
+      "label": "普通（全幅 1.80 m まで）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     },
+     {
+      "id": "large",
+      "label": "大型（全幅 1.90 m まで）",
+      "level": 1,
+      "text": "制限で通れない",
+      "mine": true,
+      "hardBlocked": true
+     },
+     {
+      "id": "xlarge",
+      "label": "特大（全幅 1.90 m 超）",
+      "level": 1,
+      "text": "問題なし",
+      "mine": false,
+      "hardBlocked": false
+     }
+    ],
+    "notes": [
+     "坂・カーブ・最高速度はデータがありません。"
+    ]
+   }
+  },
+  {
+   "vehicle": {
+    "id": "toyota-alphard",
+    "name": "トヨタ アルファード",
+    "lengthM": 4.995,
+    "widthM": 1.85,
+    "heightM": 1.945,
+    "minTurnRadiusM": 5.9,
+    "note": "メーカー諸元（最大値のグレード、2026-12-01 確認）"
+   },
+   "link": {
     "id": "50235-12765-i-1953#1a628dz",
     "from": "8b3d0.2404g",
     "to": "8b3be.2405v",
@@ -11634,6 +13626,18 @@
      "dir": "f"
     },
     {
+     "id": "s5",
+     "dir": "f"
+    },
+    {
+     "id": "s6",
+     "dir": "r"
+    },
+    {
+     "id": "s7",
+     "dir": "f"
+    },
+    {
      "id": "50235-12765-i-1953#1a628dz",
      "dir": "f"
     },
@@ -11711,7 +13715,7 @@
      "cautions": [
       {
        "tone": "danger",
-       "text": "すれ違い困難の所あり（120 m）"
+       "text": "すれ違い困難な所あり（120 m）"
       },
       {
        "tone": "info",
@@ -11733,15 +13737,15 @@
     {
      "title": "市区町村道（幹線）",
      "ref": null,
-     "lengthM": 120,
+     "lengthM": 480,
      "maxLevel": 3,
      "facts": [
-      "幅 3.1〜4.6 m"
+      "幅 3.1〜6 m"
      ],
      "cautions": [
       {
        "tone": "danger",
-       "text": "すれ違い困難の所あり（120 m）"
+       "text": "すれ違い困難な所あり（120 m）"
       },
       {
        "tone": "warning",
@@ -11779,7 +13783,7 @@
     {
      "title": "自然公園通り",
      "ref": null,
-     "lengthM": 193.4000000000001,
+     "lengthM": 193.39999999999986,
      "maxLevel": 3,
      "facts": [
       "幅 3〜14.9 m",
@@ -11788,14 +13792,14 @@
      "cautions": [
       {
        "tone": "danger",
-       "text": "すれ違い困難の所あり（10 m）"
+       "text": "すれ違い困難な所あり（10 m）"
       }
      ]
     },
     {
      "title": "生活道路",
      "ref": null,
-     "lengthM": 142.60000000000002,
+     "lengthM": 142.60000000000014,
      "maxLevel": 1,
      "facts": [
       "幅 6〜7 m",
@@ -11833,6 +13837,18 @@
      "dir": "f"
     },
     {
+     "id": "s5",
+     "dir": "f"
+    },
+    {
+     "id": "s6",
+     "dir": "r"
+    },
+    {
+     "id": "s7",
+     "dir": "f"
+    },
+    {
      "id": "50235-12765-i-1953#1a628dz",
      "dir": "f"
     },
@@ -11910,7 +13926,7 @@
      "cautions": [
       {
        "tone": "danger",
-       "text": "すれ違い困難の所あり（120 m）"
+       "text": "すれ違い困難な所あり（120 m）"
       },
       {
        "tone": "info",
@@ -11932,15 +13948,15 @@
     {
      "title": "市区町村道（幹線）",
      "ref": null,
-     "lengthM": 120,
+     "lengthM": 480,
      "maxLevel": 3,
      "facts": [
-      "幅 3.1〜4.6 m"
+      "幅 3.1〜6 m"
      ],
      "cautions": [
       {
        "tone": "danger",
-       "text": "すれ違い困難の所あり（120 m）"
+       "text": "すれ違い困難な所あり（120 m）"
       },
       {
        "tone": "warning",
@@ -11978,7 +13994,7 @@
     {
      "title": "自然公園通り",
      "ref": null,
-     "lengthM": 193.4000000000001,
+     "lengthM": 193.39999999999986,
      "maxLevel": 3,
      "facts": [
       "幅 3〜14.9 m",
@@ -11987,14 +14003,14 @@
      "cautions": [
       {
        "tone": "danger",
-       "text": "すれ違い困難の所あり（10 m）"
+       "text": "すれ違い困難な所あり（10 m）"
       }
      ]
     },
     {
      "title": "生活道路",
      "ref": null,
-     "lengthM": 142.60000000000002,
+     "lengthM": 142.60000000000014,
      "maxLevel": 1,
      "facts": [
       "幅 6〜7 m",

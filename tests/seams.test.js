@@ -96,3 +96,56 @@ test('短い横道の通り抜けは、負荷でも直進と数える: 国道171
   // 印のない所は、これまでどおり
   for (let i = 1; i < arcs.length; i++) if (!arcs[i].link.jog && !arcs[i - 1].link.jog) assert.deepEqual(drivenTurn(g, arcs[i - 1], arcs[i]), classifyTurn(g, arcs[i - 1], arcs[i]));
 });
+
+test('番号のない公道の抜け: 夢洲を南から北へ、夢咲トンネルへ回らずに行ける（DEC-082）', async () => {
+  const { loadRegionChunks } = await import('../app/loader.js'), { planTrip } = await import('../app/trip.js'), { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS } = await import('../engine/index.js');
+  const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+  const pts = [{ lat: 34.64847, lon: 135.39001 }, { lat: 34.7087, lon: 135.453 }], net = await loadRegionChunks(pts, { fetchFn, base: root });
+  net.graph = new RoadGraph(net.area);
+  const { res } = planTrip(net, pts[0], pts[1], DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' }), m = res.candidates.find((c) => c.id === 'recommended').distanceM;
+  assert.ok(m < 12500, `${Math.round(m)} m（足す前は 14.3 km）`);
+});
+
+test('上下に分かれた道: 国道423号 新御堂筋を、両方の向きとも逆走しない（DEC-084）', async () => {
+  const { loadRegionChunks } = await import('../app/loader.js'), { planTrip } = await import('../app/trip.js'), { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS } = await import('../engine/index.js');
+  const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+  const pts = [{ lat: 34.765, lon: 135.497 }, { lat: 34.832, lon: 135.489 }], net = await loadRegionChunks(pts, { fetchFn, base: root });
+  net.graph = new RoadGraph(net.area);
+  for (const [a, b] of [pts, [...pts].reverse()]) {
+    const { res } = planTrip(net, a, b, DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' }), r = res.candidates.find((c) => c.id === 'recommended');
+    // 34.803 より北は、上下が 1 本の中心線で描かれているので、両方向に走れてよい
+    const la = new Map(net.area.nodes.map((n) => [n.id, n.lat])), two = r.arcs.filter((x) => /新御堂筋/.test(x.link.name ?? '') && !x.link.oneway && [x.from, x.to].every((n) => la.get(n) > 34.772 && la.get(n) < 34.803)).reduce((m, x) => m + x.link.lengthM, 0);
+    assert.ok(two < 100, `上下の線が分かれた所で、両方向に走れる新御堂筋 ${Math.round(two)} m（直す前は、南向きに 2.2 km を逆走した）`);
+    assert.ok(r.distanceM < 9500, `${Math.round(r.distanceM)} m`);
+  }
+});
+
+test('本線と側道のつなぎ目: 国道423号 江坂から南へ、遠回りせずに行ける（DEC-085）', async () => {
+  const { loadRegionChunks } = await import('../app/loader.js'), { planTrip } = await import('../app/trip.js'), { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS } = await import('../engine/index.js');
+  const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+  // [出発地, 目的地, 長さの上限 m]。直す前は 9.0 km と 13.9〜16.9 km。2 つめは、両端とも北向きの本線の上なので、折り返す分だけ長い
+  for (const [a, b, max] of [[[34.7773, 135.4960], [34.7830, 135.4972], 3500], [[34.7586, 135.4969], [34.7300, 135.4985], 10000]]) {
+    const pts = [a, b].map(([lat, lon]) => ({ lat, lon })), net = await loadRegionChunks(pts, { fetchFn, base: root });
+    net.graph = new RoadGraph(net.area);
+    const r = planTrip(net, ...pts, DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' }).res.candidates.find((c) => c.id === 'recommended');
+    assert.ok(r.distanceM < max, `${a} → ${b} が ${Math.round(r.distanceM)} m`);
+  }
+});
+
+test('国道・県道を、走る向きにそのまま進める（DEC-088）', async () => {
+  const { loadRegionChunks } = await import('../app/loader.js'), { planTrip } = await import('../app/trip.js'), { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS } = await import('../engine/index.js');
+  const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+  for (const [name, a, b, max] of [ // 直す前は順に 2.1・2.5・1.7・7.7・3.4 km
+    ['国道41号 名古屋', [35.23719, 136.90926], [35.25231, 136.90768], 1900],
+    ['国道24号 久御山', [34.84646, 135.78545], [34.8464, 135.7703], 1550],
+    ['国道230号 札幌', [42.96855, 141.17018], [42.96949, 141.18651], 1620],
+    ['都道308号 葛西', [35.65677, 139.8512], [35.64685, 139.85623], 1700],
+    ['都道316号 品川', [35.61247, 139.75278], [35.62184, 139.75364], 1200],
+    ['県道12号 前原富士線', [33.48843, 130.1779], [33.48308, 130.18336], 1600], // 前の版は 3.9 km
+  ]) {
+    const pts = [a, b].map(([lat, lon]) => ({ lat, lon })), net = await loadRegionChunks(pts, { fetchFn, base: root });
+    net.graph = new RoadGraph(net.area);
+    const r = planTrip(net, ...pts, DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' }).res.candidates.find((c) => c.id === 'recommended');
+    assert.ok(r.distanceM < max, `${name} が ${Math.round(r.distanceM)} m`);
+  }
+});

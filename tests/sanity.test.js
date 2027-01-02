@@ -158,6 +158,14 @@ test('実データ: 閉鎖の周りで離れた道に着くときは、さらに
   }
 });
 
+test('広く読んだ結果は、両端の離れの合計で選ぶ。都市圏をまたぐときは 1 段まで（DEC-092）', () => {
+  const t = (from, to, ok = true) => ({ res: { ok }, snap: { from, to }, closedAt: null }), net = { closures: [{}] };
+  assert.ok(closerTrip(t(1280, 1166), t(1280, 121)) && !closerTrip(t(1280, 121), t(1280, 1166)));
+  assert.ok(closerTrip(t(1, 1, false), t(5000, 5000)) && !closerTrip(t(5000, 5000), t(1, 1, false)));
+  assert.ok(needsWider({ ...net, wide: 1 }, t(0, 1200)) && !needsWider({ ...net, wide: 2 }, t(0, 1200)));
+  assert.ok(needsWider({ ...net, regions: ['a', 'b'] }, t(0, 1200)) && !needsWider({ ...net, regions: ['a', 'b'], wide: 1 }, t(0, 1200)));
+});
+
 test('冬期閉鎖の表: 奥琵琶湖パークウェイは閉まり、海津大崎の県道557号は閉めない（DEC-089）', () => {
   const { items } = JSON.parse(fs.readFileSync(new URL('../data/regions/kansai-closures.json', import.meta.url)));
   const on = (k, d) => items.some((i) => i.name.includes(k) && closedOn(i, new Date(d)));

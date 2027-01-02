@@ -350,7 +350,7 @@ RegionNet _join(NetInput q, List<_Part> parts) {
     p.nodes.clear();
     p.links.clear();
     p.pois.clear();
-    closures.addAll(p.closures);
+    closures.addAll(p.closures.where((c) => !closures.any((x) => x.name == c.name)).toList()); // 境目の道は両方の表にある
   }
   // 片方の都市圏だけで分けてある区間（ID~番号）があれば、分けていない元の区間は使わない
   for (final id in links.keys.toList()) {

@@ -653,7 +653,7 @@ async function loadAcross(regions, points, ctx) {
     for (const [id, l] of part.links) if (!links.has(id)) links.set(id, l.shape?.length ? { ...l, shape: l.shape.map(([x, y]) => [X(x), Y(y)]) } : l);
     for (const [id, p] of part.pois ?? []) if (!pois.has(id)) pois.set(id, { ...p, x: X(p.x), y: Y(p.y) });
   };
-  for (const p of parts) { put(p); closures.push(...p.closures); }
+  for (const p of parts) { put(p); closures.push(...p.closures.filter((c) => !closures.some((x) => x.name === c.name))); } // 境目の道は両方の表にある
   for (const id of [...links.keys()]) { const i = id.indexOf('~'); if (i > 0) links.delete(id.slice(0, i)); }
   const japan = await japanJob;
   if (!japan) throw new Error('全国の高速道路のデータを読めませんでした');

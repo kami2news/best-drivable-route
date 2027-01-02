@@ -1,6 +1,4 @@
 // 都市圏の経路計算を画面と分けて動かすための、頼み事と返事（重い計算の間も画面を動かせるように）
-import 'dart:math' as math;
-
 import '../engine/core.dart';
 import '../engine/router.dart';
 import '../engine/scoring.dart';
@@ -33,8 +31,8 @@ class TripReply {
   final List<List<int>> groups; // 区間の終わりごとの、寄る所の番号（Trip.groups）
   final List<double> snapViasM;
   final double snapFromM, snapToM;
-  /// 地点から、経路の着く道までの離れ。経路が出なければ無限大（DEC-091）
-  double get gapM => !plan.ok ? double.infinity : closed != null ? 0 : math.max(snapFromM, snapToM);
+  /// 地点から、経路の着く道までの離れ（両端の合計）。経路が出なければ無限大（DEC-091・092）
+  double get gapM => !plan.ok ? double.infinity : closed != null ? 0 : snapFromM + snapToM;
   final Closure? closed;
   final List<Closure> between;
   final bool needsWider;

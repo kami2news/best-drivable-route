@@ -152,6 +152,7 @@ void main() {
     expect(closedOn(it, DateTime.parse('2026-12-25T12:00:00+09:00')), (label: '12/25〜4/23 冬期閉鎖', until: '4/23', estimated: false));
     expect(closedOn(it, DateTime.parse('2028-02-01T00:00:00+09:00'))!.estimated, isTrue);
     expect(closedOn({...it, 'kind': 'closed'}, DateTime.parse('2026-12-26T00:00:00+09:00'))!.label, '12/25〜4/23 通行止め');
+    expect(closedOn({...it, 'kind': 'closed'}, DateTime.parse('2027-07-01T00:00:00+09:00'))!.estimated, isTrue);
   });
 
   test('混雑: 路線の見出しと時間帯（祝日・年末年始は平日の朝夕にしない、DEC-060）', () {

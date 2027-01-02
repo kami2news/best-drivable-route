@@ -179,8 +179,10 @@ class RegionLoader {
     final origin = [for (final v in index['origin'] as List) d(v)], z = index['z'] as int, have = {...(index['chunks'] as List).cast<String>()};
     final main = (index['main'] as List?) ?? const [], mainZ = (index['mainZ'] ?? z) as int;
     final bbox = boundsFor(points, 1500, r.bbox);
-    List<String> near() => {for (final p in points) ..._keysIn(z, boundsFor([p], 3000, r.bbox), have)}.toList();
+    // 閉鎖で回り込むときは 8 km。3 km では、山の中の集落から幹線までの道が途中で切れることがある（DEC-090）
+    List<String> near() => {for (final p in points) ..._keysIn(z, boundsFor([p], wide ? 8000 : 3000, r.bbox), have)}.toList();
     var keys = far != null ? near() : _keysIn(z, bbox, have), mainKeys = <String>[];
+    if (wide && far == null) keys = {...keys, ...near()}.toList();
     // 遠くへの経路: 細かい区画が多すぎるときは地点の近く（3 km）だけにし、間は幹線だけの区画を読む（DEC-029・032・033）
     final span = hyp((bbox[2] - bbox[0]) * mLonAt(r.origin[1]), (bbox[3] - bbox[1]) * mLat) - 4200;
     if (far != null) {
@@ -280,6 +282,7 @@ RegionNet buildNet(NetInput q) {
 
 RegionNet _finish(NetInput q, Map<String, J> nodes, Map<String, J> links, Map<String, J> pois, List<double> origin, J? traffic, List<Closure> closures, List<_Part> parts, Bbox bbox) {
   final net = largestComponent(nodes.values.toList(), links.values.toList());
+  if (!net.nodes.any((n) => n['hw'] != true)) throw const RegionException('選んだ場所の近くの道路データがありません。使える範囲の端なので、別の場所を選んでください。');
   final keep = {for (final n in net.nodes) n['id']};
   return RegionNet(
     nodes: net.nodes,

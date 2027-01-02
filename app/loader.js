@@ -563,13 +563,17 @@ export async function loadRegionChunks(points, opt = {}) {
   return finishNet({ ...p, name: p.index.name, note: p.index.note, region: regions[0].id, stats: { chunks: p.keys, mainChunks: p.mainKeys, expressway: p.hwStats, builtOn: p.index.builtOn, paramsVersion: p.index.paramsVersion } });
 }
 
-function finishNet({ nodes, links, pois, name, note, bbox, origin, traffic, closures, region, regions, stats }) {
+function finishNet({ nodes, links, pois, name, note, bbox, origin, traffic, closures, closureTables, region, regions, stats }) {
   const area = largestComponent({ meta: { name, note, builtOn: stats.builtOn }, nodes: [...nodes.values()], links: [...links.values()] });
+  if (!area.nodes.some((nd) => !nd.hw)) stop('選んだ場所の近くの道路データがありません。使える範囲の端なので、別の場所を選んでください。');
   const keep = new Set(area.nodes.map((nd) => nd.id));
   area.pois = [...pois.values()].filter((p) => !p.nodeId || keep.has(p.nodeId));
   markCore(area);
-  return { area, bbox, origin, traffic, closures, ...(region ? { region } : {}), ...(regions ? { regions } : {}), stats: { ...stats, nodes: area.nodes.length, links: area.links.length } };
+  return { area, bbox, origin, traffic, closures, closureTables, ...(region ? { region } : {}), ...(regions ? { regions } : {}), stats: { ...stats, nodes: area.nodes.length, links: area.links.length } };
 }
+
+/** 閉鎖で回り込むときに、地点のまわりの細かい道を読む範囲。3 km では、山の中の集落から幹線までの道が途中で切れることがある（DEC-090） */
+const WIDE_NEAR_M = 8000;
 
 /** 1 つの都市圏の、地点のまわりの道路網。far: 都市圏をまたぐときの { keepMain: 読む幹線の区画を選ぶ関数 } */
 async function loadPart(region, points, { fetchFn, base, say, opt }, far = null) {
@@ -580,8 +584,9 @@ async function loadPart(region, points, { fetchFn, base, say, opt }, far = null)
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (have.has(`${x}-${y}`)) out.push(`${x}-${y}`);
     return out;
   };
-  const have = new Set(index.chunks), near = () => [...new Set(points.flatMap((p) => keysIn(index.z, boundsFor([p], 3000, region), have)))];
+  const have = new Set(index.chunks), near = () => [...new Set(points.flatMap((p) => keysIn(index.z, boundsFor([p], opt.wide ? WIDE_NEAR_M : 3000, region), have)))];
   let keys = far ? near() : keysIn(index.z, bbox, have), mainKeys = [];
+  if (opt.wide && !far) keys = [...new Set([...keys, ...near()])];
   // 遠くへの経路（DEC-029・032）: 細かい区画が多すぎるときは、出発地・目的地の近く（3 km）だけ細かい区画を読み、間は幹線だけの区画を読む。
   // 幹線の区画は、回り込む経路も入るよう広めに読む。細かい区画で足りる距離でも、2 km を超えたら幹線を足す
   // （箱根湯本→芦ノ湖の箱根新道のように、直線では近くても外側を回る幹線があるため。DEC-033）
@@ -610,8 +615,8 @@ async function loadPart(region, points, { fetchFn, base, say, opt }, far = null)
   }, [...bbox]) : bbox;
   const hwStats = hw ? applyExpressway(nodes, links, hw, wide, region.tag) : null;
   sanitizeNetwork(nodes, links); // 幅・速さ・信号の点検（DEC-033）
-  const closures = applyClosures(links, await closureJob, opt.date); // その日に閉まっている道（DEC-034）。date を渡したときだけ
-  return { index, bbox, origin: index.origin, nodes, links, pois, traffic: await trafficJob, closures, hwStats, keys: keys.length, mainKeys: mainKeys.length };
+  const closureTable = await closureJob, closures = applyClosures(links, closureTable, opt.date); // その日に閉まっている道（DEC-034）。date を渡したときだけ
+  return { index, bbox, origin: index.origin, nodes, links, pois, traffic: await trafficJob, closures, closureTables: [closureTable], hwStats, keys: keys.length, mainKeys: mainKeys.length };
 }
 
 /** 都市圏の中で、一般道も含めて道を選ぶ範囲。これより遠くは高速道路だけを使う */
@@ -675,7 +680,7 @@ async function loadAcross(regions, points, ctx) {
     for (const [cell, m] of Object.entries(t.cells)) { const c = (traffic.cells[cell] ??= {}); for (const k in m) c[k] = m[k] + at; }
   }
   const bbox = boundsFor(points, ctx.opt.marginM ?? 1500, { bbox: [-180, -85, 180, 85] });
-  return finishNet({ nodes, links, pois, name: regions.map((r) => r.name).join('・'), note: parts[0].index.note, bbox, origin, traffic, closures, regions: regions.map((r) => r.id),
+  return finishNet({ nodes, links, pois, name: regions.map((r) => r.name).join('・'), note: parts[0].index.note, bbox, origin, traffic, closures, closureTables: parts.flatMap((p) => p.closureTables), regions: regions.map((r) => r.id),
     stats: { chunks: parts.reduce((s, p) => s + p.keys, 0), mainChunks: parts.reduce((s, p) => s + p.mainKeys, 0), builtOn: parts.map((p) => p.index.builtOn).sort()[0], paramsVersion: parts[0].index.paramsVersion, across: true } });
 }
 

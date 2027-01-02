@@ -296,9 +296,9 @@ function closureHtml() {
   const { at, between = [] } = state.closed ?? {};
   const guess = at?.estimated || between.some((c) => c.estimated);
   const note = `の予定です（${guess ? '前の冬の日付から推定' : '県の発表'}）。雪で早く閉まる・開くのが遅れることがあります。`;
-  if (at) return alertHtml('warning', `${at.name}は冬期閉鎖中です`, `${at.label.replace(' 冬期閉鎖', '')}${note}閉鎖区間の手前までの経路を出しています。`);
+  if (at) return alertHtml('warning', `${at.name}は${/通行止め/.test(at.label) ? '通行止め' : '冬期閉鎖中'}です`, `${at.label.replace(' 冬期閉鎖', '')}${note}閉鎖区間の手前までの経路を出しています。`);
   if (!between.length) return '';
-  return alertHtml('info', '冬期閉鎖の道を避けています', `${between.slice(0, 3).map((c) => `${c.name} ${c.label.replace(' 冬期閉鎖', '')}`).join('、')}${note}`);
+  return alertHtml('info', `${between.some((c) => /通行止め/.test(c.label)) ? '閉まっている' : '冬期閉鎖の'}道を避けています`, `${between.slice(0, 3).map((c) => `${c.name} ${c.label.replace(' 冬期閉鎖', '')}`).join('、')}${note}`);
 }
 
 

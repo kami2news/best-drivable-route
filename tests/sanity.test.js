@@ -122,10 +122,18 @@ test('冬期閉鎖: 日付で閉まる・開く。次の季節は同じ月日で
   assert.equal(closedOn(it, new Date('2026-12-25T11:59:00+09:00')), null);
   assert.deepEqual(closedOn(it, new Date('2026-12-25T12:00:00+09:00')), { label: '12/25〜4/23 冬期閉鎖', until: '4/23', estimated: false });
   assert.equal(closedOn(it, new Date('2027-07-01T00:00:00+09:00')), null);
+  assert.equal(closedOn({ ...it, kind: 'closed' }, new Date('2026-12-26T00:00:00+09:00')).label, '12/25〜4/23 通行止め');
   assert.equal(closedOn(it, new Date('2028-02-01T00:00:00+09:00')).estimated, true);
   const links = new Map([['x~1', { id: 'x~1' }], ['y', { id: 'y' }]]);
   assert.equal(applyClosures(links, { checkedOn: '2026-12-30', items: [it] }, new Date('2027-01-10T00:00:00+09:00')).length, 1);
   assert.ok(links.get('x~1').restrictions.noEntry && !links.get('y').restrictions);
+});
+
+test('冬期閉鎖の表: 奥琵琶湖パークウェイは閉まり、海津大崎の県道557号は閉めない（DEC-089）', () => {
+  const { items } = JSON.parse(fs.readFileSync(new URL('../data/regions/kansai-closures.json', import.meta.url)));
+  const on = (k, d) => items.some((i) => i.name.includes(k) && closedOn(i, new Date(d)));
+  for (const k of ['県道512号', '県道513号']) assert.ok(on(k, '2027-01-15T12:00:00+09:00') && !on(k, '2026-08-15T12:00:00+09:00'), k);
+  assert.ok(!items.some((i) => i.name.includes('県道557号')));
 });
 
 test('実データ: 渋峠は、冬は天狗山ゲートの手前まで、夏は峠まで（DEC-034）', async () => {
@@ -201,5 +209,15 @@ test('車が通れない印の付いた道（OpenStreetMap の motor_vehicle=no 
       return n > t * 0.8 && l.lengthM > 60;
     });
     assert.deepEqual(bad.map((l) => `${l.ref} ${N.get(l.from).lat.toFixed(5)},${N.get(l.from).lon.toFixed(5)}`), [], r.id);
+    // 番号のない足した道も、印の付いた線（3 m 以内・同じ向き）に 7 割より多く重ならない（DEC-083）
+    const G = new Map(), K = 20;
+    for (const w of JSON.parse(fs.readFileSync(url(`eval/noaccess-${r.id}.json`))).ways) if (w.block || (/^(trunk|primary|secondary|tertiary)/.test(w.tags.highway))) { const p = w.geom.map(([x, y]) => [(x - ox) * mx, (y - oy) * 111320]); for (let i = 1; i < p.length; i++) { const [u, v] = [p[i - 1], p[i]], m = Math.hypot(v[0] - u[0], v[1] - u[1]); if (m < 0.1) continue; const g = { u, m, c: [(v[0] - u[0]) / m, (v[1] - u[1]) / m], w }; for (let d = 0; ; d += 10) { const e = Math.min(d, m), k = `${Math.floor((u[0] + g.c[0] * e) / K)},${Math.floor((u[1] + g.c[1] * e) / K)}`; (G.get(k) ?? G.set(k, new Set()).get(k)).add(g); if (d >= m) break; } } }
+    const over = D.links.filter((l) => {
+      const a = N.get(l.from), b = N.get(l.to), q = num(l); if (!a || !b || !l.newRoad || q) return false;
+      const p = [[a.x, a.y], ...(l.shape ?? []), [b.x, b.y]]; let t = 0, n = 0;
+      for (let i = 1; i < p.length; i++) { const [u, v] = [p[i - 1], p[i]], m = Math.hypot(v[0] - u[0], v[1] - u[1]); if (m < 0.1) continue; const c = [(v[0] - u[0]) / m, (v[1] - u[1]) / m]; for (let d = 2; d < m; d += 5) { t++; const x = [u[0] + c[0] * d, u[1] + c[1] * d]; let hit = false; for (let gx = -1; gx < 2 && !hit; gx++) for (let gy = -1; gy < 2 && !hit; gy++) for (const g of G.get(`${Math.floor(x[0] / K) + gx},${Math.floor(x[1] / K) + gy}`) ?? []) { const f = Math.max(0, Math.min(g.m, (x[0] - g.u[0]) * g.c[0] + (x[1] - g.u[1]) * g.c[1])); if (Math.abs(g.c[0] * c[0] + g.c[1] * c[1]) > 0.9 && Math.hypot(g.u[0] + g.c[0] * f - x[0], g.u[1] + g.c[1] * f - x[1]) < 3) { hit = true; break; } } if (hit) n++; } }
+      return n > t * 0.7 && l.lengthM > 8;
+    });
+    assert.deepEqual(over.map((l) => `${l.ref ?? ''}${l.name ?? ''} ${Math.round(l.lengthM)} m ${N.get(l.from).lat.toFixed(5)},${N.get(l.from).lon.toFixed(5)}`), [], r.id);
   }
 });

@@ -24,6 +24,7 @@ export function laneWidthRange(lanes, ramp) {
  * 圧縮形を区間の形に戻す。bbox（[西, 南, 東, 北]）にかかる区間だけを返す。tag は区間の ID に入れる都市圏の印、use は使う区間を番号で選ぶ関数（DEC-039）。
  * 高速道路の節の ID は、都市圏が違っても同じ場所なら同じになるよう、経緯度（1e-5 度）から付け直す
  * 形式: { meta:{base,scale,origin}, strings:[], nodes:[[id, x, y, 1（国土地理院の道路網の交差点のとき）]], links:[[from, to, kind, name, ref, speed, speedGiven, lanes, tollSys, structure, [dx,dy…]]],
+ *         limits:{区間の ID: [車幅 m, 高さ m, 長さ m]（ない所は null）},
  *         jogs:[同じ番号のまっすぐな道のあいだの、短い横道の ID],
  *         drop:[差し替えで消す区間の ID], free:[無料になった区間の ID], keep:[高速の分類だが一般道として残す区間の ID], fix:{高架の下の一般道の ID: [名前, 路線番号, 両方向に戻すとき 1]}, splits:{区間の ID: [[位置（0〜1）, 節の番号]]} }
  */
@@ -90,6 +91,8 @@ export function splitLink(link, a, b, cuts) {
   return out;
 }
 
+const limitsOf = ([w, h, l]) => ({ ...(w ? { maxWidthM: w } : {}), ...(h ? { maxHeightM: h } : {}), ...(l ? { maxLengthM: l } : {}) });
+
 /**
  * 読み込んだ道路網（区画の寄せ集め）の高速道路を差し替える。nodes・links は Map<ID, 値>（その場で書き換える）。
  * @returns {{dropped:number, added:number, split:number}}
@@ -126,5 +129,7 @@ export function applyExpressway(nodes, links, json, bbox = null, tag = '') {
   }
   // 道路中心線のずれでできた短い横道（DEC-059）。同じ番号の道で通り抜けるとき、案内で曲がると言わない
   for (const id of json.jogs || []) { const l = links.get(id); if (l) links.set(id, { ...l, jog: true }); }
+  // 車幅・高さ・長さの制限（DEC-086、tools/fix-limits.mjs）。[車幅 m, 高さ m, 長さ m]
+  for (const [id, lim] of Object.entries(json.limits || {})) { const l = links.get(id); if (l) links.set(id, { ...l, restrictions: { ...l.restrictions, ...limitsOf(lim) } }); }
   return { dropped, added: dec.links.length, split };
 }

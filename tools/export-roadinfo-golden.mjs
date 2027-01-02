@@ -14,6 +14,10 @@ const links = [
   base('s2', { widths: [], roadClass: 'residential' }),
   base('s3', { name: '国道', ref: '国道16号', roadClass: 'national', widths: [], widthRange: { minM: 5.5, maxM: 13, label: '5.5m-13m未満' }, tollRoad: true, structure: 'bridge', gradePct: 2 }),
   base('s4', { widths: [...W(3.1), ...W(4.6, '別の出典')], timeRules: [{ kind: 'closed', label: '07:30–08:30 は車両通行止め' }], levelCrossings: [[139.5, 35.5]], curveRadiusM: 45 }),
+  // 大きさの制限（DEC-087）
+  base('s5', { restrictions: { maxWidthM: 1.8 } }),
+  base('s6', { restrictions: { maxWidthM: 2, maxHeightM: 1.9 } }),
+  base('s7', { restrictions: { maxHeightM: 2.1, maxLengthM: 4 } }),
 ];
 // 実データ（首都圏の区画のうち、鶴ヶ峰駅の周り）からも数本
 const chunkFile = process.env.GOLDEN_CHUNK ?? 'data/regions/shutoken/c/14542-6463.json.gz';

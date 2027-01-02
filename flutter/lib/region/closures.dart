@@ -41,7 +41,7 @@ class Closure {
   }
   for (var y = 0; y <= 10; y++) {
     if (t >= _at(from, y) && t < _at(to, y)) {
-      return (label: '${_md(from)}〜${_md(to)}${hours != null ? 'の夜（${hours[0]} 時〜${hours[1]} 時） 冬期閉鎖' : ' 冬期閉鎖'}', until: _md(to), estimated: y > 0);
+      return (label: item['kind'] == 'closed' ? '${_md(from)}〜${_md(to)} 通行止め' : '${_md(from)}〜${_md(to)}${hours != null ? 'の夜（${hours[0]} 時〜${hours[1]} 時） 冬期閉鎖' : ' 冬期閉鎖'}', until: _md(to), estimated: y > 0);
     }
   }
   return null;

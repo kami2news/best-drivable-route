@@ -33,12 +33,15 @@ if (arg('--in')) {
   for (const t of (arg('--why') ?? '').split(',').filter(Boolean)) { const [reg, f] = t.split('='); for (const o of JSON.parse(fs.readFileSync(f))) { const k = key(reg, o.road, o.d, o.at); if (/一方通行|道幅|参照も同じ/.test(T2.get(k) ?? '')) continue; if (o.same.length === 2 && o.same.every(Boolean) && !o.lack.length && !o.cut) T2.set(k, '参照も同じ回り方'); else if (o.shut && !o.lack.length) T2.set(k, '通行止め'); else if (o.through) T2.set(k, '番号の道は続いている');
     // 同じ番号の線に途中の切れ目がなく、OpenStreetMap の道順を両方の向きともそのままたどれる（端が反対側の車線の上にあるなど、測り方の違い）。または、OpenStreetMap でも番号の道どうしがつながっていない
     else if (o.whole && !o.cut && !o.lack.length && o.osmGo > 30 && o.osmBack > 30) T2.set(k, '参照も同じ回り方'); else if (o.whole && o.osmGo == null && o.osmBack == null) T2.set(k, '参照でも途切れている'); } }
-  const why = (reg, r, b) => T2.get(key(reg, r.road, b.d, b.at)) ?? null;
+  // --reasons: 1 か所ずつ調べて分かった理由（data/eval/road-reasons.json、DEC-089）。道具で決まらなかった所だけに当てる
+  const R = arg('--reasons') ? JSON.parse(fs.readFileSync(arg('--reasons'))).rows : [];
+  const known = (reg, r, b) => R.find(([g, road, muni, pts]) => g === reg && road === r.road && muni === r.muni && pts.some(([y, x]) => y === b.at[0][1] && x === b.at[0][0]))?.[4];
+  const why = (reg, r, b) => { const t = T2.get(key(reg, r.road, b.d, b.at)) ?? null, k = !t && known(reg, r, b); return k ? `調べた: ${k}` : t; };
   const out = [], sum = {};
   for (const s of arg('--in').split(',')) {
     const [region, f] = s.split('=');
     for (const r of JSON.parse(fs.readFileSync(f))) {
-      r.bad = r.bad.filter((b) => why(region, r, b) !== '番号の道は続いている'); const weak = timeWeak(r.feat), left = r.bad.filter((b) => !/一方通行|道幅|参照も同じ|参照でも|通行止め/.test(why(region, r, b) ?? '')), v = left.length ? '要確認' : r.bad.length ? '回り道あり' : weak.length ? '時間は目安' : '問題なし', x = ((sum[region] ??= {})[v] ??= [0, 0]);
+      r.bad = r.bad.filter((b) => why(region, r, b) !== '番号の道は続いている'); const weak = timeWeak(r.feat), left = r.bad.filter((b) => !/^調べた|一方通行|道幅|参照も同じ|参照でも|通行止め/.test(why(region, r, b) ?? '')), v = left.length ? '要確認' : r.bad.length ? '回り道あり' : weak.length ? '時間は目安' : '問題なし', x = ((sum[region] ??= {})[v] ??= [0, 0]);
       x[0]++; x[1] += r.m / 1000;
       out.push([region, r.road, r.muni, +(r.m / 1000).toFixed(1), v, ...(weak.length || r.bad.length ? [weak.join('・')] : []), ...(r.bad.length ? [r.bad.map((b) => [b.kind, b.d, b.go, b.back, b.at[0][1], b.at[0][0], ...(why(region, r, b) ? [why(region, r, b)] : [])])] : [])]);
     }

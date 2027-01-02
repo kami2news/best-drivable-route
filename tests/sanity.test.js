@@ -122,10 +122,18 @@ test('冬期閉鎖: 日付で閉まる・開く。次の季節は同じ月日で
   assert.equal(closedOn(it, new Date('2026-12-25T11:59:00+09:00')), null);
   assert.deepEqual(closedOn(it, new Date('2026-12-25T12:00:00+09:00')), { label: '12/25〜4/23 冬期閉鎖', until: '4/23', estimated: false });
   assert.equal(closedOn(it, new Date('2027-07-01T00:00:00+09:00')), null);
+  assert.equal(closedOn({ ...it, kind: 'closed' }, new Date('2026-12-26T00:00:00+09:00')).label, '12/25〜4/23 通行止め');
   assert.equal(closedOn(it, new Date('2028-02-01T00:00:00+09:00')).estimated, true);
   const links = new Map([['x~1', { id: 'x~1' }], ['y', { id: 'y' }]]);
   assert.equal(applyClosures(links, { checkedOn: '2026-12-30', items: [it] }, new Date('2027-01-10T00:00:00+09:00')).length, 1);
   assert.ok(links.get('x~1').restrictions.noEntry && !links.get('y').restrictions);
+});
+
+test('冬期閉鎖の表: 奥琵琶湖パークウェイは閉まり、海津大崎の県道557号は閉めない（DEC-089）', () => {
+  const { items } = JSON.parse(fs.readFileSync(new URL('../data/regions/kansai-closures.json', import.meta.url)));
+  const on = (k, d) => items.some((i) => i.name.includes(k) && closedOn(i, new Date(d)));
+  for (const k of ['県道512号', '県道513号']) assert.ok(on(k, '2027-01-15T12:00:00+09:00') && !on(k, '2026-08-15T12:00:00+09:00'), k);
+  assert.ok(!items.some((i) => i.name.includes('県道557号')));
 });
 
 test('実データ: 渋峠は、冬は天狗山ゲートの手前まで、夏は峠まで（DEC-034）', async () => {

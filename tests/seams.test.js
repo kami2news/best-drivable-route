@@ -105,3 +105,17 @@ test('番号のない公道の抜け: 夢洲を南から北へ、夢咲トンネ
   const { res } = planTrip(net, pts[0], pts[1], DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' }), m = res.candidates.find((c) => c.id === 'recommended').distanceM;
   assert.ok(m < 12500, `${Math.round(m)} m（足す前は 14.3 km）`);
 });
+
+test('上下に分かれた道: 国道423号 新御堂筋を、両方の向きとも逆走しない（DEC-084）', async () => {
+  const { loadRegionChunks } = await import('../app/loader.js'), { planTrip } = await import('../app/trip.js'), { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS } = await import('../engine/index.js');
+  const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+  const pts = [{ lat: 34.765, lon: 135.497 }, { lat: 34.832, lon: 135.489 }], net = await loadRegionChunks(pts, { fetchFn, base: root });
+  net.graph = new RoadGraph(net.area);
+  for (const [a, b] of [pts, [...pts].reverse()]) {
+    const { res } = planTrip(net, a, b, DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' }), r = res.candidates.find((c) => c.id === 'recommended');
+    // 34.803 より北は、上下が 1 本の中心線で描かれているので、両方向に走れてよい
+    const la = new Map(net.area.nodes.map((n) => [n.id, n.lat])), two = r.arcs.filter((x) => /新御堂筋/.test(x.link.name ?? '') && !x.link.oneway && [x.from, x.to].every((n) => la.get(n) > 34.772 && la.get(n) < 34.803)).reduce((m, x) => m + x.link.lengthM, 0);
+    assert.ok(two < 100, `上下の線が分かれた所で、両方向に走れる新御堂筋 ${Math.round(two)} m（直す前は、南向きに 2.2 km を逆走した）`);
+    assert.ok(r.distanceM < 9500, `${Math.round(r.distanceM)} m`);
+  }
+});

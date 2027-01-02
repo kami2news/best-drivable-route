@@ -30,13 +30,13 @@ if (arg('--in')) {
     }
   }
   // --why id=road-why の結果: OpenStreetMap の道に沿っても同じだけ回り、途中に線の抜けも切れ目もない所と、車の通行禁止の印で回る所（DEC-082）
-  for (const t of (arg('--why') ?? '').split(',').filter(Boolean)) { const [reg, f] = t.split('='); for (const o of JSON.parse(fs.readFileSync(f))) { const k = key(reg, o.road, o.d, o.at); if (/一方通行|道幅|参照も同じ/.test(T2.get(k) ?? '')) continue; if (o.same.length === 2 && o.same.every(Boolean) && !o.lack.length && !o.cut) T2.set(k, '参照も同じ回り方'); else if (o.shut && !o.lack.length) T2.set(k, '通行止め'); } }
+  for (const t of (arg('--why') ?? '').split(',').filter(Boolean)) { const [reg, f] = t.split('='); for (const o of JSON.parse(fs.readFileSync(f))) { const k = key(reg, o.road, o.d, o.at); if (/一方通行|道幅|参照も同じ/.test(T2.get(k) ?? '')) continue; if (o.same.length === 2 && o.same.every(Boolean) && !o.lack.length && !o.cut) T2.set(k, '参照も同じ回り方'); else if (o.shut && !o.lack.length) T2.set(k, '通行止め'); else if (o.through) T2.set(k, '番号の道は続いている'); } }
   const why = (reg, r, b) => T2.get(key(reg, r.road, b.d, b.at)) ?? null;
   const out = [], sum = {};
   for (const s of arg('--in').split(',')) {
     const [region, f] = s.split('=');
     for (const r of JSON.parse(fs.readFileSync(f))) {
-      const weak = timeWeak(r.feat), left = r.bad.filter((b) => !/一方通行|道幅|参照も同じ|通行止め/.test(why(region, r, b) ?? '')), v = left.length ? '要確認' : r.bad.length ? '回り道あり' : weak.length ? '時間は目安' : '問題なし', x = ((sum[region] ??= {})[v] ??= [0, 0]);
+      r.bad = r.bad.filter((b) => why(region, r, b) !== '番号の道は続いている'); const weak = timeWeak(r.feat), left = r.bad.filter((b) => !/一方通行|道幅|参照も同じ|通行止め/.test(why(region, r, b) ?? '')), v = left.length ? '要確認' : r.bad.length ? '回り道あり' : weak.length ? '時間は目安' : '問題なし', x = ((sum[region] ??= {})[v] ??= [0, 0]);
       x[0]++; x[1] += r.m / 1000;
       out.push([region, r.road, r.muni, +(r.m / 1000).toFixed(1), v, ...(weak.length || r.bad.length ? [weak.join('・')] : []), ...(r.bad.length ? [r.bad.map((b) => [b.kind, b.d, b.go, b.back, b.at[0][1], b.at[0][0], ...(why(region, r, b) ? [why(region, r, b)] : [])])] : [])]);
     }

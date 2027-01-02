@@ -11,11 +11,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'engine/core.dart';
 import 'engine/router.dart';
 import 'engine/scoring.dart';
+import 'guide/plan.dart';
 import 'region/job.dart';
 import 'region/regions.dart';
 import 'region/search.dart';
 import 'region/service.dart';
 import 'region/source.dart';
+import 'region/util.dart';
 
 /// 起動時に読むデータ（assets/data/。正本は data/ と engine/params.js）
 class Bundle {
@@ -73,6 +75,13 @@ class Place {
   final String id, name, sub, kind;
 }
 
+/// 回る順番の比べ: 途中（text）・結果（reply）・比べられなかった（どちらも null）
+class OrderView {
+  const OrderView({this.text, this.reply});
+  final String? text;
+  final OrderReply? reply;
+}
+
 class Guide {
   Guide(this.route, this.steps, this.label);
   final Candidate route;
@@ -108,6 +117,8 @@ class NaviState {
     this.loading,
     this.error,
     this.trip,
+    this.when = const PlanWhen.now(),
+    this.order,
   });
   final Bundle b;
   final String area;
@@ -130,6 +141,8 @@ class NaviState {
   final List<GeoPlace> geoVias; // 都市圏の寄る所（順番どおり）
   final String? loading, error; // 都市圏の読み込み・計算の途中と、止まった理由
   final TripReply? trip;
+  final PlanWhen when; // 都市圏: いつ走るか
+  final OrderView? order; // 都市圏: 回る順番の比べ
 
   AreaDef get def => areaDefs[area]!;
   List<String> get stops => [?origin, ...vias.whereType<String>(), ?dest];
@@ -142,13 +155,18 @@ class NaviState {
     options.hasEtc,
     options.tollPolicy,
     options.narrowPolicy,
-    options.departAt,
-    if (def.metro) ...[geoFrom?.lon, geoFrom?.lat, geoTo?.lon, geoTo?.lat, for (final v in geoVias) ...[v.lon, v.lat]] else stops,
+    if (def.metro) ...[when.kind, when.at?.millisecondsSinceEpoch, geoFrom?.lon, geoFrom?.lat, geoTo?.lon, geoTo?.lat, for (final v in geoVias) ...[v.lon, v.lat, v.stayMin == 0]] else ...[options.departAt, ...stops],
     reports.length,
   ]);
   bool get stale => calcKey == null || calcKey != key;
   List<Candidate> get candidates => result?.ok == true ? result!.candidates : const [];
   Candidate? get selectedRoute => candidates.where((c) => c.id == selected).firstOrNull;
+
+  /// 候補の行程（地点ごとの、着く時刻と出る時刻）。都市圏だけ
+  Timetable? timetableOf(Candidate? c, DateTime now) {
+    final legs = trip?.legs[c?.id];
+    return legs == null ? null : timetable(legs, [for (final v in geoVias) v.stayMin], when, now);
+  }
 
   String nodeName(String? id) {
     if (id == null) return '';
@@ -186,6 +204,8 @@ class NaviState {
     Object? loading = _keep,
     Object? error = _keep,
     Object? trip = _keep,
+    PlanWhen? when,
+    Object? order = _keep,
   }) => NaviState(
     b: b,
     area: area ?? this.area,
@@ -212,6 +232,8 @@ class NaviState {
     loading: loading == _keep ? this.loading : loading as String?,
     error: error == _keep ? this.error : error as String?,
     trip: trip == _keep ? this.trip : trip as TripReply?,
+    when: when ?? this.when,
+    order: order == _keep ? this.order : order as OrderView?,
   );
 }
 
@@ -224,6 +246,8 @@ String todayIso() {
   final d = DateTime.now();
   return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 }
+
+String _hhmm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
 class NaviStore extends Notifier<NaviState?> {
   @override
@@ -292,6 +316,8 @@ class NaviStore extends Notifier<NaviState?> {
       loading: null,
       error: null,
       trip: null,
+      when: const PlanWhen.now(),
+      order: null,
     );
   }
 
@@ -352,7 +378,77 @@ class NaviStore extends Notifier<NaviState?> {
       calcKey: null,
       trip: null,
       error: null,
+      order: null,
     );
+  }
+
+  /// 地図で押した場所を、出発地（origin）・寄る所（via）・目的地（dest）にする。両方そろっていれば、そのまま経路を出す
+  void placeOnMap(String role, GeoPlace p) {
+    if (role == 'via' && s.geoVias.length >= maxVias) return;
+    switch (role) {
+      case 'origin':
+        _geo(from: p);
+      case 'via':
+        _geo(vias: [...s.geoVias, p]);
+      default:
+        _geo(to: p);
+    }
+    if (s.geoFrom != null && s.geoTo != null) decide();
+  }
+
+  /// 寄る所にいる時間。「通るだけ」との切り替えは出られる向きが変わり、時間の違いでもそのあとの道の規制の時間が変わるので、経路も出し直す（DEC-080）
+  void setStay(int i, int min) {
+    final was = s.geoVias[i].stayMin;
+    state = s.copyWith(geoVias: [...s.geoVias]..[i] = s.geoVias[i].withStay(min));
+    if (was != min && (s.result != null || s.loading != null)) recalc();
+  }
+
+  /// いつ走るか。時間帯の規制と混雑が変わるので、経路も出し直す
+  void setWhen(PlanWhen w) {
+    state = s.copyWith(when: w);
+    if (s.result != null || s.loading != null) recalc();
+  }
+
+  /// 計画の出発時刻（着く時刻から決めるときは、経路が出る前なので道のりからのおおよそ）
+  DateTime _planStart(DateTime now) {
+    final w = s.when;
+    if (w.kind != 'arrive') return w.at ?? now;
+    final pts = [s.geoFrom!, ...s.geoVias, s.geoTo!];
+    var m = 0.0;
+    for (var i = 1; i < pts.length; i++) {
+      m += hyp((pts[i].lon - pts[i - 1].lon) * 91000, (pts[i].lat - pts[i - 1].lat) * 111000);
+    }
+    final t = w.at!.subtract(Duration(seconds: (m * 1.4 / 8.3).round(), minutes: s.geoVias.fold(0, (t, v) => t + v.stayMin)));
+    return t.isBefore(now) ? now : t;
+  }
+
+  /// 回る順番を全部比べて、いちばん楽な順番を出す（DEC-036）
+  Future<void> findOrder() async {
+    final trip = s.trip, seq = _seq;
+    if (trip == null || s.order?.text != null) return;
+    bool stale() => seq != _seq || !identical(s.trip, trip);
+    state = s.copyWith(order: const OrderView(text: '順番を比べています'));
+    try {
+      final r = await ref
+          .read(regionServiceProvider)
+          .order(
+            trip,
+            stale: stale,
+            onStep: (done, total) => state = s.copyWith(order: OrderView(text: '順番を比べています（道のり $done / $total）')),
+          );
+      if (!stale()) state = s.copyWith(order: OrderView(reply: r));
+    } on StaleRequest {
+      return;
+    } catch (e) {
+      debugPrint('$e');
+      if (!stale()) state = s.copyWith(order: const OrderView());
+    }
+  }
+
+  void useOrder() {
+    final o = s.order!.reply!.best.order;
+    _geo(vias: [for (final i in o) s.geoVias[i - 1]]);
+    recalc();
   }
 
   RouteOptions _opts({String? departAt}) {
@@ -384,18 +480,16 @@ class NaviStore extends Notifier<NaviState?> {
     final from = s.geoFrom, to = s.geoTo, seq = ++_seq, key = s.key;
     if (from == null || to == null) return;
     bool stale() => seq != _seq;
-    state = s.copyWith(loading: '準備中', error: null);
-    final now = DateTime.now(), at = opts.departAt?.split(':');
-    final start = at == null ? now : DateTime(now.year, now.month, now.day, int.parse(at[0]), int.parse(at[1]));
-    try {
-      final r = await ref
+    state = s.copyWith(loading: '準備中', error: null, order: null);
+    final now = DateTime.now(), start = _planStart(now);
+    Future<TripReply> plan(DateTime start) => ref
           .read(regionServiceProvider)
           .plan(
             from: from,
             to: to,
             vias: s.geoVias,
             vehicle: s.vehicle,
-            options: opts,
+            options: opts.copyWith(departAt: _hhmm(start)),
             params: s.b.params,
             start: start,
             stale: stale,
@@ -403,6 +497,14 @@ class NaviStore extends Notifier<NaviState?> {
               if (!stale()) state = s.copyWith(loading: m);
             },
           );
+    try {
+      var r = await plan(start);
+      // 着く時刻から決めるとき: 出る時刻は経路が決まるまで見込みなので、3 分より違えば、求めた時刻で規制を見直す（DEC-080）
+      if (!stale() && s.when.kind == 'arrive' && r.plan.ok) {
+        final t = s.when.at!.subtract(Duration(milliseconds: (r.plan.candidates.first.r.timeS * 1000).round(), minutes: s.geoVias.fold(0, (t, v) => t + v.stayMin)));
+        final real = t.isBefore(now) ? now : t;
+        if (real.difference(start).abs() > const Duration(minutes: 3)) r = await plan(real);
+      }
       if (stale()) return;
       _apply(r, s.selected, key: key);
     } on StaleRequest {
@@ -427,10 +529,10 @@ class NaviStore extends Notifier<NaviState?> {
     final seq = ++_seq, now = DateTime.now(), label = s.guide?.label, vias = [for (final (i, v) in s.geoVias.indexed) if (!skip.contains(i)) v];
     bool stale() => seq != _seq || s.screen != Screen.guide;
     try {
-      final r = await ref.read(regionServiceProvider).plan(from: from, to: s.geoTo!, vias: vias, vehicle: s.vehicle, options: _opts(departAt: s.options.departAt == null ? null : '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}'), params: s.b.params, start: now, onExpressway: onExpressway, stale: stale, say: (_) {});
+      final r = await ref.read(regionServiceProvider).plan(from: from, to: s.geoTo!, vias: vias, vehicle: s.vehicle, options: _opts(departAt: _hhmm(now)), params: s.b.params, start: now, onExpressway: onExpressway, stale: stale, say: (_) {});
       if (stale()) return false;
       if (!r.plan.ok) throw RegionException(r.plan.message);
-      state = s.copyWith(geoFrom: from, geoVias: vias);
+      state = s.copyWith(geoFrom: from, geoVias: vias, when: const PlanWhen.now(), order: null);
       _apply(r, '', label: label);
       start();
       return true;
@@ -483,7 +585,7 @@ class NaviStore extends Notifier<NaviState?> {
     state = s.copyWith(screen: Screen.compare, guide: null);
   }
 
-  void newSearch() => state = s.copyWith(screen: Screen.search, dest: null, vias: const [], result: null, calcKey: null, guide: null, geoTo: null, geoVias: const [], trip: null, pick: 'dest');
+  void newSearch() => state = s.copyWith(screen: Screen.search, dest: null, vias: const [], result: null, calcKey: null, guide: null, geoTo: null, geoVias: const [], trip: null, pick: 'dest', when: const PlanWhen.now(), order: null);
 
   void addReport(J r) {
     final list = [...s.reports, r];

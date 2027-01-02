@@ -131,3 +131,20 @@ test('本線と側道のつなぎ目: 国道423号 江坂から南へ、遠回�
     assert.ok(r.distanceM < max, `${a} → ${b} が ${Math.round(r.distanceM)} m`);
   }
 });
+
+test('国道・県道を、走る向きにそのまま進める（DEC-088）', async () => {
+  const { loadRegionChunks } = await import('../app/loader.js'), { planTrip } = await import('../app/trip.js'), { RoadGraph, DEFAULT_VEHICLE, DEFAULT_OPTIONS } = await import('../engine/index.js');
+  const root = new URL('../', import.meta.url).href, fetchFn = async (u) => { try { return new Response(fs.readFileSync(new URL(u))); } catch { return new Response('', { status: 404 }); } };
+  for (const [name, a, b, max] of [ // 直す前は順に 2.1・2.5・1.7・7.7・3.4 km
+    ['国道41号 名古屋', [35.23719, 136.90926], [35.25231, 136.90768], 1900],
+    ['国道24号 久御山', [34.84646, 135.78545], [34.8464, 135.7703], 1550],
+    ['国道230号 札幌', [42.96855, 141.17018], [42.96949, 141.18651], 1620],
+    ['都道308号 葛西', [35.65677, 139.8512], [35.64685, 139.85623], 1700],
+    ['都道316号 品川', [35.61247, 139.75278], [35.62184, 139.75364], 1200],
+  ]) {
+    const pts = [a, b].map(([lat, lon]) => ({ lat, lon })), net = await loadRegionChunks(pts, { fetchFn, base: root });
+    net.graph = new RoadGraph(net.area);
+    const r = planTrip(net, ...pts, DEFAULT_VEHICLE, { ...DEFAULT_OPTIONS, tollPolicy: 'never', useExpressway: false }, { traffic: 'free' }).res.candidates.find((c) => c.id === 'recommended');
+    assert.ok(r.distanceM < max, `${name} が ${Math.round(r.distanceM)} m`);
+  }
+});

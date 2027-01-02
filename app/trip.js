@@ -160,8 +160,12 @@ export function closuresBetween(net, from, to) {
   return (net.closures ?? []).filter((c) => d(A, c.at) + d(c.at, B) <= direct * 1.2 + 2000);
 }
 
-/** 冬期閉鎖のせいで経路が出ない・遠くの道に付いたとき、もっと広い範囲を読んで計算し直すか */
-export const needsWider = (net, trip) => !!net.closures?.length && !net.wide && (!trip.res.ok || (!trip.closedAt && Math.max(trip.snap.from, trip.snap.to) > 1000));
+/** 地点から、経路の着く道までの離れ。経路が出なければ無限大 */
+const gapOf = (trip) => (!trip.res.ok ? Infinity : trip.closedAt ? 0 : Math.max(trip.snap.from, trip.snap.to));
+/** 冬期閉鎖のせいで経路が出ない・遠くの道に付いたとき、もっと広い範囲を読んで計算し直すか（wide は 2 まで。DEC-034・091） */
+export const needsWider = (net, trip) => !!net.closures?.length && +(net.wide ?? 0) < 2 && gapOf(trip) > 1000;
+/** 広く読んだ結果 b のほうが、地点の近くに着くか（DEC-091） */
+export const closerTrip = (a, b) => gapOf(b) < gapOf(a) - 100;
 
 /** 区間ごとの結果の置き場。車・設定・混雑・いま効いている時間帯規制が同じあいだだけ使い回す */
 function legCache(net, vehicle, options, traffic) {

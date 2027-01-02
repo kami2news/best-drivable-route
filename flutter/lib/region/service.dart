@@ -25,7 +25,7 @@ class RegionService {
   final _worker = TripWorker();
   final _index = <String, Future<List<SearchItem>>>{};
   String? _netKey; // いま計算側が持っている道路網の印
-  bool _wide = false;
+  int _wide = 0;
   TripReply? _last; // 計算側が覚えている経路
   Future<void> _queue = Future.value();
 
@@ -86,11 +86,11 @@ class RegionService {
   }
 
   Future<TripReply> _plan(List<LonLat> points, List<String> viaNames, List<int> stays, bool onExpressway, Vehicle vehicle, RouteOptions options, J params, DateTime start, void Function(String) say, bool Function() stale) async {
-    Future<TripReply> go(bool wide) async {
+    Future<TripReply> go(int wide) async {
       if (stale()) throw const StaleRequest();
       final key = '${points.map((p) => '${p.lon},${p.lat}').join(',')},${start.year}-${start.month}-${start.day}-${start.hour}';
       NetInput? input;
-      if (_netKey != key || (wide && !_wide)) {
+      if (_netKey != key || wide > _wide) {
         say('道路データを読み込み中');
         input = await _loader.fetchNet(points, date: start, wide: wide, onProgress: (a, b) => say('道路データを読み込み中（$a/$b）'));
         if (stale()) throw const StaleRequest();
@@ -106,8 +106,15 @@ class RegionService {
       return _last = r;
     }
 
-    final r = await go(false);
-    return r.needsWider ? go(true) : r; // 冬期閉鎖で大きく回り込むとき（DEC-034）
+    // 閉鎖で大きく回り込むとき: 読む範囲を 2 段階で広げ、いちばん近くに着く結果を使う（DEC-034・091）
+    var r = await go(0), best = r, bestWide = 0;
+    for (var wide = 1; r.needsWider && wide <= 2; wide++) {
+      r = await go(wide);
+      if (r.gapM < best.gapM - 100) (best, bestWide) = (r, wide);
+    }
+    if (identical(best, r)) return best;
+    _netKey = null; // 計算側に残っているのは、選ばなかったほうの道路網なので、次は読み直す
+    return viaNames.length > 1 ? go(bestWide) : best; // 順番の比べは計算側の道路網を使うので、選んだほうに戻しておく
   }
 }
 

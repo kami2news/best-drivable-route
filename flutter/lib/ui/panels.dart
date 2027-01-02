@@ -581,7 +581,7 @@ class _ComparePanelState extends ConsumerState<ComparePanel> {
         ]),
         if (!stale && st.trip != null) ...[
           if (st.trip!.closed case final x?)
-            Alert(kind: 'warning', title: '${x.name}は${x.label.contains('通行止め') ? '通行止め' : '冬期閉鎖中'}です', text: '${x.label.replaceAll(' 冬期閉鎖', '')}の予定です（${x.estimated ? '前の冬の日付から推定' : '県の発表'}）。閉鎖区間の手前までの経路を出しています。')
+            Alert(kind: 'warning', title: '${x.name}は${x.label.contains('通行止め') ? '通行止め' : '冬期閉鎖中'}です', text: '${x.label.replaceAll(' 冬期閉鎖', '')}の予定です（${!x.estimated ? '県の発表' : x.label.contains('通行止め') ? '発表の期限を過ぎています' : '前の冬の日付から推定'}）。閉鎖区間の手前までの経路を出しています。')
           else if (st.trip!.between.isNotEmpty)
             Alert(kind: 'info', title: '${st.trip!.between.any((x) => x.label.contains('通行止め')) ? '閉まっている' : '冬期閉鎖の'}道を避けています', text: st.trip!.between.take(3).map((x) => '${x.name} ${x.label.replaceAll(' 冬期閉鎖', '')}').join('、')),
           for (final (side, m) in [('出発地', st.trip!.snapFromM), for (final (i, m) in st.trip!.snapViasM.indexed) (st.geoVias[i].name, m), ('目的地', st.trip!.snapToM)])

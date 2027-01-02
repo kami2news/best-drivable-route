@@ -6,10 +6,10 @@ import zlib from 'node:zlib';
 import { despike, checkWidths, widthSpeedCap, curveSpeed, crossingDelay, sanitizeLink, sanitizeNetwork } from '../prep/sanity.js';
 import { applyTraffic, expresswayKey, isRestDay, periodAt, trafficKeys } from '../prep/traffic.js';
 import { loadRegionChunks } from '../app/loader.js';
-import { applyClosures, closedOn } from '../prep/closures.js';
+import { applyClosures, closedOn, closureKey } from '../prep/closures.js';
 import { removeGone } from '../app/loader.js';
 import { REGIONS } from '../app/regions.js';
-import { planTrip } from '../app/trip.js';
+import { closerTrip, needsWider, planTrip } from '../app/trip.js';
 import { RoadGraph, DEFAULT_VEHICLE } from '../engine/index.js';
 import { linkTimeS } from '../engine/scoring.js';
 
@@ -123,10 +123,39 @@ test('冬期閉鎖: 日付で閉まる・開く。次の季節は同じ月日で
   assert.deepEqual(closedOn(it, new Date('2026-12-25T12:00:00+09:00')), { label: '12/25〜4/23 冬期閉鎖', until: '4/23', estimated: false });
   assert.equal(closedOn(it, new Date('2027-07-01T00:00:00+09:00')), null);
   assert.equal(closedOn({ ...it, kind: 'closed' }, new Date('2026-12-26T00:00:00+09:00')).label, '12/25〜4/23 通行止め');
+  assert.equal(closedOn({ ...it, kind: 'closed' }, new Date('2027-07-01T00:00:00+09:00')).estimated, true); // 期限を過ぎても閉めておく（DEC-090）
   assert.equal(closedOn(it, new Date('2028-02-01T00:00:00+09:00')).estimated, true);
   const links = new Map([['x~1', { id: 'x~1' }], ['y', { id: 'y' }]]);
   assert.equal(applyClosures(links, { checkedOn: '2026-12-30', items: [it] }, new Date('2027-01-10T00:00:00+09:00')).length, 1);
   assert.ok(links.get('x~1').restrictions.noEntry && !links.get('y').restrictions);
+});
+
+test('冬期閉鎖: 日付を変えると閉まっている所の印が変わる（DEC-090）', () => {
+  const t = [JSON.parse(fs.readFileSync(new URL('../data/regions/kansai-closures.json', import.meta.url)))], k = (d) => closureKey(t, new Date(d));
+  assert.equal(k('2027-01-15T10:00:00+09:00'), k('2027-01-16T12:00:00+09:00'));
+  assert.notEqual(k('2027-01-15T10:00:00+09:00'), k('2027-08-15T10:00:00+09:00'));
+});
+
+test('実データ: 閉鎖で道が限られる集落にも着く。範囲の端で道路データがなければ、そう伝える（DEC-090）', async () => {
+  const pts = [{ lon: 136.3705, lat: 35.3606 }, { lon: 136.4473, lat: 35.2529 }], date = new Date('2027-01-15T10:00:00+09:00');
+  const net = await loadRegionChunks(pts, { fetchFn, base: new URL('../', import.meta.url).href, date, wide: true });
+  net.graph = new RoadGraph(net.area);
+  const r = planTrip(net, ...pts, DEFAULT_VEHICLE, {}, { traffic: 'free' });
+  assert.ok(r.res.ok && r.snap.to < 400, `${r.snap.to}`);
+  await assert.rejects(loadRegionChunks([{ lon: 136.4893, lat: 35.4919 }, { lon: 136.49, lat: 35.5146 }], { fetchFn, base: new URL('../', import.meta.url).href }), /道路データがありません/);
+});
+
+test('実データ: 閉鎖の周りで離れた道に着くときは、さらに広く読む。境目ではもう片方の都市圏でも試す（DEC-091）', async () => {
+  const date = new Date('2027-01-15T10:00:00+09:00'), go = async (a, b, wide) => {
+    const pts = [{ lon: a[1], lat: a[0] }, { lon: b[1], lat: b[0] }], net = await loadRegionChunks(pts, { fetchFn, base: new URL('../', import.meta.url).href, date, wide });
+    net.graph = new RoadGraph(net.area); net.wide = wide;
+    return { net, trip: planTrip(net, ...pts, DEFAULT_VEHICLE, {}, { traffic: 'free' }) };
+  };
+  for (const [a, b] of [[[35.2032, 136.3189], [35.2249, 136.3856]], [[38.8893, 140.7667], [38.8564, 140.7137]]]) {
+    const one = await go(a, b, 1), two = await go(a, b, 2);
+    assert.ok(needsWider(one.net, one.trip) && !needsWider(two.net, two.trip));
+    assert.ok(closerTrip(one.trip, two.trip) && Math.max(two.trip.snap.from, two.trip.snap.to) < 500);
+  }
 });
 
 test('冬期閉鎖の表: 奥琵琶湖パークウェイは閉まり、海津大崎の県道557号は閉めない（DEC-089）', () => {

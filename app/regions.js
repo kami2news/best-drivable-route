@@ -26,17 +26,17 @@ export const REGIONS = LIST.map((r) => {
 export const regionById = (id) => REGIONS.find((r) => r.id === id) ?? null;
 
 /** 地点が入っている都市圏（境目では 2 つになることがある）。公開しているものだけ */
-export const regionsAt = ({ lon, lat }) => { const k = `${tx(lon)}-${ty(lat)}`; return REGIONS.filter((r) => r.ready && r.blocks.has(k)); };
+export const regionsAt = ({ lon, lat }) => { const k = `${tx(lon)}-${ty(lat)}`; const out = ({ bbox: [w, s, e, n] }) => lon < w || lon > e || lat < s || lat > n; return REGIONS.filter((r) => r.ready && r.blocks.has(k)).sort((a, b) => out(a) - out(b)); }; // 範囲の端で 2 つに入るときは、道路データのある側を先に（DEC-090）
 
 /**
  * 地点の並びに要る都市圏。1 つで足りればそれだけ、足りなければ地点ごとに選ぶ（同じ都市圏をなるべく使い回す）。
  * どの都市圏にも入らない地点（高速道路を走っている途中の現在地など）は outside に入れる
  * @returns {{regions: object[], outside: object[]}}
  */
-export function regionsFor(points) {
+export function regionsFor(points, other = false) {
   const at = points.map(regionsAt), inside = at.filter((a) => a.length), outside = points.filter((_, i) => !at[i].length);
-  const all = inside[0]?.find((r) => inside.every((a) => a.includes(r)));
-  if (all) return { regions: [all], outside };
+  const all = inside[0]?.filter((r) => inside.every((a) => a.includes(r))).map((r) => [inside.reduce((n, a) => n + a.indexOf(r), 0), r]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  if (all?.length) return { regions: [(other && all[1]) || all[0]], outside }; // other: 2 つの都市圏に入るときの、もう片方（DEC-091）
   const regions = [];
   for (const a of inside) if (!a.some((r) => regions.includes(r))) regions.push(a[0]);
   return { regions, outside };

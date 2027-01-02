@@ -36,21 +36,29 @@ class Regions {
   /// 地点が入っている都市圏（境目では 2 つになることがある）。公開しているものだけ
   List<Region> at(LonLat p) {
     final k = '${tileX(12, p.lon)}-${tileY(12, p.lat)}';
-    return [
+    final hit = [
       for (final r in all)
         if (r.ready && r.blocks.contains(k)) r,
     ];
+    // 範囲の端で 2 つに入るときは、道路データのある側を先に（DEC-090）
+    bool has(Region r) => p.lon >= r.bbox[0] && p.lon <= r.bbox[2] && p.lat >= r.bbox[1] && p.lat <= r.bbox[3];
+    return [...hit.where(has), ...hit.where((r) => !has(r))];
   }
 
   /// 地点の並びに要る都市圏。1 つで足りればそれだけ、足りなければ地点ごとに選ぶ。どこにも入らない地点は outside
-  ({List<Region> regions, List<LonLat> outside}) forPoints(List<LonLat> points) {
+  ({List<Region> regions, List<LonLat> outside}) forPoints(List<LonLat> points, {bool other = false}) {
     final hit = [for (final p in points) at(p)];
     final inside = hit.where((a) => a.isNotEmpty).toList();
     final outside = [
       for (var i = 0; i < points.length; i++)
         if (hit[i].isEmpty) points[i],
     ];
-    final one = inside.isEmpty ? null : inside.first.where((r) => inside.every((a) => a.contains(r))).firstOrNull;
+    final both = inside.isEmpty ? <Region>[] : inside.first.where((r) => inside.every((a) => a.contains(r))).toList();
+    int rank(Region r) => inside.fold(0, (s, a) => s + a.indexOf(r));
+    final first = both.isEmpty ? null : both.reduce((a, b) => rank(b) < rank(a) ? b : a);
+    // other: 2 つの都市圏に入るときの、もう片方（DEC-091）
+    final rest = both.where((r) => r != first).toList();
+    final one = other && rest.isNotEmpty ? rest.reduce((a, b) => rank(b) < rank(a) ? b : a) : first;
     if (one != null) return (regions: [one], outside: outside);
     final regions = <Region>[];
     for (final a in inside) {

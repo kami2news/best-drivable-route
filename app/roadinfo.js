@@ -10,6 +10,7 @@ export const ROAD_CLASS_LABEL = {
   municipal: '市区町村道（幹線）', residential: '生活道路', alley: '路地',
 };
 export const LEVEL_TEXT = ['余裕あり', '問題なし', 'やや狭い', 'すれ違い困難', '非常に狭い', '通れないおそれ'];
+const NARROW_PLACE = { 3: 'すれ違い困難な', 4: '非常に狭い', 5: '通れないおそれのある' };
 export const LEVEL_TONE = ['success', 'success', 'warning', 'danger', 'danger', 'danger'];
 
 const SRC_LABEL = {
@@ -97,16 +98,17 @@ export function roadInfo(link, vehicle, { dir = null } = {}) {
   if (link.levelCrossings?.length) rows.push({ key: 'crossing', label: '踏切', value: `${link.levelCrossings.length} か所`, note: srcLabel('OSM'), tone: 'warning' });
   rows.push({ key: 'length', label: 'この区間の長さ', value: `${Math.round(link.lengthM)} m` });
   // 車の大きさの区分ごとの通りやすさ（自分の車の区分を目立たせる）
-  const mine = classOfWidth(vehicle.widthM).id;
+  const mine = classOfWidth(vehicle.widthM).id, over = lim.some(([k, , v]) => v > link.restrictions[k]); // 大きさの制限で通れない（DEC-087）
+  const tooWide = (id) => (id === mine ? over : VEHICLE_CLASSES[id].judgeWidthM > (link.restrictions?.maxWidthM ?? Infinity));
   const classes = CLASS_ORDER.map((id) => {
     const cw = link.classLevels?.[id] ?? resolveWidthByClass(link, id);
-    return { id, label: VEHICLE_CLASSES[id].label, level: cw.level, text: cw.hardBlocked ? '入れない' : LEVEL_TEXT[cw.level], mine: id === mine, hardBlocked: !!cw.hardBlocked };
+    return { id, label: VEHICLE_CLASSES[id].label, level: cw.level, text: cw.hardBlocked ? '入れない' : tooWide(id) ? (id === mine ? '制限で通れない' : '制限あり') : LEVEL_TEXT[cw.level], mine: id === mine, hardBlocked: !!cw.hardBlocked || tooWide(id) };
   });
   const notes = [];
   if (w.status === 'unknown') notes.push('道幅のデータがない区間です。実際より狭めに見て経路を決めています。');
   const missing = [!Number.isFinite(link.gradePct) && '坂', !Number.isFinite(link.curveRadiusM) && 'カーブ', !Number.isFinite(link.speedLimitKmh) && '最高速度'].filter(Boolean);
   if (missing.length) notes.push(`${missing.join('・')}はデータがありません。`);
-  return { title, ref, classLabel, roadClass: link.roadClass, level: w.level, levelText: w.hardBlocked ? '入れない' : LEVEL_TEXT[w.level], rows, classes, notes };
+  return { title, ref, classLabel, roadClass: link.roadClass, level: w.level, levelText: w.hardBlocked ? '入れない' : over ? '制限で通れない' : LEVEL_TEXT[w.level], rows, classes, notes };
 }
 
 // ---------------------------------------------------------------- 経路の区間ごとの説明
@@ -194,7 +196,7 @@ function describeSection(s) {
   if (s.lanes.size) { const ls = [...s.lanes].sort((a, b) => a - b); facts.push(ls.length > 1 ? `${ls[0]}〜${ls.at(-1)} 車線` : `${ls[0]} 車線`); }
   if (s.speedLimits.size) { const v = [...s.speedLimits].sort((a, b) => a - b); facts.push(v.length > 1 ? `${v[0]}〜${v.at(-1)} km/h` : `${v[0]} km/h`); }
   if (s.tollM > s.lengthM / 2) facts.push('有料');
-  if (s.maxLevel >= 3) cautions.push({ tone: 'danger', text: `${LEVEL_TEXT[s.maxLevel]}所あり（${Math.round(s.narrowM / 10) * 10} m）` });
+  if (s.maxLevel >= 3) cautions.push({ tone: 'danger', text: `${NARROW_PLACE[Math.min(s.maxLevel, 5)]}所あり（${Math.round(s.narrowM / 10) * 10} m）` });
   else if (s.maxLevel === 2) cautions.push({ tone: 'warning', text: 'やや狭い所あり' });
   if (s.unknownWidthM > s.lengthM / 2) cautions.push({ tone: 'info', text: '道幅のデータが少ない' });
   if (s.onewayM > 0) cautions.push({ tone: 'info', text: '一方通行' });

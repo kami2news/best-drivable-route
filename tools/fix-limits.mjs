@@ -1,6 +1,7 @@
 // 車幅・高さ・長さの制限（OpenStreetMap の maxwidth・maxheight・maxlength）を、差し替えデータの limits に書く（DEC-086）
 // 使い方: REGION=<id> node --max-old-space-size=8000 tools/fix-limits.mjs [--dry] [--list]。いちばん最後（fix-tolls.mjs の後）に流す。limits を作り直すだけで、区間は変えない
 //   入力は data/eval/limits-<id>.json の ways: [{ id, tags, geom: [[lon, lat], …] }]
+//   値が誤りと分かった線は data/eval/limits-skip.json に理由と一緒に書く
 //   数字で読めない値・条件つきの値（maxwidth:conditional など）は使わず、件数だけ出す
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -20,7 +21,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const index = JSON.parse(fs.readFileSync(`${DIR}/index.json`)), OUT = F('expressway.json.gz'), osm = gz(F('osmroads.json.gz')), [ox, oy] = index.origin, mx = 111320 * Math.cos((oy * Math.PI) / 180), my = 111320, [L0, A0] = osm.meta.base, K = osm.meta.scale;
   const tile = (x, y, z = index.z) => { const lon = ox + x / mx, lat = oy + y / my, n = 2 ** z, r = (lat * Math.PI) / 180; return `${Math.floor(((lon + 180) / 360) * n)}-${Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n)}`; };
   const size = (p) => p.reduce((s, v, k) => (k ? s + Math.hypot(v[0] - p[k - 1][0], v[1] - p[k - 1][1]) : 0), 0), LL = (q) => `${(oy + q[1] / my).toFixed(5)},${(ox + q[0] / mx).toFixed(5)}`;
-  const ways = src.map((w) => ({ id: w.id, t: w.tags, lim: limitOf(w.tags), p: w.geom.map(([x, y]) => [(x - ox) * mx, (y - oy) * my]) })), use = ways.filter((w) => w.lim && !/^(motorway|construction|proposed|footway|path|cycleway|steps|pedestrian)/.test(w.t.highway));
+  const ways = src.map((w) => ({ id: w.id, t: w.tags, lim: limitOf(w.tags), p: w.geom.map(([x, y]) => [(x - ox) * mx, (y - oy) * my]) })), SKIP = JSON.parse(fs.readFileSync('data/eval/limits-skip.json')).ways, use = ways.filter((w) => w.lim && !SKIP[w.id] && !/^(motorway|construction|proposed|footway|path|cycleway|steps|pedestrian)/.test(w.t.highway));
   // ---- 制限のある線と、そのそばの制限のない線（手元の OpenStreetMap）を、升目に入れる
   const G = new Map(), put = (p, way) => { for (let i = 1; i < p.length; i++) { const u = p[i - 1], v = p[i], m = Math.hypot(v[0] - u[0], v[1] - u[1]); if (m < 0.1) continue; const s = { u, m, c: [(v[0] - u[0]) / m, (v[1] - u[1]) / m], way }; for (let d = 0; ; d += 15) { const e = Math.min(d, m), k = `${Math.floor((u[0] + s.c[0] * e) / CELL)},${Math.floor((u[1] + s.c[1] * e) / CELL)}`, a = G.get(k) ?? G.set(k, []).get(k); if (a.at(-1) !== s) a.push(s); if (d >= m) break; } } };
   const box = new Set(), want = new Set(), mark = new Set();
